@@ -44,37 +44,3 @@ struct MasterEQPanel: View {
     }
 }
 
-/// Header button that opens the Master EQ panel; accent-tinted while the EQ is on.
-struct MasterEQHeaderButton: View {
-    let isOpen: Bool
-    let isEnabled: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "slider.vertical.3")
-                .font(.system(size: 13, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(
-                    isEnabled
-                        ? DesignTokens.Colors.accentPrimary
-                        : (isHovered || isOpen ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textTertiary)
-                )
-                .frame(width: 26, height: 26)
-                .background {
-                    if isOpen {
-                        RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
-                            .fill(DesignTokens.Colors.glassFillStrong)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(isOpen ? "Close Master EQ" : "Master EQ")
-        .accessibilityLabel("Master EQ")
-        .accessibilityAddTraits(isOpen ? .isSelected : [])
-    }
-}

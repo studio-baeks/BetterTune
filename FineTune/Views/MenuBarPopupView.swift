@@ -36,11 +36,13 @@ struct MenuBarPopupView: View {
     /// Memoized sorted input devices
     @State private var sortedInputDevices: [AudioDevice] = []
 
-    /// Which device tab is selected (false = output, true = input)
-    @State private var showingInputDevices = false
+    /// Which tab is selected (Output / Input / EQ / Metronome)
+    @State private var selectedTab: PopupTab = .output
 
-    /// Master EQ panel open at the top of the popup content
-    @State private var showingMasterEQ = false
+    private var showingInputDevices: Bool {
+        get { selectedTab == .input }
+        nonmutating set { selectedTab = newValue ? .input : .output }
+    }
 
     /// Track which app has its EQ panel expanded (only one at a time)
     /// Uses DisplayableApp.id (String) to work with both active and inactive apps
@@ -108,11 +110,8 @@ struct MenuBarPopupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            HStack(alignment: .top) {
+            HStack(alignment: .center) {
                 deviceTabsHeader
-                MasterEQHeaderButton(isOpen: showingMasterEQ, isEnabled: audioEngine.masterEQ.isEnabled) {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showingMasterEQ.toggle() }
-                }
                 Spacer()
                 if isEditingDevicePriority {
                     Text("Drag or type a number to set priority")
@@ -122,9 +121,10 @@ struct MenuBarPopupView: View {
                     defaultDevicesStatus
                 }
                 Spacer()
-                MetronomeHeaderButton(audioEngine: audioEngine)
                 performanceModeButton
                 editPriorityButton
+                    .opacity(selectedTab.isDeviceTab ? 1 : 0)
+                    .disabled(!selectedTab.isDeviceTab)
                 settingsButton
             }
             .padding(.bottom, DesignTokens.Spacing.xs)
@@ -177,7 +177,7 @@ struct MenuBarPopupView: View {
             updateSortedInputDevices()
             syncNavOrder()
         }
-        .onChange(of: showingInputDevices) { _, _ in
+        .onChange(of: selectedTab) { _, _ in
             exitEditModeSaving()
             syncNavOrder()
             if hasKeyboardEngaged {
@@ -377,16 +377,19 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private func mainContent(scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            if showingMasterEQ {
+            if selectedTab == .eq {
                 MasterEQPanel(audioEngine: audioEngine)
-                    .transition(.opacity)
+            } else if selectedTab == .metronome {
+                MetronomeTabView(audioEngine: audioEngine)
             }
 
             // Devices section (tabbed: Output / Input)
-            devicesSection
+            if selectedTab.isDeviceTab {
+                devicesSection
+            }
 
             // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
-            if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
+            if selectedTab.isDeviceTab && (isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible) {
                 Divider()
                     .padding(.vertical, DesignTokens.Spacing.xs)
 
@@ -395,8 +398,8 @@ struct MenuBarPopupView: View {
             }
 
             // Direct apps (never tapped)
-            if isEditingDevicePriority
-                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
+            if selectedTab.isDeviceTab && (isEditingDevicePriority
+                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty)) {
                 Divider()
                     .padding(.vertical, DesignTokens.Spacing.xs)
 
@@ -405,12 +408,6 @@ struct MenuBarPopupView: View {
 
             Divider()
                 .padding(.vertical, DesignTokens.Spacing.xs)
-
-            if audioEngine.settingsManager.metronomeSettings.showStrip {
-                MetronomeStrip(audioEngine: audioEngine)
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
-            }
 
             // Footer: quick loudness switches (left), quit (right)
             HStack {
@@ -497,66 +494,14 @@ struct MenuBarPopupView: View {
 
     // MARK: - Device Toggle
 
-    /// Icon-only pill toggle for switching between Output and Input devices
+    /// Icon-only tab group: Output, Input, EQ, Metronome
     private var deviceTabsHeader: some View {
-        let iconSize: CGFloat = 13
-        let buttonSize: CGFloat = 26
-
-        return HStack(spacing: 2) {
-            // Output (speaker) button
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                    showingInputDevices = false
-                }
-            } label: {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: iconSize, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(showingInputDevices ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textPrimary)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .background {
-                        if !showingInputDevices {
-                            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
-                                .fill(DesignTokens.Colors.glassFillStrong)
-                                .matchedGeometryEffect(id: "deviceToggle", in: deviceToggleNamespace)
-                        }
-                    }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Output Devices")
-
-            // Input (mic) button
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-                    showingInputDevices = true
-                }
-            } label: {
-                Image(systemName: "mic.fill")
-                    .font(.system(size: iconSize, weight: .medium))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(showingInputDevices ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textTertiary)
-                    .frame(width: buttonSize, height: buttonSize)
-                    .background {
-                        if showingInputDevices {
-                            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
-                                .fill(DesignTokens.Colors.glassFillStrong)
-                                .matchedGeometryEffect(id: "deviceToggle", in: deviceToggleNamespace)
-                        }
-                    }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Input Devices")
-        }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius + 3)
-                .fill(DesignTokens.Colors.glassFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius + 3)
-                        .strokeBorder(DesignTokens.Colors.glassRowBorder, lineWidth: 0.5)
-                )
+        PopupTabBar(
+            selection: $selectedTab,
+            namespace: deviceToggleNamespace,
+            eqEnabled: audioEngine.masterEQ.isEnabled,
+            metronomeRunning: audioEngine.metronome.isRunning,
+            metronomeBeat: audioEngine.metronome.currentBeat
         )
     }
 
@@ -1314,14 +1259,16 @@ struct MenuBarPopupView: View {
     // MARK: - Keyboard Navigation
 
     private func syncNavOrder() {
-        let activeDevices = showingInputDevices ? sortedInputDevices : sortedDevices
-        let navigableGroupIDs: [UUID] = showingInputDevices ? [] : audioEngine.outputGroups
+        // EQ and Metronome tabs have no navigable rows.
+        let onDeviceTab = selectedTab.isDeviceTab
+        let activeDevices = !onDeviceTab ? [] : (showingInputDevices ? sortedInputDevices : sortedDevices)
+        let navigableGroupIDs: [UUID] = (showingInputDevices || !onDeviceTab) ? [] : audioEngine.outputGroups
             .filter { audioEngine.isOutputGroupAvailable($0) || audioEngine.activeOutputGroup?.id == $0.id }
             .map(\.id)
         navModel.syncOrder(
             groupIDs: navigableGroupIDs,
             activeDevices: activeDevices,
-            appPersistenceIDs: audioEngine.displayableApps.map(\.id),
+            appPersistenceIDs: onDeviceTab ? audioEngine.displayableApps.map(\.id) : [],
             isEditingPriority: isEditingDevicePriority
         )
     }
@@ -1340,6 +1287,12 @@ struct MenuBarPopupView: View {
             return handleKeyboardEditKey(keyPress)
         }
         let mods = keyPress.modifiers
+        // EQ and Metronome tabs have no rows: only Tab (cycling) is handled here.
+        if !selectedTab.isDeviceTab {
+            guard keyPress.key == .tab else { return .ignored }
+            cycleTab(reverse: mods.contains(.shift))
+            return .handled
+        }
         let isM = keyPress.key == KeyEquivalent("m")
         let editSeed = digitSeed(for: keyPress)
         let isRecognized: Bool = {
@@ -1390,7 +1343,7 @@ struct MenuBarPopupView: View {
             case .device, .group: break
             default: return .ignored
             }
-            toggleDeviceTab()
+            cycleTab(reverse: mods.contains(.shift))
             return .handled
         default:
             if let editSeed, keyPress.phase == .down, let target, !isGroupRow(target) {
@@ -1587,9 +1540,10 @@ struct MenuBarPopupView: View {
         return false
     }
 
-    private func toggleDeviceTab() {
+    /// Tab / Shift-Tab: Output → Input → EQ → Metronome and back.
+    private func cycleTab(reverse: Bool) {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
-            showingInputDevices.toggle()
+            selectedTab = selectedTab.next(reverse: reverse)
         }
     }
 

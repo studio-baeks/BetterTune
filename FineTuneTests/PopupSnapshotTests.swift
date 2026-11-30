@@ -20,19 +20,44 @@ private struct SnapshotScene: View {
     let devices: [AudioDevice]
     let isEditing: Bool
     let editGroup: Bool
-    var showEQ = false
+    var tab: PopupTab?
     @State private var editorTarget: GroupEditorTarget?
+    @Namespace private var ns
+    @State private var selection: PopupTab = .output
+
+    private func headerIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 12))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(DesignTokens.Colors.interactiveDefault)
+            .frame(minWidth: DesignTokens.Dimensions.minTouchTarget, minHeight: DesignTokens.Dimensions.minTouchTarget)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showEQ {
-                HStack {
-                    MasterEQHeaderButton(isOpen: true, isEnabled: true) {}
+            if let tab {
+                HStack(alignment: .center) {
+                    PopupTabBar(selection: $selection, namespace: ns, eqEnabled: true, metronomeRunning: true, metronomeBeat: 1)
                     Spacer()
+                    Text("MacBook Air Speakers · MacBook Air Mic")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    Spacer()
+                    headerIcon("guitars")
+                    headerIcon("pencil").opacity(tab.isDeviceTab ? 1 : 0)
+                    headerIcon("gearshape.fill")
                 }
-                MasterEQPanel(audioEngine: engine)
+                .padding(.bottom, DesignTokens.Spacing.xs)
+                .onAppear { selection = tab }
+                switch tab {
+                case .eq: MasterEQPanel(audioEngine: engine)
+                case .metronome: MetronomeTabView(audioEngine: engine)
+                default: EmptyView()
+                }
             }
-            if isEditing {
+            if tab?.isDeviceTab == false {
+                EmptyView()
+            } else if isEditing {
                 ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
                     DeviceEditRow(
                         device: device, priorityIndex: index, isDefault: index == 0,
@@ -119,11 +144,12 @@ struct PopupSnapshotTests {
         ])
         engine.saveOutputGroup(group)
 
-        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "master-eq")] {
+        let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
+        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome")] {
             for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
                 for dark in [false, true] {
                     let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
-                                              isEditing: edit, editGroup: editGroup, showEQ: label == "master-eq")
+                                              isEditing: edit, editGroup: editGroup, tab: tabs[label])
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
                     let host = NSHostingView(rootView: scene)
