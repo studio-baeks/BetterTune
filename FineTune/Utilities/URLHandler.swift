@@ -22,7 +22,7 @@ protocol URLHandlerEngine {
 @MainActor
 final class URLHandler {
     private let audioEngine: any URLHandlerEngine
-    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "FineTune", category: "URLHandler")
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "URLHandler")
 
     init(audioEngine: any URLHandlerEngine) {
         self.audioEngine = audioEngine

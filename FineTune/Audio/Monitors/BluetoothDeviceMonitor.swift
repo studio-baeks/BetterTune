@@ -29,7 +29,7 @@ final class BluetoothDeviceMonitor {
     // MARK: - Private
 
     private let logger = Logger(
-        subsystem: "com.finetuneapp.FineTune",
+        subsystem: "dev.bsiku.BetterTune",
         category: "BluetoothDeviceMonitor"
     )
 

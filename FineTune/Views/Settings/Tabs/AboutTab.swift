@@ -28,7 +28,7 @@ struct AboutTab: View {
                     .interpolation(.high)
                     .frame(width: 96, height: 96)
 
-                Text("FineTune")
+                Text("BetterTune")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(DesignTokens.Colors.textPrimary)
 
@@ -41,19 +41,19 @@ struct AboutTab: View {
 
             HStack(spacing: 8) {
                 AboutLinkChip(
-                    label: "Donate",
-                    icon: "heart.fill",
-                    hoverIcon: "heart.fill",
-                    hoverColor: .pink,
-                    url: DesignTokens.Links.support,
+                    label: "Source on GitHub",
+                    icon: "chevron.left.forwardslash.chevron.right",
+                    hoverIcon: "chevron.left.forwardslash.chevron.right",
+                    hoverColor: .accentColor,
+                    url: DesignTokens.Links.repository,
                     isPrimary: true
                 )
                 AboutLinkChip(
-                    label: "Star on GitHub",
-                    icon: "star",
-                    hoverIcon: "star.fill",
-                    hoverColor: .yellow,
-                    url: URL(string: "https://github.com/ronitsingh10/FineTune")!
+                    label: "Based on FineTune",
+                    icon: "arrow.triangle.branch",
+                    hoverIcon: "arrow.triangle.branch",
+                    hoverColor: .accentColor,
+                    url: DesignTokens.Links.upstream
                 )
             }
 
@@ -74,7 +74,7 @@ struct AboutTab: View {
             .buttonStyle(.plain)
 
             Text("·")
-            Text("© \(yearText) Ronit Singh")
+            Text("© \(yearText) Ronit Singh, Jaewon Baek")
         }
         .font(.system(size: 10))
         .foregroundStyle(.tertiary)

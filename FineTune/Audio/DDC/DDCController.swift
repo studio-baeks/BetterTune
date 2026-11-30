@@ -25,7 +25,7 @@ final class DDCController {
 
     private let ddcQueue = DispatchQueue(label: "com.finetune.ddc", qos: .utility)
     private let settingsManager: SettingsManager
-    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "FineTune", category: "DDCController")
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "DDCController")
 
     /// Callback when DDC probe completes (triggers device list refresh)
     var onProbeCompleted: (() -> Void)?

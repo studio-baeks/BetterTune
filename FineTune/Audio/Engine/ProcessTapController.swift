@@ -221,7 +221,7 @@ final class ProcessTapController: ProcessTapControlling {
         self.targetDeviceUIDs = targetDeviceUIDs
         self.deviceMonitor = deviceMonitor
         self.preferredTapSourceDeviceUID = preferredTapSourceDeviceUID
-        self.logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "FineTune", category: "ProcessTapController(\(app.name))")
+        self.logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "ProcessTapController(\(app.name))")
     }
 
     /// Convenience initializer for single device output.
@@ -602,7 +602,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: targetDeviceUIDs,
             tapUUID: tapDesc.uuid,
-            name: "FineTune-\(app.id)"
+            name: "BetterTune-\(app.id)"
         )
 
         var err: OSStatus
@@ -977,7 +977,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: tapDesc.uuid,
-            name: "FineTune-\(app.id)-secondary"
+            name: "BetterTune-\(app.id)-secondary"
         )
 
         var err: OSStatus
@@ -1191,7 +1191,7 @@ final class ProcessTapController: ProcessTapControlling {
         let description = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: newTapDesc.uuid,
-            name: "FineTune-\(app.id)"
+            name: "BetterTune-\(app.id)"
         )
 
         var err: OSStatus

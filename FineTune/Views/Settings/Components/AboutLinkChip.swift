@@ -84,19 +84,19 @@ struct AboutLinkChip: View {
 #Preview("About Link Chip") {
     HStack(spacing: 8) {
         AboutLinkChip(
-            label: "Donate",
-            icon: "heart.fill",
-            hoverIcon: "heart.fill",
-            hoverColor: .pink,
-            url: DesignTokens.Links.support,
+            label: "Source on GitHub",
+            icon: "chevron.left.forwardslash.chevron.right",
+            hoverIcon: "chevron.left.forwardslash.chevron.right",
+            hoverColor: .accentColor,
+            url: DesignTokens.Links.repository,
             isPrimary: true
         )
         AboutLinkChip(
-            label: "Star on GitHub",
-            icon: "star",
-            hoverIcon: "star.fill",
-            hoverColor: .yellow,
-            url: URL(string: "https://github.com/ronitsingh10/FineTune")!
+            label: "Based on FineTune",
+            icon: "arrow.triangle.branch",
+            hoverIcon: "arrow.triangle.branch",
+            hoverColor: .accentColor,
+            url: DesignTokens.Links.upstream
         )
     }
     .padding(24)

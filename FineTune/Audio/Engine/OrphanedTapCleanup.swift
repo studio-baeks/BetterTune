@@ -2,13 +2,13 @@
 import AudioToolbox
 import os
 
-private let logger = Logger(subsystem: "com.finetuneapp.FineTune", category: "OrphanedTapCleanup")
+private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "OrphanedTapCleanup")
 
 /// Scans CoreAudio for orphaned FineTune aggregate devices and destroys them.
 /// Orphans occur when FineTune crashes or is force-killed (`kill -9`), leaving
 /// aggregate devices with `.mutedWhenTapped` process taps that silently mute apps.
 enum OrphanedTapCleanup {
-    /// Destroys any aggregate devices named "FineTune-*" left over from a previous session.
+    /// Destroys any aggregate devices named "BetterTune-*" left over from a previous session.
     /// Call on startup before creating any new taps.
     static func destroyOrphanedDevices() {
         let devices: [AudioDeviceID]
@@ -26,7 +26,7 @@ enum OrphanedTapCleanup {
             guard transportType == .aggregate else { continue }
 
             guard let name = try? device.readDeviceName(),
-                  name.hasPrefix("FineTune-") else { continue }
+                  name.hasPrefix("BetterTune-") else { continue }
 
             let err = AudioHardwareDestroyAggregateDevice(device)
             if err == noErr {
@@ -38,7 +38,7 @@ enum OrphanedTapCleanup {
         }
 
         if destroyedCount == 0 {
-            logger.info("[CLEANUP] No orphaned FineTune devices found")
+            logger.info("[CLEANUP] No orphaned BetterTune devices found")
         } else {
             logger.info("[CLEANUP] Destroyed \(destroyedCount) orphaned device(s)")
         }

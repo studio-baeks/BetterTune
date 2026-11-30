@@ -485,10 +485,13 @@ enum DesignTokens {
     // MARK: - Links
 
     enum Links {
-        /// Financial support page (currently Ko-fi, URL is platform-agnostic in UI)
-        static let support = URL(string: "https://ko-fi.com/ronitsingh10")!
+        /// BetterTune source repository
+        static let repository = URL(string: "https://github.com/bsiku3622/BetterTune")!
+
+        /// Upstream project BetterTune is derived from
+        static let upstream = URL(string: "https://github.com/ronitsingh10/FineTune")!
 
         /// Project license on GitHub
-        static let license = URL(string: "https://github.com/ronitsingh10/FineTune/blob/main/LICENSE")!
+        static let license = URL(string: "https://github.com/bsiku3622/BetterTune/blob/main/LICENSE")!
     }
 }

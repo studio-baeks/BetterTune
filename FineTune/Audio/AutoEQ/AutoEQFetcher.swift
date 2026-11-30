@@ -14,7 +14,7 @@ final class AutoEQFetcher {
     private(set) var catalogState: FetchState = .idle
     private(set) var catalog: [AutoEQCatalogEntry] = []
 
-    private let logger = Logger(subsystem: "com.finetuneapp.FineTune", category: "AutoEQFetcher")
+    private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "AutoEQFetcher")
 
     // MARK: - URLs
 
@@ -25,7 +25,7 @@ final class AutoEQFetcher {
 
     private static var cacheDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("FineTune")
+            .appendingPathComponent("BetterTune")
     }
 
     private static var catalogCacheURL: URL {

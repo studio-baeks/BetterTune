@@ -36,7 +36,7 @@ enum CrossfadeConfig {
     static let defaultDuration: TimeInterval = 0.050  // 50ms
 
     static var duration: TimeInterval {
-        let custom = UserDefaults.standard.double(forKey: "FineTuneCrossfadeDuration")
+        let custom = UserDefaults.standard.double(forKey: "BetterTuneCrossfadeDuration")
         return custom > 0 ? custom : defaultDuration
     }
 

@@ -14,7 +14,7 @@ final class MenuBarIconCoordinator: MediaKeyIconFlashing {
     private let deviceVolumeMonitor: DeviceVolumeMonitor
     private let deviceProvider: any AudioDeviceProviding
     private let settings: SettingsManager
-    private let logger = Logger(subsystem: "com.finetuneapp.FineTune", category: "MenuBarIconCoordinator")
+    private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "MenuBarIconCoordinator")
 
     private weak var cachedButton: NSStatusBarButton?
     private var flashWorkItem: DispatchWorkItem?
@@ -179,7 +179,7 @@ final class MenuBarIconCoordinator: MediaKeyIconFlashing {
         if let cached = cachedButton { return cached }
         for window in NSApp.windows {
             guard let contentView = window.contentView else { continue }
-            if let button = findStatusBarButton(in: contentView, matching: "FineTune") {
+            if let button = findStatusBarButton(in: contentView, matching: "BetterTune") {
                 button.wantsLayer = true
                 cachedButton = button
                 return button

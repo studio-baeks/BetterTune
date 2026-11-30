@@ -1,5 +1,4 @@
 # Claude artifacts
-docs/
 CLAUDE.md
 .claude/
 .omc/
@@ -11,7 +10,6 @@ CLAUDE.md
 # Build artifacts
 build/
 DerivedData/
-tools/
 *.xcodeproj/xcuserdata/
 **/*.xcworkspace/xcuserdata/
 Makefile
