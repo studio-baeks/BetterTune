@@ -63,6 +63,9 @@ nonisolated struct AppSettings: Codable, Equatable {
     var performanceModeAutoDeviceUIDs: [String] = []  // Enter performance mode while one of these runs elsewhere
     var performanceModeAutoBundleIDs: [String] = []   // Enter performance mode while one of these apps runs
 
+    // BetterTune: audio engine selector ("legacy" per-app taps | "bus" shared mix bus). Default legacy.
+    var engineMode: EngineMode = .legacy
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -85,6 +88,9 @@ nonisolated struct AppSettings: Codable, Equatable {
         ioBufferFrames = [0, 64, 128, 256, 512, 1024].contains(frames) ? frames : 0
         performanceModeAutoDeviceUIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoDeviceUIDs) ?? []
         performanceModeAutoBundleIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoBundleIDs) ?? []
+        // EngineMode's own decoder never throws, so a corrupt value falls back to legacy
+        // instead of failing the whole settings file.
+        engineMode = try c.decodeIfPresent(EngineMode.self, forKey: .engineMode) ?? .legacy
     }
 }
 
