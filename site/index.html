@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BetterTune: per-app volume and synced multi-device audio for Mac</title>
+<meta name="description" content="BetterTune is a free, open-source Mac menu-bar app. Control every app's volume, play system audio on several outputs at once, and align them with sample-accurate delay. A fork of FineTune.">
+<meta name="theme-color" content="#f5f5f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111114" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://bettertune.studiobaeks.com/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-16.png" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BetterTune">
+<meta property="og:title" content="BetterTune: per-app volume and synced multi-device audio for Mac">
+<meta property="og:description" content="Free, open-source menu-bar app. Per-app volume, output groups with sample-accurate delay, EQ and AutoEQ per device. A fork of FineTune.">
+<meta property="og:url" content="https://bettertune.studiobaeks.com/">
+<meta property="og:image" content="https://bettertune.studiobaeks.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="BetterTune logo: a black record beside the word BetterTune">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 124 124" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><circle cx="62" cy="62" r="62" fill="currentColor"/><path d="M114.43 42.92A55.8 55.8 0 0 1 52.31 116.95" fill="none" stroke="var(--bg)" stroke-width="4.65"/><path d="M9.57 81.08A55.8 55.8 0 0 1 71.69 7.05" fill="none" stroke="var(--bg)" stroke-width="4.65"/><path d="M103.95 46.73A44.64 44.64 0 0 1 54.25 105.96" fill="none" stroke="var(--bg)" stroke-width="4.03"/><path d="M20.05 77.27A44.64 44.64 0 0 1 69.75 18.04" fill="none" stroke="var(--bg)" stroke-width="4.03"/><path d="M94.63 50.13A34.72 34.72 0 0 1 55.97 96.19" fill="none" stroke="var(--bg)" stroke-width="3.6"/><path d="M29.37 73.87A34.72 34.72 0 0 1 68.03 27.81" fill="none" stroke="var(--bg)" stroke-width="3.6"/><circle cx="62" cy="62" r="19.22" fill="var(--bg)"/><circle cx="62" cy="62" r="3.41" fill="currentColor"/></svg><span>BetterTune</span></a>
+    <nav aria-label="Primary">
+      <a class="opt" href="#story">Story</a>
+      <a href="#features">Features</a>
+      <a class="opt" href="#compare">Compare</a>
+      <a href="#download">Download</a>
+    </nav>
+  </header>
+</div>
+
+<main id="main">
+  <div class="wrap">
+    <div class="hero">
+      <h1 class="sr-only">BetterTune</h1>
+      <svg class="lockup" viewBox="-2 -14 876 128" role="img" aria-label="BetterTune" xmlns="http://www.w3.org/2000/svg"><g transform="translate(0 -12)"><circle cx="62" cy="62" r="62" fill="currentColor"/><path d="M114.43 42.92A55.8 55.8 0 0 1 52.31 116.95" fill="none" stroke="var(--bg)" stroke-width="4.65"/><path d="M9.57 81.08A55.8 55.8 0 0 1 71.69 7.05" fill="none" stroke="var(--bg)" stroke-width="4.65"/><path d="M103.95 46.73A44.64 44.64 0 0 1 54.25 105.96" fill="none" stroke="var(--bg)" stroke-width="4.03"/><path d="M20.05 77.27A44.64 44.64 0 0 1 69.75 18.04" fill="none" stroke="var(--bg)" stroke-width="4.03"/><path d="M94.63 50.13A34.72 34.72 0 0 1 55.97 96.19" fill="none" stroke="var(--bg)" stroke-width="3.6"/><path d="M29.37 73.87A34.72 34.72 0 0 1 68.03 27.81" fill="none" stroke="var(--bg)" stroke-width="3.6"/><circle cx="62" cy="62" r="19.22" fill="var(--bg)"/><circle cx="62" cy="62" r="3.41" fill="currentColor"/></g><path transform="translate(168 0)" d="M6 0V100M6 6H34A22 22 0 0 1 34 50H6M6 50H38A22 22 0 0 1 38 94H6M91 69H141A25 25 0 1 0 135.7 84.39M174 12V80A14 14 0 0 0 188 94M162 44H190M215 12V80A14 14 0 0 0 229 94M203 44H231M250 69H300A25 25 0 1 0 294.7 84.39M327 38V100M327 70A26 26 0 0 1 353 44H359M368 6H434M401 6V100M455 38V69A25 25 0 0 0 505 69M505 38V100M532 38V100M532 69A25 25 0 0 1 582 69V100M609 69H659A25 25 0 1 0 653.7 84.39" fill="none" stroke="currentColor" stroke-width="12" stroke-miterlimit="4"/></svg>
+      <p class="pitch">Every sound, every speaker, in sync.</p>
+      <p class="lede">A free menu-bar app for Mac. Set the volume of each app, send all system audio to several outputs at once, and line them up to the sample.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/studio-baeks/BetterTune/releases/latest/download/BetterTune.dmg">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
+          Download for macOS
+        </a>
+        <a class="btn" href="https://github.com/studio-baeks/BetterTune">View on GitHub</a>
+      </div>
+      <p class="meta">Free and open source (GPL-3.0). macOS 26 or later, Apple silicon.</p>
+    </div>
+  </div>
+
+  <section id="story" class="alt">
+    <div class="wrap">
+      <p class="eyebrow">Story</p>
+      <h2>Built on FineTune, for setups it was not made for</h2>
+      <div class="prose">
+        <p>Thanks to <a href="https://github.com/ronitsingh10">Ronit Singh</a>, <a href="https://github.com/ronitsingh10/FineTune">FineTune</a> let everyone control the volume of each Mac app, route apps to different outputs and tune the sound, all for free. BetterTune would not exist without it.</p>
+        <p>If you use more than a single pair of headphones, you eventually hit its limits:</p>
+        <ul class="problems">
+          <li>No system-wide multi-device output. Apps can be sent to several devices one by one, not everything at once.</li>
+          <li>No per-device delay, so speakers and headphones never line up.</li>
+          <li>By default it taps every app that plays sound, which adds latency when you play an instrument through a DAW or amp simulator.</li>
+          <li>Its input lock can fight an audio interface and flip your default input back.</li>
+          <li>With multi-device output, AutoEQ only applies to the first device.</li>
+        </ul>
+        <p>Those limits come from how the audio path is built, not from a missing setting. BetterTune keeps everything FineTune does and changes the path underneath.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <p class="eyebrow">Features</p>
+      <h2>What BetterTune adds</h2>
+      <div class="grid three">
+        <article class="card">
+          <h3>Output groups</h3>
+          <p>Combine two or more outputs, such as the built-in speakers and a headphone jack, into one group. Turn it on and all system audio, alerts included, plays on every member. Media keys control the group volume.</p>
+        </article>
+        <article class="card">
+          <h3>Sample-accurate delay</h3>
+          <p>Delay each device in steps of one sample so sound arrives together. Changes crossfade, so dragging the slider never clicks. Test tones (clicks, alternating, pink noise) help you align by ear.</p>
+        </article>
+        <article class="card">
+          <h3>Safe for guitar and DAWs</h3>
+          <p>Apps on a pass-through list, and apps that are recording input, are left alone. Input lock is off by default, sample rate and buffer size are never changed for you, and Performance mode steps out of the way entirely.</p>
+        </article>
+        <article class="card">
+          <h3>Master EQ and device EQ</h3>
+          <p>A 10-band EQ for the whole system, plus one per device. A flat EQ costs nothing.</p>
+        </article>
+        <article class="card">
+          <h3>AutoEQ on every device</h3>
+          <p>Headphone correction applies per device, so every member of a group gets its own profile, not just the first.</p>
+        </article>
+        <article class="card">
+          <h3>Loudness</h3>
+          <p>Equal-loudness compensation (ISO 226:2023) that follows your master and device volume, with a leveler for uneven content.</p>
+        </article>
+      </div>
+
+      <h3 class="gap">Everything FineTune does</h3>
+      <div class="grid">
+        <article class="card"><h3>Per-app control</h3><p>Volume with boost, mute, and a 10-band EQ with presets for each app.</p></article>
+        <article class="card"><h3>Per-app routing</h3><p>Send any app to any output, with priority lists and automatic restore when a device returns.</p></article>
+        <article class="card"><h3>Device tools</h3><p>Hardware volume, an inspector with sample rate and latency, input device controls, Bluetooth connect and icons.</p></article>
+        <article class="card"><h3>Menu bar and keys</h3><p>Media keys, shortcuts, notifications and a URL scheme, all in a compact popup.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare" class="alt">
+    <div class="wrap">
+      <p class="eyebrow">Compare</p>
+      <h2>FineTune and BetterTune</h2>
+      <div class="table-scroll" role="region" aria-label="Comparison table" tabindex="0">
+        <table>
+          <caption>Feature comparison between FineTune and BetterTune</caption>
+          <thead><tr><th scope="col">Feature</th><th scope="col">FineTune</th><th scope="col">BetterTune</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Per-app volume, mute, EQ</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><th scope="row">Per-app output routing</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><th scope="row">AutoEQ headphone correction</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+            <tr><th scope="row">System-wide multi-device output</th><td class="no">No</td><td class="yes">Output groups</td></tr>
+            <tr><th scope="row">Per-device delay</th><td class="no">No</td><td class="yes">1-sample steps, test tones</td></tr>
+            <tr><th scope="row">AutoEQ with several outputs</th><td class="no">First device only</td><td class="yes">Every device</td></tr>
+            <tr><th scope="row">Master EQ for all audio</th><td class="no">No</td><td class="yes">10 bands</td></tr>
+            <tr><th scope="row">Media keys with several outputs</th><td class="no">Default device only</td><td class="yes">Group volume</td></tr>
+            <tr><th scope="row">Playing instruments</th><td class="no">Taps all apps by default</td><td class="yes">Pass-through list, Performance mode</td></tr>
+            <tr><th scope="row">Input lock by default</th><td class="no">On</td><td class="yes">Off</td></tr>
+            <tr><th scope="row">Price and license</th><td>Free, GPL-3.0</td><td>Free, GPL-3.0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <p class="eyebrow">Download</p>
+      <h2>Get BetterTune</h2>
+      <div class="dl">
+        <div class="card">
+          <h3>Direct download</h3>
+          <p>The latest release as a disk image.</p>
+          <a class="btn primary" href="https://github.com/studio-baeks/BetterTune/releases/latest/download/BetterTune.dmg">Download BetterTune.dmg</a>
+          <ul class="reqs">
+            <li><strong>Requires</strong> macOS 26 or later</li>
+            <li><strong>Runs on</strong> Apple silicon (Intel is not supported)</li>
+            <li><a href="https://github.com/studio-baeks/BetterTune/releases">All releases</a> and the <a href="https://github.com/studio-baeks/BetterTune">source code</a> are on GitHub</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Homebrew</h3>
+          <p>Install and update from the terminal.</p>
+          <div class="code"><code id="brew">brew install --cask studio-baeks/tap/bettertune</code><button class="copy" type="button" data-copy="#brew" hidden>Copy</button></div>
+        </div>
+      </div>
+
+      <h3 class="gap">First launch</h3>
+      <div class="prose">
+        <p>BetterTune is not notarized by Apple, so macOS blocks it the first time. This is expected, and you only do it once.</p>
+      </div>
+      <ol class="steps">
+        <li>Open the disk image and drag BetterTune to Applications.</li>
+        <li>Open BetterTune from Applications. macOS shows a warning and does not open it. Click <strong>Done</strong>.</li>
+        <li>Open <strong>System Settings, Privacy &amp; Security</strong>, scroll to Security and click <strong>Open Anyway</strong> next to BetterTune. Confirm with your password.</li>
+        <li>Open BetterTune again and click <strong>Open</strong>. It appears in your menu bar.</li>
+      </ol>
+      <p class="note">Prefer the terminal? <code>xattr -dr com.apple.quarantine /Applications/BetterTune.app</code> clears the block. Installing with Homebrew does not skip this step.</p>
+
+      <h3 class="gap">Permissions</h3>
+      <dl class="perms">
+        <div><dt>System audio recording</dt><dd>Required. This lets BetterTune receive the sound of apps so it can change their volume and send it to your outputs. Nothing is recorded or saved, and audio never leaves your Mac.</dd></div>
+        <div><dt>Accessibility <span class="opt-tag">optional</span></dt><dd>Lets BetterTune catch the volume keys so they control the active group or device.</dd></div>
+        <div><dt>Microphone <span class="opt-tag">optional</span></dt><dd>Only for input level meters and microphone-based alignment. Nothing is asked until you use them.</dd></div>
+        <div><dt>Bluetooth and notifications <span class="opt-tag">optional</span></dt><dd>To connect paired Bluetooth devices from the menu, and to tell you when a device joins or leaves a group.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <p><strong>Credits.</strong> BetterTune is a fork of <a href="https://github.com/ronitsingh10/FineTune">FineTune</a> by Ronit Singh, and builds on its per-app audio engine, AutoEQ support and interface. Thank you.</p>
+        <p><strong>License.</strong> Released under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License v3.0</a>, the same license as FineTune. The source is on <a href="https://github.com/studio-baeks/BetterTune">GitHub</a>. BetterTune is not affiliated with or endorsed by the FineTune project.</p>
+        <p>&copy; 2026 Studio Baeks</p>
+      </div>
+      <nav class="links" aria-label="Footer">
+        <a href="https://github.com/studio-baeks/BetterTune">GitHub</a>
+        <a href="https://github.com/studio-baeks/BetterTune/releases">Releases</a>
+        <a href="https://github.com/studio-baeks/BetterTune/issues">Issues</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.copy').forEach(function (b) {
+  if (!navigator.clipboard) return;
+  b.hidden = false;
+  b.addEventListener('click', function () {
+    var t = document.querySelector(b.dataset.copy).textContent;
+    navigator.clipboard.writeText(t).then(function () {
+      b.textContent = 'Copied';
+      setTimeout(function () { b.textContent = 'Copy'; }, 1600);
+    }).catch(function () {});
+  });
+});
+</script>
+</body>
+</html>

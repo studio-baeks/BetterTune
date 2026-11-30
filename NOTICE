@@ -1,0 +1,47 @@
+BetterTune
+Copyright (c) 2026 Studio Baeks
+
+BetterTune is free software, licensed under the GNU General Public License,
+version 3 (see LICENSE). It comes with no warranty.
+
+Upstream
+--------
+
+BetterTune is a fork of FineTune.
+
+  FineTune
+  Copyright (c) 2026 Ronit Singh
+  https://github.com/ronitsingh10/FineTune
+  Licensed under the GNU General Public License, version 3
+
+The per-app audio tap engine, the menu bar popup, the EQ and AutoEQ handling,
+the device management, the settings screens and most other code in this
+repository originate from FineTune. Changes made by Studio Baeks (output
+groups, per-device lanes and delay, performance safety, master EQ, release
+tooling and the rest of the work recorded in the git history) are licensed
+under the same terms. The original copyright notices in the source files are
+kept.
+
+The Xcode project and the Swift module keep the name "FineTune" to stay close
+to upstream.
+
+Third-party components
+----------------------
+
+  Sparkle              https://sparkle-project.org                   MIT license
+                       Used for signed automatic updates.
+
+  AutoEQ               https://github.com/jaakkopasanen/AutoEq       MIT license
+                       Headphone correction profiles and the ParametricEQ
+                       format that BetterTune reads.
+
+Other projects were read for research and are credited in docs/research
+(for example AudioSync, GPL-3.0, whose architecture informed the alternative
+design notes). No code from them is included unless a source file says so.
+
+Trademarks
+----------
+
+macOS, Mac, Apple, Core Audio and Bluetooth are trademarks of their
+respective owners. BetterTune is not affiliated with or endorsed by Apple,
+Ronit Singh or the FineTune project.

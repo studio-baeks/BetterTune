@@ -1,26 +1,42 @@
-# Contributing to FineTune
+# Contributing to BetterTune
 
-Thank you for your interest in contributing to FineTune!
+Thank you for your interest in contributing to BetterTune. BetterTune is a fork of
+[FineTune](https://github.com/ronitsingh10/FineTune); fixes that also apply to upstream are
+welcome there too.
 
 ## Building from Source
 
+You need Xcode 26 on macOS 26.
+
 1. Clone the repository:
    ```bash
-   git clone https://github.com/ronitsingh10/FineTune.git
-   cd FineTune
+   git clone https://github.com/studio-baeks/BetterTune.git
+   cd BetterTune
    ```
 
-2. Open in Xcode:
+2. Open in Xcode (the project and module keep the name FineTune to stay close to upstream):
    ```bash
    open FineTune.xcodeproj
    ```
 
-3. Set your development team in Xcode:
-   - Select the FineTune target
-   - Go to Signing & Capabilities
-   - Select your team from the dropdown
+3. Sign your builds with a stable certificate. An ad-hoc signature changes on every build, so
+   macOS asks for the audio capture permission again each time. Any certificate works,
+   including a free Apple Development one or a self-signed code signing certificate from
+   Keychain Access. In Xcode, select the FineTune target, then Signing & Capabilities.
 
 4. Build and run (Cmd+R)
+
+From the command line, with no certificate at all:
+
+```bash
+xcodebuild -project FineTune.xcodeproj -scheme FineTune -configuration Debug \
+  -derivedDataPath build/DerivedData \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+```
+
+Run the tests with the same flags and `test -only-testing:FineTuneTests` instead of `build`.
+
+Releases are made by the maintainers with `scripts/release.sh`; see [docs/release.md](docs/release.md).
 
 ## Submitting Issues
 

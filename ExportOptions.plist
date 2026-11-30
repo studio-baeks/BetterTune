@@ -2,9 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!--
+        Not used by scripts/release.sh. BetterTune is signed with a self-signed
+        identity and the app is copied out of the archive, because
+        -exportArchive needs an Apple team. If a Developer ID account is added
+        later, fill in the team ID and use this file for the export step.
+    -->
     <key>method</key>
     <string>developer-id</string>
     <key>teamID</key>
     <string>TEAM_ID_PLACEHOLDER</string>
+    <key>signingStyle</key>
+    <string>manual</string>
 </dict>
 </plist>

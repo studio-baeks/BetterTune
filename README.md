@@ -1,130 +1,214 @@
-<img src="assets/icon.png" width="170" height="170" alt="FineTune app icon" align="left"/>
+<p align="center">
+  <img src="assets/bettertune-logo.svg" width="128" height="128" alt="BetterTune logo">
+</p>
 
-<h3>FineTune</h3>
-
-Control the volume of every app independently, boost quiet ones up to 4x, route audio to different speakers, and shape your sound with EQ and headphone correction. Lives in your menu bar. Free and open-source.
-
-<a href="https://github.com/ronitsingh10/FineTune/releases/latest/download/FineTune.dmg"><img src="assets/download-badge.svg" alt="Download for macOS" height="48"/></a>
-
-<br clear="all"/>
+<h1 align="center">BetterTune</h1>
 
 <p align="center">
-  <a href="https://github.com/ronitsingh10/FineTune/releases/latest"><img src="https://img.shields.io/github/v/release/ronitsingh10/FineTune?style=for-the-badge&labelColor=1c1c1e&color=0A84FF&logo=github&logoColor=white" alt="Latest Release"></a>
-  <a href="https://github.com/ronitsingh10/FineTune/releases"><img src="https://img.shields.io/github/downloads/ronitsingh10/FineTune/total?style=for-the-badge&labelColor=1c1c1e&color=3a3a3c" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-3a3a3c?style=for-the-badge&labelColor=1c1c1e" alt="License: GPL v3"></a>
-  <a href="https://ko-fi.com/ronitsingh10"><img src="https://img.shields.io/badge/Tip_on_Ko--fi-FF5E5B?style=for-the-badge&labelColor=1c1c1e&logo=ko-fi&logoColor=white" alt="Tip on
-  Ko-fi"></a>
-  <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-15%2B-3a3a3c?style=for-the-badge&labelColor=1c1c1e&logo=apple&logoColor=white" alt="macOS 15+"></a>
+  <strong>Per-app volume, output groups with per-device delay, and EQ for your Mac.</strong><br>
+  Free, open source, and it stays out of the way of your instruments.
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/studio-baeks/BetterTune/releases/latest/download/BetterTune.dmg"><img src="assets/download-badge.svg" alt="Download for macOS" height="48"></a>
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-main.png" alt="FineTune popup showing per-app volume control, multi-device output routing with picker popover, AutoEQ headphone correction, and device-level volume sliders" width="700">
+  <a href="https://github.com/studio-baeks/BetterTune/releases/latest"><img src="https://img.shields.io/github/v/release/studio-baeks/BetterTune?style=flat-square&labelColor=1c1c1e&color=0A84FF" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3a3a3c?style=flat-square&labelColor=1c1c1e" alt="GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-3a3a3c?style=flat-square&labelColor=1c1c1e&logo=apple&logoColor=white" alt="macOS 26+">
+  <a href="https://bettertune.studiobaeks.com"><img src="https://img.shields.io/badge/web-bettertune.studiobaeks.com-3a3a3c?style=flat-square&labelColor=1c1c1e" alt="Website"></a>
 </p>
-<p align="center">
-  <img src="assets/screenshot-eq.png" alt="FineTune showing the Brave Browser app row expanded with the EQ panel open and a Vocal Clarity preset selected" width="700">
-</p>
+
+---
+
+## Why BetterTune exists
+
+macOS has never let you set the volume of one app on its own. Thanks to [Ronit Singh](https://github.com/ronitsingh10) and [FineTune](https://github.com/ronitsingh10/FineTune), everyone can now do it, for free, from the menu bar: per-app volume, per-app routing, EQ, AutoEQ headphone correction. FineTune is excellent work, and BetterTune is built directly on it.
+
+Living with FineTune day to day, though, a few problems kept getting in the way:
+
+- **No system-wide multi-device output.** You can send one app to several devices, but you cannot make the whole Mac play through your speakers and your headphone jack at once.
+- **No per-device delay.** When two devices play together they never line up: the built-in speakers lag by about 23 ms, a Bluetooth speaker by 150 to 300 ms. The sound smears, and FineTune has no way to compensate.
+- **Apps are tapped by default.** Every app goes through FineTune, which adds roughly one I/O buffer of latency (10 to 13 ms by the maintainer's own numbers). That is fine for a video and a problem when you play guitar through an audio interface and monitor in AmpliTube or a DAW.
+- **The input lock fights audio interfaces.** "Lock Input Device" is on by default, and it can switch your default input back after you pick your interface.
+- **AutoEQ only reaches the first device.** In a multi-device output the correction is applied once to a shared buffer, so your headphones get it and nothing else does.
+- **The first moments of a sound are lost.** A start-up gate silences the first 200 ms and fades in over another 40 ms, which clips guitar attacks and short effects.
+- **Smaller things.** The clock device is picked by sorting UIDs, media keys only change the default device in multi-output, a Bluetooth reconnect can drop the multi-output, the first 0.2 to 0.5 s of a new app's audio goes out unprocessed, and there is no master EQ.
+
+The full list, with issue numbers, is in [docs/research/finetune-engine.md](docs/research/finetune-engine.md#5-known-problems-github-ronitsinghfinetune).
+
+BetterTune is the answer to that list. Every FineTune feature is still here. On top of it sits an audio engine designed around groups of outputs and around leaving your instruments alone.
+
+## What BetterTune adds
+
+| | |
+| --- | --- |
+| **Output groups** | Combine two or more output devices into one named group, such as "Desk" (built-in speakers plus the headphone jack). A group can be the system output, so everything the Mac plays comes out of every member. The group has one master volume and mute, and the media keys control it. |
+| **Per-device delay** | Each member gets its own delay from 0 to 1000 ms in 1-sample steps (about 21 microseconds at 48 kHz). Changes crossfade over 20 ms, so dragging the slider never clicks. Delay can also follow each device's reported latency automatically. |
+| **Test tones and alignment** | A click train, a member-by-member tone, and mono pink noise help you line devices up by ear. When two devices are out of step the noise sounds hollow and hissy, and when they line up the sound collapses to one point. |
+| **Guitar and DAW safety** | Apps that talk to your interface directly are never touched. Apps that are recording input are detected and left alone. A performance mode tears everything down with one click. See [Performance safety](#performance-safety). |
+| **Master EQ** | A 10-band EQ on the whole system, which FineTune users have asked for repeatedly. It costs nothing when it is off or flat. |
+| **Device EQ and AutoEQ per device** | Every member of a group has its own 10-band EQ and its own AutoEQ profile. Headphones get their correction and speakers get theirs. |
+| **Per-device trim, channels, polarity** | Level-match devices, swap or fold channels, or flip polarity. Mute and solo members while you align. |
+| **A limiter on every lane** | A soft limiter at the end of each device lane keeps boost and EQ from clipping. |
+| **Everything FineTune does** | Per-app volume and 4x boost, per-app EQ, routing, device priority and auto-restore, loudness compensation, input devices, Bluetooth connect, DDC monitor volume, media keys and HUD, URL schemes, themes. |
+
+## FineTune and BetterTune
+
+| | FineTune | BetterTune |
+| --- | :---: | :---: |
+| Per-app volume, boost, mute | Yes | Yes |
+| Per-app EQ and routing | Yes | Yes |
+| AutoEQ headphone correction | One device | Every device |
+| Loudness compensation | Yes | Yes |
+| System-wide multi-device output | No | Yes (output groups) |
+| Per-device delay | No | Yes, sample-accurate |
+| Alignment test signals | No | Yes |
+| Master EQ | No | Yes |
+| Device EQ | No | Yes, per device |
+| Per-device trim, channel and polarity | No | Yes |
+| Media keys in multi-device output | Default device only | Whole group |
+| Clock device for multi-output | Sorted by UID | You choose, built-in first |
+| Apps that bypass the tap (DAWs, amp sims) | Manual ignore list | Built-in list, input detection, performance mode |
+| Input lock default | On | Off |
+| Start-up gate on new streams | 200 ms silence and 40 ms fade | 5 ms fade only when a stream starts |
+| First moments of a new app's audio | Unprocessed for 0.2 to 0.5 s | Caught by a catch-all tap |
+| macOS | 15 and later | 26 and later |
+| License | GPL-3.0 | GPL-3.0 |
+
+BetterTune is a fork and says so. If FineTune does what you need, use FineTune: it is a great app and supports macOS 15.
 
 ## Install
 
-**Homebrew** (recommended)
+BetterTune needs **macOS 26 (Tahoe) or later**.
+
+### Homebrew
 
 ```bash
-brew install --cask finetune
+brew install --cask studio-baeks/tap/bettertune
 ```
 
-**Manual** — [Download latest release](https://github.com/ronitsingh10/FineTune/releases/latest)
+The cask clears the quarantine flag for you, so the app opens normally.
 
-## Quick Start
+### DMG
 
-1. Install FineTune and launch it from your Applications folder
-2. Grant **Screen & System Audio Recording** permission when prompted
-3. Click the FineTune icon in your menu bar. Apps playing audio appear automatically.
+1. Download `BetterTune.dmg` from the [latest release](https://github.com/studio-baeks/BetterTune/releases/latest).
+2. Open it and drag BetterTune into Applications.
+3. Open BetterTune once (see the next section if macOS refuses).
 
-That's it. Adjust sliders, route audio, and explore EQ from the menu bar.
+### First launch on an app that is not notarized
 
-> **Tip:** Want FineTune to auto-switch to a specific device when you connect it? Open edit mode (pencil icon) and drag it above the built-in speakers. This is a one-time setup. Your preferred order is saved permanently.
+BetterTune is signed with a stable self-signed certificate (*Studio Baeks Code Signing*), not an Apple Developer ID, and it is not notarized. Gatekeeper therefore warns the first time you open a downloaded copy. This is expected, and you only do it once.
 
-## Features
+1. Open BetterTune from Applications. macOS says it cannot verify the app. Click **Done**.
+2. Open **System Settings, Privacy & Security** and scroll to the Security section.
+3. Click **Open Anyway** next to BetterTune, then confirm with your password or Touch ID.
 
-### 🎚 Volume Control
-- **Per-app volume** — Individual sliders and mute for each application
-- **Per-app volume boost** — 2x / 3x / 4x gain presets
-- **Pinned apps** — Keep apps visible in the menu bar even when they're not playing, so you can configure volume, EQ, and routing in advance
-- **Ignore apps** — Completely disengage FineTune from specific apps. Tears down the audio tap so the app returns to normal macOS audio
-- **Scroll-wheel volume** — Hover any slider in the popup, the HUD, or the EQ panel and scroll to adjust.
-
-### ⌨️ Keyboard
-- **Global volume hotkeys** — Bind your own keys to **App Volume Up**, **App Volume Down**, and **App Mute** from Settings → Shortcuts. The "app" is whichever is currently making sound, so volume-down while a YouTube tab plays behind a foreground Terminal turns down YouTube, not the terminal. If nothing is audible, the hotkey falls through to the frontmost app.
-- **Toggle the popup from anywhere** — Bind a hotkey to **Toggle FineTune Popup** and the menu bar opens or closes on demand, including from full-screen apps.
-- **Configurable step size** — Pick **Coarse / Normal / Fine / Extra-Fine** under Settings → Shortcuts → Volume Step. The same setting governs the F10–F12 media keys, the global hotkeys, and the popup's arrow-key navigation.
-- **Hold to ramp, auto-unmute on volume-up** — Holding App Volume Up or Down emits repeats the way macOS does for arrow keys. Volume-up while muted unmutes and sets the new level in one keystroke.
-- **Drive the popup with the keyboard** — Once the popup is open, **↑ / ↓** move between rows, **← / →** adjusts the focused row's volume (Shift = 2× step), **M** toggles mute, **Return / Space** activates, **Tab** switches between Output and Input device tabs, **Esc** closes. The focused row autoscrolls to center as you arrow through.
-
-### 🔀 Audio Routing
-- **Multi-device output** — Route audio to multiple devices simultaneously
-- **Audio routing** — Send apps to different outputs or follow system default
-- **Device priority** — Choose which device FineTune switches to when a new device connects; auto-fallback on disconnect
-- **Auto-restore** — When a device reconnects, apps automatically return to it with their volume, routing, and EQ intact
-
-### 🎛 EQ & Correction
-- **10-band EQ** — 20 presets across 5 categories
-- **User EQ presets** — Save, rename, and manage custom EQ configurations per app
-- **AutoEQ headphone correction** — Search thousands of headphone profiles or import your own ParametricEQ.txt files for per-device frequency response correction
-- **Loudness compensation** — Automatic bass and treble correction at low volumes using ISO 226:2023 equal-loudness contours, with real-time level management to keep perceived loudness consistent
-
-### 🖥 Devices & System
-- **Input device control** — Monitor and adjust microphone levels
-- **Alert volume** — Control macOS notification and alert volume from settings
-- **Smart volume backend** — FineTune auto-picks hardware, DDC, or software volume per device. If the hardware slider on a USB DAC or HDMI output doesn't actually control level, force software volume from the device inspector and FineTune remembers the choice for that device
-- **Device inspector** — Tap the info button on any device row for sample rate (with picker), transport, UID copy, hog-mode banner, and the software-volume override
-- **Hide devices** — Eye toggle in edit mode hides output and input devices you don't want in the list, mirroring the app-hide flow
-- **Bluetooth device management** — Connect paired devices directly from the menu bar
-- **Monitor speaker control** — Adjust volume on external displays via DDC
-- **Media keys & Volume HUD** — Opt-in F10–F12 control for the default output device, with a Tahoe-style or Classic-style on-screen HUD. The write goes through FineTune's volume pipeline, so keys keep working on USB interfaces and HDMI outputs where macOS's own keys are greyed out because the hardware slider is broken.
-- **Dynamic menu bar icon** — Pick from four styles in Settings (Default, Speaker, Waveform, Equalizer). The **Speaker** style tracks volume live (zero / low / mid / high glyphs) and switches to a slashed speaker when muted. All styles briefly flash the new output's SF Symbol on device switch. Changing style applies instantly, no relaunch required.
-- **Menu bar app** — Lightweight, always accessible
-- **URL schemes** — Automate volume, mute, device routing, and more from scripts
-
-### 🎨 Appearance
-- **Light or Dark theme** — Settings → General → Theme matches macOS or locks FineTune to Light or Dark. The menu bar popup, every popover, and the volume HUD switch immediately.
-- **Popup density** — Settings → General → Popup Size picks **Compact / Comfortable / Spacious** with a live tile preview. Compact fits more apps on small screens; Spacious gives bigger hit areas for trackpads.
-
-## Documentation
-
-- **[AutoEQ & Headphone Correction](guide/autoeq.md)** — Apply frequency correction from the [AutoEQ](https://github.com/jaakkopasanen/AutoEq) project, import [EqualizerAPO](https://sourceforge.net/projects/equalizerapo/) profiles, or browse [autoeq.app](https://www.autoeq.app/)
-- **[URL Schemes](guide/url-schemes.md)** — Automate FineTune from Terminal, [Shortcuts](https://support.apple.com/guide/shortcuts-mac), [Raycast](https://raycast.com), or scripts
-- **[Troubleshooting](guide/troubleshooting.md)** — Permission issues, missing apps, audio problems
-
-## Contributing
-
-- **Star this repo** — Help others discover FineTune
-- **Report bugs** — [Open an issue](https://github.com/ronitsingh10/FineTune/issues)
-- **Contribute code** — See [CONTRIBUTING.md](CONTRIBUTING.md)
-
-### Build from Source
+Or, from Terminal:
 
 ```bash
-git clone https://github.com/ronitsingh10/FineTune.git
-cd FineTune
+xattr -dr com.apple.quarantine /Applications/BetterTune.app
+```
+
+You can check what you downloaded: the signature is stable across releases (`codesign -dvv /Applications/BetterTune.app` shows the certificate name) and every update is also verified with an EdDSA signature before it installs.
+
+### Permissions
+
+| Permission | Why | When |
+| --- | --- | --- |
+| Screen & System Audio Recording | Lets BetterTune capture the audio it processes. | First time it processes audio |
+| Microphone | Input device levels. Not needed for output features. | Only if you open the Input tab |
+| Accessibility | Media keys. | Only if you turn media keys on |
+| Bluetooth | Connecting paired devices from the menu bar. | Only if you use it |
+| Notifications | Device and group events. | Optional |
+
+Because every release is signed with the same certificate, macOS keeps your permissions when BetterTune updates. If you ever see no audio and a permission looks granted, remove BetterTune from the list in System Settings and add it again.
+
+### Updates
+
+BetterTune checks for updates with [Sparkle](https://sparkle-project.org). Updates are signed and verified before they are installed. You can turn automatic checks off in Settings.
+
+## Quick start
+
+A desk with the Mac's built-in speakers and a pair of speakers or headphones on the headphone jack:
+
+1. Plug the headphone jack device in and click the BetterTune icon in the menu bar.
+2. Open **Settings, Output Groups** and create a group named **Desk**. Add **MacBook Speakers** and **External Headphones**. Leave the built-in speakers as the clock device.
+3. Click the **Desk** row in the output list. Everything the Mac plays now comes out of both.
+4. Open the group's alignment tools and play the click train. The built-in speakers are slower, so raise the delay on the headphone jack until the clicks land together. Fine-tune with the pink noise: when the hiss turns into a single point, you are aligned.
+5. Put **Desk** above the built-in speakers in the output priority list. From now on, plugging the jack in switches **Desk** on, and unplugging it falls back to the built-in speakers.
+
+Everything else works the way it does in FineTune: per-app sliders in the popup, the pencil icon for edit mode, the info button on a device for the inspector.
+
+## Performance safety
+
+Playing an instrument through an audio interface needs the shortest path possible. BetterTune is built so it cannot add to it.
+
+- **It only captures what is going to the group's clock device.** If an app sends its sound straight to your interface, BetterTune never sees it. There is nothing to tap, so there is no extra buffer.
+- **It never touches devices that are not group members.** No IOProc, no aggregate device, and no sample rate, buffer size or hog-mode change on any device unless you ask for it in the inspector.
+- **Known direct apps are left alone.** Logic Pro, GarageBand, MainStage, Ableton Live, Pro Tools, Cubase, Studio One, Reaper, Bitwig Studio, FL Studio, AmpliTube, Guitar Rig, BIAS FX, Neural DSP plugins, and call apps (FaceTime, Zoom, Teams, Discord, to protect echo cancellation) are never tapped. You can edit the list.
+- **Apps that record are detected.** A process that is running input is switched to direct automatically.
+- **Performance mode.** One button (or hotkey) in the popup header tears down every tap and aggregate, so sound goes straight through macOS.
+- **No start-up gate.** New streams fade in over 5 ms and nothing else is delayed.
+- **The input lock is off by default.** Pick your interface and it stays picked.
+- **Audio thread rules.** No allocation, locks, logging or Objective-C calls in the render callback. Parameters travel as atomics.
+- **If BetterTune stops, sound comes back.** Every tap mutes the original path only while BetterTune is reading it. Quit or crash and your audio returns to the device it was meant for.
+
+Note that the Mac's built-in speakers add about 23 ms of their own delay. For monitoring a guitar you should listen on your interface's headphone output, which BetterTune never touches.
+
+## URL schemes
+
+Automate BetterTune from Terminal, Shortcuts, Raycast or scripts with `bettertune://` links: volume, mute, per-app routing, output groups, per-device delay, master volume and performance mode. See [guide/url-schemes.md](guide/url-schemes.md).
+
+```bash
+open "bettertune://set-output?group=Desk"
+open "bettertune://performance-mode?on=true"
+```
+
+## More guides
+
+- [AutoEQ and headphone correction](guide/autoeq.md)
+- [URL schemes](guide/url-schemes.md)
+- [Troubleshooting](guide/troubleshooting.md)
+- [Feature specification](docs/spec.md) (Korean)
+- [Release process](docs/release.md)
+
+## Building from source
+
+You need Xcode 26 and macOS 26.
+
+```bash
+git clone https://github.com/studio-baeks/BetterTune.git
+cd BetterTune
 open FineTune.xcodeproj
 ```
 
-## Requirements
+The Xcode project and Swift module keep the name FineTune to stay close to upstream and make merging easy. The built product is BetterTune.app.
 
-- macOS 15.0 (Sequoia) or later
-- Audio capture permission (prompted on first launch)
+From the command line, without a developer certificate:
 
-## Support
+```bash
+xcodebuild -project FineTune.xcodeproj -scheme FineTune -configuration Debug \
+  -derivedDataPath build/DerivedData \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+```
 
-FineTune is free and open source, forever. If it made your day a little easier, you can buy me a coffee — but genuinely not expected 🙏
+An ad-hoc signed build asks for the audio permission again after every rebuild. To avoid that, sign your own builds with any stable certificate. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rest, and [docs/release.md](docs/release.md) for how releases are made.
 
-[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/ronitsingh10)
+## Credits and license
 
+BetterTune is a fork of [FineTune](https://github.com/ronitsingh10/FineTune) by Ronit Singh. The per-app tap engine, the popup, AutoEQ handling and most of the app you see are his work. Thank you.
 
-## License
+Other projects BetterTune builds on: [Sparkle](https://sparkle-project.org) for updates, [AutoEQ](https://github.com/jaakkopasanen/AutoEq) for headphone profiles, and the research and prototypes listed in [docs/research](docs/research). See [NOTICE](NOTICE) for the full attribution.
 
-[GPL v3](LICENSE)
+- FineTune, Copyright (c) 2026 Ronit Singh
+- BetterTune, Copyright (c) 2026 Studio Baeks
+
+Licensed under the [GNU General Public License v3.0](LICENSE).
+
+---
+
+<p align="center">
+  <a href="https://bettertune.studiobaeks.com">bettertune.studiobaeks.com</a> · Made by <strong>Studio Baeks</strong>
+</p>
