@@ -322,6 +322,9 @@ enum DesignTokens {
         /// Volume percentage display
         static let percentage = Font.system(size: 11, weight: .medium, design: .monospaced)
 
+        /// Secondary line under a row name (status, member list, profile)
+        static let rowSubtitle = Font.system(size: 10, weight: .regular)
+
         /// Small caption text
         static let caption = Font.system(size: 10, weight: .regular)
 
@@ -434,6 +437,15 @@ enum DesignTokens {
 
         /// Minimum slider width
         static let sliderMinWidth: CGFloat = 120
+
+        /// Leading slot of a nested (member) row: the icon, and the Delay/Trim labels beneath it
+        static let memberLeadSlot: CGFloat = 30
+
+        /// Fixed slot for a row's wand and trailing accessory (expander), reserved on every row
+        static let accessorySlot: CGFloat = 20
+
+        /// Trailing distance readout beside a delay value
+        static let delayDistanceWidth: CGFloat = 46
 
         /// Percentage text width (fixed to prevent layout shift)
         static let percentageWidth: CGFloat = 40

@@ -147,25 +147,25 @@ struct DeviceRow: View {
             // handles tap-to-set-default.
             DeviceBadge(icon: displayIcon, isSelected: isDefault)
 
-            // Device name + optional AutoEQ profile subtitle + AutoEQ picker
-            HStack(spacing: DesignTokens.Spacing.xs) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(device.name)
-                        .font(DesignTokens.Typography.rowName)
+            // Device name + optional AutoEQ profile subtitle
+            VStack(alignment: .leading, spacing: 1) {
+                Text(device.name)
+                    .font(DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                    .help(device.name)
+
+                if let subtitle = Self.autoEQSubtitle(profileName: autoEQProfileName, isEnabled: autoEQEnabled) {
+                    Text(subtitle)
+                        .font(DesignTokens.Typography.rowSubtitle)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(1)
-                        .help(device.name)
-
-                    if let subtitle = Self.autoEQSubtitle(profileName: autoEQProfileName, isEnabled: autoEQEnabled) {
-                        Text(subtitle)
-                            .font(.system(size: 9))
-                            .foregroundStyle(DesignTokens.Colors.textTertiary)
-                            .lineLimit(1)
-                    }
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer(minLength: 0)
-
-                // AutoEQ picker inside the name area so slider length stays consistent
+            // AutoEQ wand: a fixed slot (empty when the device has no AutoEQ) so every row's
+            // volume columns start at the same x.
+            Group {
                 if device.allowsAutoEQ,
                    let profileManager = autoEQProfileManager,
                    let onSelect = onAutoEQSelect,
@@ -185,9 +185,11 @@ struct DeviceRow: View {
                         preampEnabled: autoEQPreampEnabled,
                         onPreampToggle: onAutoEQPreampToggle
                     )
+                } else {
+                    Color.clear
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: DesignTokens.Dimensions.accessorySlot)
 
             // Mute button
             MuteButton(isMuted: showMutedIcon, levelFraction: sliderValue) {
@@ -241,6 +243,9 @@ struct DeviceRow: View {
                 range: 0...100,
                 isRowFocused: isFocused
             )
+
+            // Trailing slot, empty here; group rows put their expander in it.
+            Color.clear.frame(width: DesignTokens.Dimensions.accessorySlot, height: 1)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .onChange(of: volume) { _, newValue in

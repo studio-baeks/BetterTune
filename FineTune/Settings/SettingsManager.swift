@@ -105,7 +105,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 14
+        var version: Int = 15
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -163,6 +163,9 @@ final class SettingsManager {
         var deviceEQSettings: [String: EQSettings] = [:]  // device UID → device EQ
         // Apps the user took off the direct (untapped) list; default rules never re-add them.
         var directAppOptOuts: Set<String> = []
+        // Popup sections the user chose to show outside edit mode (both visible by default).
+        var showAppsSection: Bool = true
+        var showDirectSection: Bool = true
         var fineTuneImportCompleted: Bool = false
         // BetterTune: balance (-1 left … +1 right), per-app leveler, Audio Unit chains
         var appBalance: [String: Float] = [:]          // app persistence id → balance
@@ -230,6 +233,8 @@ final class SettingsManager {
             masterEQ = try c.decodeIfPresent(EQSettings.self, forKey: .masterEQ) ?? EQSettings(isEnabled: false)
             deviceEQSettings = try c.decodeIfPresent([String: EQSettings].self, forKey: .deviceEQSettings) ?? [:]
             directAppOptOuts = try c.decodeIfPresent(Set<String>.self, forKey: .directAppOptOuts) ?? []
+            showAppsSection = try c.decodeIfPresent(Bool.self, forKey: .showAppsSection) ?? true
+            showDirectSection = try c.decodeIfPresent(Bool.self, forKey: .showDirectSection) ?? true
             fineTuneImportCompleted = try c.decodeIfPresent(Bool.self, forKey: .fineTuneImportCompleted) ?? false
             func clampedBalances(_ raw: [String: Float]?) -> [String: Float] {
                 (raw ?? [:]).filter { $0.value.isFinite }.mapValues { min(max($0, -1), 1) }
@@ -415,6 +420,23 @@ final class SettingsManager {
 
     func getIgnoredAppInfo() -> [IgnoredAppInfo] {
         settings.ignoredApps.compactMap { settings.ignoredAppInfo[$0] }
+    }
+
+    // MARK: - Popup section visibility
+
+    var isAppsSectionVisible: Bool { settings.showAppsSection }
+    var isDirectSectionVisible: Bool { settings.showDirectSection }
+
+    func setAppsSectionVisible(_ visible: Bool) {
+        guard settings.showAppsSection != visible else { return }
+        settings.showAppsSection = visible
+        scheduleSave()
+    }
+
+    func setDirectSectionVisible(_ visible: Bool) {
+        guard settings.showDirectSection != visible else { return }
+        settings.showDirectSection = visible
+        scheduleSave()
     }
 
     // MARK: - DDC Monitor Volume

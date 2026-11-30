@@ -41,7 +41,7 @@ struct GroupInlineEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
             TextField("Group name", text: $draft.name)
                 .textFieldStyle(.roundedBorder)
                 .font(DesignTokens.Typography.rowName)
@@ -101,7 +101,8 @@ struct GroupInlineEditor: View {
                     .disabled(!draft.canSave)
             }
         }
-        .padding(DesignTokens.Spacing.sm)
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .padding(.vertical, DesignTokens.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)

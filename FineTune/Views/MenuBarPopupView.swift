@@ -39,6 +39,9 @@ struct MenuBarPopupView: View {
     /// Which device tab is selected (false = output, true = input)
     @State private var showingInputDevices = false
 
+    /// Master EQ panel open at the top of the popup content
+    @State private var showingMasterEQ = false
+
     /// Track which app has its EQ panel expanded (only one at a time)
     /// Uses DisplayableApp.id (String) to work with both active and inactive apps
     @State private var expandedRowID: String?
@@ -107,6 +110,9 @@ struct MenuBarPopupView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack(alignment: .top) {
                 deviceTabsHeader
+                MasterEQHeaderButton(isOpen: showingMasterEQ, isEnabled: audioEngine.masterEQ.isEnabled) {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showingMasterEQ.toggle() }
+                }
                 Spacer()
                 if isEditingDevicePriority {
                     Text("Drag or type a number to set priority")
@@ -371,14 +377,31 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private func mainContent(scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            if showingMasterEQ {
+                MasterEQPanel(audioEngine: audioEngine)
+                    .transition(.opacity)
+            }
+
             // Devices section (tabbed: Output / Input)
             devicesSection
 
-            Divider()
-                .padding(.vertical, DesignTokens.Spacing.xs)
+            // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
+            if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
+                Divider()
+                    .padding(.vertical, DesignTokens.Spacing.xs)
 
-            // Apps section (active + pinned inactive + hidden in edit mode)
-            appsSection(scrollProxy: scrollProxy)
+                appsSection(scrollProxy: scrollProxy)
+                    .opacity(isEditingDevicePriority && !audioEngine.settingsManager.isAppsSectionVisible ? 0.5 : 1)
+            }
+
+            // Direct apps (never tapped)
+            if isEditingDevicePriority
+                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
+                Divider()
+                    .padding(.vertical, DesignTokens.Spacing.xs)
+
+                directSection
+            }
 
             Divider()
                 .padding(.vertical, DesignTokens.Spacing.xs)
@@ -553,6 +576,8 @@ struct MenuBarPopupView: View {
                     isEditing: isEditingDevicePriority,
                     focusedGroupID: focusedGroupID,
                     onOpenSettings: { openSettingsWindow(groupID: $0) },
+                    autoEQImportError: autoEQImportError,
+                    onAutoEQImport: { importAutoEQFile(for: $0) },
                     editorTarget: $groupEditorTarget
                 )
             }
@@ -790,13 +815,6 @@ struct MenuBarPopupView: View {
                 Text("No apps playing audio")
                     .font(.callout)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
-
-                let ignoredCount = audioEngine.settingsManager.getIgnoredAppInfo().count
-                if ignoredCount > 0 {
-                    Text("\(ignoredCount) direct · edit to manage")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                }
             }
             Spacer()
         }
@@ -805,14 +823,15 @@ struct MenuBarPopupView: View {
 
     @ViewBuilder
     private func appsSection(scrollProxy: ScrollViewProxy) -> some View {
+        let isShown = audioEngine.settingsManager.isAppsSectionVisible
         HStack {
             SectionHeader(title: "Apps")
             Spacer()
-            let ignoredCount = audioEngine.settingsManager.getIgnoredAppInfo().count
-            if ignoredCount > 0 && !isEditingDevicePriority {
-                Text("\(ignoredCount) direct")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+            if isEditingDevicePriority {
+                SectionVisibilityButton(isVisible: isShown, sectionName: "Apps") {
+                    audioEngine.settingsManager.setAppsSectionVisible(!isShown)
+                }
+                .padding(.trailing, DesignTokens.Spacing.sm)
             }
         }
         .padding(.bottom, DesignTokens.Spacing.xs)
@@ -877,34 +896,63 @@ struct MenuBarPopupView: View {
                     }
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            // Ignored apps section
-            let ignoredApps = audioEngine.settingsManager.getIgnoredAppInfo()
-                .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-            if !ignoredApps.isEmpty {
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
-
-                Text("Direct")
-                    .sectionHeaderStyle()
+    /// Direct apps: never tapped by BetterTune. Compact rows in the normal popup, removable
+    /// rows in edit mode.
+    @ViewBuilder
+    private var directSection: some View {
+        let ignoredApps = audioEngine.settingsManager.getIgnoredAppInfo()
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        let isShown = audioEngine.settingsManager.isDirectSectionVisible
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeader(title: "Direct")
                     .help("Not processed by BetterTune — plays exactly as macOS sends it")
-                    .padding(.bottom, DesignTokens.Spacing.xs)
-
-                LazyVGrid(columns: appEditColumns, spacing: DesignTokens.Spacing.xs) {
-                    ForEach(ignoredApps, id: \.persistenceIdentifier) { info in
-                        AppEditRow(
-                            icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
-                            name: info.displayName,
-                            isIgnored: true,
-                            isPinned: false,
-                            onToggleVisibility: { audioEngine.unignoreApp(info.persistenceIdentifier) },
-                            onTogglePin: {}
-                        )
+                Spacer()
+                if isEditingDevicePriority {
+                    SectionVisibilityButton(isVisible: isShown, sectionName: "Direct") {
+                        audioEngine.settingsManager.setDirectSectionVisible(!isShown)
                     }
+                    .padding(.trailing, DesignTokens.Spacing.sm)
+                }
+            }
+            .padding(.bottom, DesignTokens.Spacing.xs)
+
+            if ignoredApps.isEmpty {
+                Text("No direct apps")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .padding(.horizontal, DesignTokens.Spacing.sm)
+            }
+            ForEach(ignoredApps, id: \.persistenceIdentifier) { info in
+                if isEditingDevicePriority {
+                    AppEditRow(
+                        icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
+                        name: info.displayName,
+                        isIgnored: true,
+                        isPinned: false,
+                        onToggleVisibility: { audioEngine.unignoreApp(info.persistenceIdentifier) },
+                        onTogglePin: {}
+                    )
+                } else {
+                    DirectAppRow(
+                        icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
+                        name: info.displayName,
+                        activity: directActivity(for: info)
+                    )
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .opacity(isEditingDevicePriority && !isShown ? 0.5 : 1)
+    }
+
+    private func directActivity(for info: IgnoredAppInfo) -> String? {
+        guard let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == info.persistenceIdentifier }) else { return nil }
+        return audioEngine.isAutoDirect(app) ? "Using input" : "Playing"
     }
 
     private func appsContent(scrollProxy: ScrollViewProxy) -> some View {
@@ -1509,7 +1557,7 @@ struct MenuBarPopupView: View {
         guard let target else { return .ignored }
         switch target {
         case .group(let id):
-            audioEngine.toggleOutputGroup(id)
+            audioEngine.selectOutputGroup(id)
             NSApp.keyWindow?.resignKey()
             return .handled
         case .device(let uid):

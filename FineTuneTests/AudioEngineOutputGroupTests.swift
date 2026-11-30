@@ -120,6 +120,20 @@ struct AudioEngineOutputGroupTests {
         #expect(fix.engine.isOutputGroupEngaged)
     }
 
+    @Test("selecting an engaged group keeps it on; selecting an off group turns it on")
+    func selectingGroupOnlyActivates() async {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], autoActivate: false)
+        #expect(fix.engine.activeOutputGroup == nil)
+        #expect(fix.engine.selectOutputGroup(group.id))
+        #expect(fix.engine.activeOutputGroup?.id == group.id)
+        #expect(fix.engine.selectOutputGroup(group.id))
+        #expect(fix.engine.activeOutputGroup?.id == group.id)
+        fix.engine.toggleOutputGroup(group.id)
+        #expect(fix.engine.activeOutputGroup == nil)
+    }
+
     @Test("new apps that appear while a group is engaged start on every member")
     func newAppsStartOnGroup() async {
         let fix = GroupFixture()

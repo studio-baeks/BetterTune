@@ -44,8 +44,14 @@ struct OutputGroupRows: View {
     let isEditing: Bool
     /// The group row that has keyboard focus, if any.
     var focusedGroupID: UUID?
+    /// Group that starts expanded (used by the snapshot harness).
+    var initiallyExpandedGroupID: UUID?
     /// Opens Settings on the Output Groups tab, optionally on a group.
     let onOpenSettings: (UUID?) -> Void
+    /// Last AutoEQ import failure, shown in the wand popover.
+    var autoEQImportError: String?
+    /// Starts an AutoEQ profile import for a member device.
+    var onAutoEQImport: (String) -> Void = { _ in }
     /// The inline editor that is open (new group or an existing one). Owned by the popup so
     /// Escape can close it before leaving edit mode.
     @Binding var editorTarget: GroupEditorTarget?
@@ -69,6 +75,7 @@ struct OutputGroupRows: View {
             }
         }
         .onAppear {
+            if expandedGroupID == nil { expandedGroupID = initiallyExpandedGroupID }
             rememberNames()
             refreshLatency()
         }
@@ -124,7 +131,9 @@ struct OutputGroupRows: View {
             masterVolume: audioEngine.masterVolume,
             isMasterMuted: audioEngine.isMasterMuted,
             tooltip: pathTooltip(for: group),
-            onToggle: { audioEngine.toggleOutputGroup(group.id) },
+            autoEQ: GroupAutoEQPicker(audioEngine: audioEngine, group: group,
+                                      importError: autoEQImportError, onImport: onAutoEQImport),
+            onToggle: { audioEngine.selectOutputGroup(group.id) },
             onToggleExpand: {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     expandedGroupID = expandedGroupID == group.id ? nil : group.id
@@ -143,7 +152,7 @@ struct OutputGroupRows: View {
     private func membersPanel(_ group: OutputGroup, isOn: Bool) -> some View {
         let clock = audioEngine.resolvedClockUID(for: group)
         let ioMs = ioMsByGroup[group.id] ?? 0
-        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+        return VStack(alignment: .leading, spacing: DesignTokens.Spacing.lg) {
             ForEach(group.members) { member in
                 let device = audioEngine.deviceMonitor.device(for: member.deviceUID)
                 let report = latencyByUID[member.deviceUID]
@@ -171,36 +180,26 @@ struct OutputGroupRows: View {
                 )
             }
 
-            HStack {
-                Button {
+            Divider()
+                .opacity(0.5)
+
+            HStack(spacing: DesignTokens.Spacing.md) {
+                GroupActionLink(title: "Group settings and alignment test", symbol: "slider.horizontal.3") {
                     onOpenSettings(group.id)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "slider.horizontal.3")
-                        Text("Group settings and alignment test")
-                    }
                 }
-                .buttonStyle(.plain)
 
                 Spacer(minLength: 0)
 
                 if isOn || audioEngine.isOutputGroupAvailable(group) {
-                    Button {
+                    GroupActionLink(title: "Auto align", symbol: "wand.and.stars") {
                         audioEngine.autoAlignOutputGroup(group.id)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "wand.and.stars")
-                            Text("Auto align")
-                        }
                     }
-                    .buttonStyle(.plain)
                     .help("Set delays from the latency each device reports")
                 }
             }
-            .font(DesignTokens.Typography.caption)
-            .foregroundStyle(DesignTokens.Colors.textSecondary)
         }
-        .padding(DesignTokens.Spacing.sm)
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .padding(.vertical, DesignTokens.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
@@ -275,7 +274,7 @@ struct OutputGroupRows: View {
 // MARK: - Group row
 
 /// One output group: icon, name, member summary, and (when on) the group master controls.
-struct OutputGroupRow<Expanded: View>: View {
+struct OutputGroupRow<Expanded: View, AutoEQ: View>: View {
     let group: OutputGroup
     let summary: String
     let isOn: Bool
@@ -286,6 +285,8 @@ struct OutputGroupRow<Expanded: View>: View {
     let masterVolume: Float
     let isMasterMuted: Bool
     let tooltip: String
+    /// The AutoEQ wand, in the same column as a device row's.
+    let autoEQ: AutoEQ
     let onToggle: () -> Void
     let onToggleExpand: () -> Void
     let onMasterVolume: (Float) -> Void
@@ -302,6 +303,12 @@ struct OutputGroupRow<Expanded: View>: View {
     private var displayedPercentage: Int { Int(round(sliderValue * 100)) }
     private var showMutedIcon: Bool { isMasterMuted || displayedPercentage == 0 }
     private var isUnavailable: Bool { unavailableReason != nil }
+
+    /// Like a device: a click only selects. An engaged group stays on until another device is
+    /// chosen; an unavailable one stays off.
+    private func select() {
+        if !isOn && !isUnavailable { onToggle() }
+    }
 
     private var sliderBinding: Binding<Double> {
         Binding(
@@ -323,37 +330,39 @@ struct OutputGroupRow<Expanded: View>: View {
     }
 
     private var header: some View {
+        // Same columns as a device row: badge, name, wand slot, mute, slider, value, trailing slot.
         HStack(spacing: DesignTokens.Spacing.sm) {
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                DeviceBadge(
-                    icon: nil,
-                    isSelected: isOn,
-                    fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol
-                )
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(group.name)
-                        .font(isOn ? DesignTokens.Typography.rowNameBold : DesignTokens.Typography.rowName)
-                        .lineLimit(1)
-                    Text(unavailableReason ?? summary)
-                        .font(.system(size: 9))
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            DeviceBadge(
+                icon: nil,
+                isSelected: isOn,
+                fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol
+            )
             .opacity(isUnavailable ? 0.55 : 1)
             .contentShape(Rectangle())
-            .onTapGesture {
-                // An unavailable group stays off; a group that is on can always be turned off.
-                if isOn || !isUnavailable { onToggle() }
+            .onTapGesture(perform: select)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(group.name)
+                    .font(isOn ? DesignTokens.Typography.rowNameBold : DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                Text(unavailableReason ?? summary)
+                    .font(DesignTokens.Typography.rowSubtitle)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(isUnavailable ? 0.55 : 1)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: select)
             .help(tooltip)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(isOn ? "Turn off \(group.name)" : "Turn on \(group.name)")
+            .accessibilityLabel("Use \(group.name)")
 
-            // Same columns as a device's volume controls; inert until the group is on.
+            autoEQ
+                .frame(width: DesignTokens.Dimensions.accessorySlot)
+
+            // Inert until the group is on.
             Group {
                 MuteButton(isMuted: showMutedIcon, levelFraction: sliderValue) {
                     if showMutedIcon {
@@ -372,7 +381,6 @@ struct OutputGroupRow<Expanded: View>: View {
                         if !editing { dragOverrideValue = nil }
                     }
                 )
-                .frame(width: DesignTokens.Dimensions.sliderWidth)
                 .opacity(showMutedIcon ? 0.5 : 1)
                 .scrollWheelStep(sliderBinding, in: 0.0...1.0)
                 .onChange(of: masterVolume) { _, newVolume in
@@ -397,7 +405,7 @@ struct OutputGroupRow<Expanded: View>: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    .frame(width: 18, height: 18)
+                    .frame(width: DesignTokens.Dimensions.accessorySlot, height: 18)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -431,7 +439,7 @@ struct GroupEditRow<Expanded: View>: View {
                         .font(DesignTokens.Typography.rowName)
                         .lineLimit(1)
                     Text(summary)
-                        .font(.system(size: 9))
+                        .font(DesignTokens.Typography.rowSubtitle)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(1)
                 }
@@ -440,7 +448,7 @@ struct GroupEditRow<Expanded: View>: View {
                 Button(action: onToggleEdit) {
                     Image(systemName: "pencil")
                         .font(.system(size: 11, weight: .medium))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 16, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -577,25 +585,22 @@ struct GroupMemberRow: View {
                     }
                 }
                 .frame(width: 18, height: 18)
+                .frame(width: DesignTokens.Dimensions.memberLeadSlot)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .font(.system(size: 12))
+                        .font(DesignTokens.Typography.pickerText)
                         .lineLimit(1)
-                    Text(subtitle)
-                        .font(.system(size: 9))
+                    // One quiet caption: state, clock, and the reported latency.
+                    Text(caption)
+                        .font(DesignTokens.Typography.rowSubtitle)
+                        .monospacedDigit()
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(1)
+                        .help(latencyHelp)
+                        .accessibilityLabel(latency.map { "\(subtitle). Reported latency \(Self.ms($0.totalMs)) milliseconds" } ?? subtitle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let latency {
-                    Text("\(Self.ms(latency.totalMs)) ms")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                        .help(latencyHelp)
-                        .accessibilityLabel("Reported latency \(Self.ms(latency.totalMs)) milliseconds")
-                }
 
                 GroupLaneChip(
                     title: "M",
@@ -618,6 +623,7 @@ struct GroupMemberRow: View {
                 )
             }
 
+            // Delay and Trim share one column grid: label, slider, value, trailing readout.
             HStack(spacing: DesignTokens.Spacing.sm) {
                 rowLabel("Delay")
                 DelayControl(delayMs: member.delayMs, sampleRate: sampleRate) { ms in
@@ -629,22 +635,51 @@ struct GroupMemberRow: View {
 
             HStack(spacing: DesignTokens.Spacing.sm) {
                 rowLabel("Trim")
-                // The inset lines the slider and field up with the delay row above.
-                TrimControl(trimDB: member.trimDB, sliderInset: 20) { db in
+                TrimControl(
+                    trimDB: member.trimDB,
+                    sliderInset: 20,
+                    trailingWidth: DesignTokens.Dimensions.delayDistanceWidth
+                ) { db in
                     var next = member
                     next.trimDB = GroupMember.clampTrim(db)
                     onChange(next)
                 }
-                Color.clear.frame(width: 46, height: 1)
             }
         }
         .opacity(isConnected ? 1 : 0.6)
+    }
+
+    private var caption: String {
+        guard let latency else { return subtitle }
+        return "\(subtitle) · \(Self.ms(latency.totalMs)) ms"
     }
 
     private func rowLabel(_ text: String) -> some View {
         Text(text)
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Colors.textSecondary)
-            .frame(width: 32, alignment: .leading)
+            .frame(width: DesignTokens.Dimensions.memberLeadSlot, alignment: .leading)
+    }
+}
+
+/// Quiet text action under an expanded group.
+private struct GroupActionLink: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                Text(title)
+            }
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(isHovered ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textSecondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }

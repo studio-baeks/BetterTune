@@ -2326,6 +2326,14 @@ final class AudioEngine {
         refreshFollowDefaultVolumes()
     }
 
+    /// Popup click/Return on a group row: like picking a device, it only turns the group on.
+    /// An engaged group stays on until another device is chosen.
+    @discardableResult
+    func selectOutputGroup(_ id: UUID) -> Bool {
+        if settingsManager.activeOutputGroupID == id { return true }
+        return activateOutputGroup(id)
+    }
+
     func toggleOutputGroup(_ id: UUID) {
         if settingsManager.activeOutputGroupID == id {
             deactivateOutputGroup()

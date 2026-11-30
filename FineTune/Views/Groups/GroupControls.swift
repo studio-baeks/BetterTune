@@ -223,7 +223,8 @@ struct DelayControl: View {
                 Text(DelayMath.distanceText(forMs: delayMs))
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    .frame(width: 46, alignment: .leading)
+                    .monospacedDigit()
+                    .frame(width: DesignTokens.Dimensions.delayDistanceWidth, alignment: .leading)
                     .lineLimit(1)
                     .help("Distance sound travels in this time (1 ms = 34.3 cm)")
             }
@@ -258,6 +259,8 @@ struct TrimControl: View {
     let trimDB: Float
     /// Horizontal inset of the slider, so it lines up with a `DelayControl` row above it.
     var sliderInset: CGFloat = 0
+    /// Empty space after the field, matching the distance readout of a `DelayControl` row.
+    var trailingWidth: CGFloat = 0
     let onChange: (Float) -> Void
 
     @State private var dragValue: Double?
@@ -300,6 +303,10 @@ struct TrimControl: View {
                     return true
                 }
             )
+
+            if trailingWidth > 0 {
+                Color.clear.frame(width: trailingWidth, height: 1)
+            }
         }
     }
 }
@@ -320,9 +327,9 @@ struct GroupLaneChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(isOn ? Color.white : DesignTokens.Colors.textSecondary)
-                .frame(width: 20, height: 18)
+                .frame(width: 22, height: 18)
                 .background(
                     RoundedRectangle(cornerRadius: 5)
                         .fill(isOn ? tint : (isHovered ? DesignTokens.Colors.glassFillStrong : DesignTokens.Colors.glassFill))

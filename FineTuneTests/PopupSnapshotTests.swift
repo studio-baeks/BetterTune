@@ -1,0 +1,151 @@
+// FineTuneTests/PopupSnapshotTests.swift
+// Test-only snapshot harness for the popup rows. Skipped unless SNAPSHOT_DIR is set
+// (pass it to xcodebuild as TEST_RUNNER_SNAPSHOT_DIR). Writes PNGs for light/dark,
+// normal/edit mode and compact/wide widths.
+
+import Testing
+import Foundation
+import AppKit
+import SwiftUI
+@testable import FineTune
+
+@MainActor
+private final class SnapshotBox { var taps: [pid_t: RecordingProcessTapController] = [:] }
+
+@MainActor
+private struct SnapshotScene: View {
+    let engine: AudioEngine
+    let group: OutputGroup
+    let app: AudioApp
+    let devices: [AudioDevice]
+    let isEditing: Bool
+    let editGroup: Bool
+    var showEQ = false
+    @State private var editorTarget: GroupEditorTarget?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showEQ {
+                HStack {
+                    MasterEQHeaderButton(isOpen: true, isEnabled: true) {}
+                    Spacer()
+                }
+                MasterEQPanel(audioEngine: engine)
+            }
+            if isEditing {
+                ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
+                    DeviceEditRow(
+                        device: device, priorityIndex: index, isDefault: index == 0,
+                        isInputDevice: false, deviceCount: devices.count, isExpanded: false,
+                        isHidden: false, onReorder: { _ in }, onToggleExpand: {}, onToggleHidden: {}
+                    ) { EmptyView() }
+                }
+                OutputGroupRows(
+                    audioEngine: engine, isEditing: true, onOpenSettings: { _ in },
+                    editorTarget: $editorTarget
+                )
+                AppEditRow(icon: app.icon, name: app.name, isIgnored: false, isPinned: true,
+                           onToggleVisibility: {}, onTogglePin: {})
+            } else {
+                ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
+                    DeviceRow(
+                        device: device, isDefault: index == 0, volume: 0.62, isMuted: false,
+                        onSetDefault: {}, onVolumeChange: { _ in }, onMuteToggle: {}
+                    )
+                }
+                OutputGroupRows(
+                    audioEngine: engine, isEditing: false, initiallyExpandedGroupID: group.id,
+                    onOpenSettings: { _ in }, editorTarget: $editorTarget
+                )
+                AppRow(
+                    app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
+                    selectedDeviceUID: devices[0].uid, onVolumeChange: { _ in },
+                    onMuteChange: { _ in }, onDeviceSelected: { _ in }
+                )
+            }
+        }
+        .padding(DesignTokens.Dimensions.contentPadding)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { if editGroup { editorTarget = .existing(group.id) } }
+    }
+}
+
+@Suite("Popup snapshots")
+@MainActor
+struct PopupSnapshotTests {
+    nonisolated(unsafe) static let outputDir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]
+
+    @Test("render popup rows to PNG", .enabled(if: PopupSnapshotTests.outputDir != nil))
+    func render() async throws {
+        let dir = URL(fileURLWithPath: Self.outputDir!)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("BTSnap-\(UUID().uuidString)")
+        let settings = SettingsManager(directory: tmp)
+        let monitor = MockAudioDeviceMonitor()
+        let spk = AudioDevice(id: 10, uid: "spk", name: "MacBook Air Speakers", icon: nil, supportsAutoEQ: false)
+        let hp = AudioDevice(id: 11, uid: "hp", name: "Jaewon's AirPods Pro", icon: nil, supportsAutoEQ: true)
+        monitor.addOutputDevice(spk)
+        monitor.addOutputDevice(hp)
+        let volume = MockDeviceVolumeProviding(deviceMonitor: monitor)
+        volume.defaultDeviceUID = "spk"
+        volume.defaultDeviceID = 10
+        let appIcon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor.systemPink.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+            return true
+        }
+        let app = AudioApp(id: 4242, processObjectIDs: [], name: "Music", icon: appIcon, bundleID: "com.apple.Music")
+        let processes = StubProcessMonitor()
+        processes.activeApps = [app]
+        let permission = AudioRecordingPermission()
+        permission.status = .authorized
+        let box = SnapshotBox()
+        let engine = AudioEngine(
+            permission: permission, settingsManager: settings,
+            autoEQProfileManager: AutoEQProfileManager(), deviceProvider: monitor,
+            processMonitor: processes, deviceVolumeMonitor: volume,
+            tapFactory: { app, uids, _ in
+                let tap = RecordingProcessTapController(app: app, deviceUIDs: uids)
+                box.taps[app.id] = tap
+                return tap
+            },
+            isAlive: { _ in true },
+            startMonitorsAutomatically: false
+        )
+        let group = OutputGroup(name: "Desk", members: [
+            GroupMember(deviceUID: "spk", trimDB: -3),
+            GroupMember(deviceUID: "hp", delayMs: 23.4),
+        ])
+        engine.saveOutputGroup(group)
+
+        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "master-eq")] {
+            for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
+                for dark in [false, true] {
+                    let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
+                                              isEditing: edit, editGroup: editGroup, showEQ: label == "master-eq")
+                        .frame(width: width)
+                        .environment(\.colorScheme, dark ? .dark : .light)
+                    let host = NSHostingView(rootView: scene)
+                    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 900),
+                                          styleMask: [.borderless], backing: .buffered, defer: false)
+                    window.appearance = host.appearance
+                    window.contentView = host
+                    window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+                    window.orderBack(nil)
+                    for _ in 0..<5 { try await Task.sleep(for: .milliseconds(100)) }
+                    let size = host.fittingSize
+                    window.setContentSize(NSSize(width: width, height: max(size.height, 100)))
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(300))
+                    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    let png = rep.representation(using: .png, properties: [:])!
+                    try png.write(to: dir.appendingPathComponent("\(label)-\(wlabel)-\(dark ? "dark" : "light").png"))
+                    window.orderOut(nil)
+                }
+            }
+        }
+    }
+}
