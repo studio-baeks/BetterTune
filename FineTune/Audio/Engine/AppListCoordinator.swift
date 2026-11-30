@@ -8,9 +8,12 @@ import Foundation
 @MainActor
 final class AppListCoordinator {
     private let settingsManager: SettingsManager
+    /// BetterTune: apps that are ignored automatically (amp sims, DAWs, call apps; PS-3).
+    let directRules: DirectAppRules
 
-    init(settingsManager: SettingsManager) {
+    init(settingsManager: SettingsManager, directRules: DirectAppRules = .default) {
         self.settingsManager = settingsManager
+        self.directRules = directRules
     }
 
     // MARK: - Pinning
@@ -53,6 +56,23 @@ final class AppListCoordinator {
 
     func clearIgnore(_ identifier: String) {
         settingsManager.unignoreApp(identifier)
+        // BetterTune: taking an app off the direct list is a decision — default rules must not re-add it.
+        if directRules.matches(bundleID: identifier) {
+            settingsManager.addDirectAppOptOut(identifier)
+        }
+    }
+
+    /// Ignores `app` when a default direct rule matches and the user has not opted out (PS-3).
+    /// Returns true when the app was newly ignored, so the caller can tear down a live tap.
+    @discardableResult
+    func autoIgnoreIfDirect(_ app: AudioApp) -> Bool {
+        guard directRules.shouldAutoIgnore(
+            bundleID: app.bundleID,
+            isIgnored: settingsManager.isIgnored(app.persistenceIdentifier),
+            isOptedOut: settingsManager.isDirectAppOptOut(app.persistenceIdentifier)
+        ) else { return false }
+        recordIgnore(app)
+        return true
     }
 
     func isIgnored(identifier: String) -> Bool {

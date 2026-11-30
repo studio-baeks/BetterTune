@@ -111,6 +111,100 @@ enum BiquadMath {
         return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
     }
 
+    /// Compute low-pass biquad coefficients (RBJ cookbook, 2nd-order)
+    /// Returns [b0, b1, b2, a1, a2] normalized by a0 for vDSP_biquad
+    static func lowPassCoefficients(
+        frequency: Double,
+        q: Double,
+        sampleRate: Double
+    ) -> [Double] {
+        let omega = 2.0 * .pi * frequency / sampleRate
+        let sinW = sin(omega)
+        let cosW = cos(omega)
+        let alpha = sinW / (2.0 * q)
+
+        let b0 = (1.0 - cosW) / 2.0
+        let b1 = 1.0 - cosW
+        let b2 = (1.0 - cosW) / 2.0
+        let a0 = 1.0 + alpha
+        let a1 = -2.0 * cosW
+        let a2 = 1.0 - alpha
+
+        return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+    }
+
+    /// Compute band-pass biquad coefficients (RBJ cookbook, constant 0 dB peak gain)
+    /// Returns [b0, b1, b2, a1, a2] normalized by a0 for vDSP_biquad
+    static func bandPassCoefficients(
+        frequency: Double,
+        q: Double,
+        sampleRate: Double
+    ) -> [Double] {
+        let omega = 2.0 * .pi * frequency / sampleRate
+        let sinW = sin(omega)
+        let cosW = cos(omega)
+        let alpha = sinW / (2.0 * q)
+
+        let a0 = 1.0 + alpha
+        return [alpha / a0, 0.0, -alpha / a0, (-2.0 * cosW) / a0, (1.0 - alpha) / a0]
+    }
+
+    /// Compute notch biquad coefficients (RBJ cookbook)
+    /// Returns [b0, b1, b2, a1, a2] normalized by a0 for vDSP_biquad
+    static func notchCoefficients(
+        frequency: Double,
+        q: Double,
+        sampleRate: Double
+    ) -> [Double] {
+        let omega = 2.0 * .pi * frequency / sampleRate
+        let sinW = sin(omega)
+        let cosW = cos(omega)
+        let alpha = sinW / (2.0 * q)
+
+        let a0 = 1.0 + alpha
+        let b1 = -2.0 * cosW
+        return [1.0 / a0, b1 / a0, 1.0 / a0, b1 / a0, (1.0 - alpha) / a0]
+    }
+
+    /// First-order (6 dB/oct) low shelf. `frequency` is the shelf midpoint, where the
+    /// response is half the shelf gain in dB (EqualizerAPO `LS` without Q).
+    /// Returns [b0, b1, b2, a1, a2] with b2 = a2 = 0.
+    static func firstOrderLowShelfCoefficients(
+        frequency: Double,
+        gainDB: Float,
+        sampleRate: Double
+    ) -> [Double] {
+        let sqrtA = pow(10.0, Double(gainDB) / 40.0)
+        let k = tan(.pi * frequency / sampleRate)
+        let a0 = 1.0 + k / sqrtA
+        return [
+            (1.0 + sqrtA * k) / a0,
+            (sqrtA * k - 1.0) / a0,
+            0.0,
+            (k / sqrtA - 1.0) / a0,
+            0.0
+        ]
+    }
+
+    /// First-order (6 dB/oct) high shelf, midpoint at `frequency`
+    /// (EqualizerAPO `HS` without Q). Returns [b0, b1, b2, a1, a2] with b2 = a2 = 0.
+    static func firstOrderHighShelfCoefficients(
+        frequency: Double,
+        gainDB: Float,
+        sampleRate: Double
+    ) -> [Double] {
+        let sqrtA = pow(10.0, Double(gainDB) / 40.0)
+        let k = tan(.pi * frequency / sampleRate)
+        let a0 = 1.0 / sqrtA + k
+        return [
+            (sqrtA + k) / a0,
+            (k - sqrtA) / a0,
+            0.0,
+            (k - 1.0 / sqrtA) / a0,
+            0.0
+        ]
+    }
+
     /// Correct a filter frequency optimized at `sourceRate` for use at `targetRate`.
     /// Uses inverse bilinear transform (digital→analog) then forward (analog→digital).
     static func preWarpFrequency(
@@ -124,7 +218,7 @@ enum BiquadMath {
         return (targetRate / .pi) * atan(.pi * fAnalog / targetRate)
     }
 
-    /// Compute coefficients for AutoEQ filters (peaking, lowShelf, highShelf).
+    /// Compute coefficients for AutoEQ filters (peaking, shelves, LP/HP/BP/notch).
     /// Returns flat array of 5*N Doubles for vDSP_biquad_CreateSetup.
     ///
     /// - Parameters:
@@ -172,6 +266,24 @@ enum BiquadMath {
                 coeffs = highShelfCoefficients(
                     frequency: frequency, gainDB: filter.gainDB,
                     q: filter.q, sampleRate: sampleRate)
+            case .lowPass:
+                coeffs = lowPassCoefficients(
+                    frequency: frequency, q: filter.q, sampleRate: sampleRate)
+            case .highPass:
+                coeffs = highPassCoefficients(
+                    frequency: frequency, q: filter.q, sampleRate: sampleRate)
+            case .bandPass:
+                coeffs = bandPassCoefficients(
+                    frequency: frequency, q: filter.q, sampleRate: sampleRate)
+            case .notch:
+                coeffs = notchCoefficients(
+                    frequency: frequency, q: filter.q, sampleRate: sampleRate)
+            case .lowShelfFirstOrder:
+                coeffs = firstOrderLowShelfCoefficients(
+                    frequency: frequency, gainDB: filter.gainDB, sampleRate: sampleRate)
+            case .highShelfFirstOrder:
+                coeffs = firstOrderHighShelfCoefficients(
+                    frequency: frequency, gainDB: filter.gainDB, sampleRate: sampleRate)
             }
             allCoeffs.append(contentsOf: coeffs)
         }

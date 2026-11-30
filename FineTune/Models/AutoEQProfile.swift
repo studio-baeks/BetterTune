@@ -4,6 +4,17 @@
 nonisolated struct AutoEQFilter: Codable, Equatable {
     enum FilterType: String, Codable {
         case peaking, lowShelf, highShelf
+        case lowPass, highPass, bandPass, notch
+        /// 6 dB/oct shelves (EqualizerAPO `LS`/`HS` without Q).
+        case lowShelfFirstOrder, highShelfFirstOrder
+
+        /// Whether `gainDB` shapes the response for this type.
+        var usesGain: Bool {
+            switch self {
+            case .peaking, .lowShelf, .highShelf, .lowShelfFirstOrder, .highShelfFirstOrder: return true
+            case .lowPass, .highPass, .bandPass, .notch: return false
+            }
+        }
     }
     let type: FilterType
     let frequency: Double    // Hz
@@ -23,7 +34,7 @@ nonisolated struct AutoEQProfile: Codable, Equatable, Identifiable {
     /// Sample rate the filter parameters were optimized for (Hz).
     var optimizedSampleRate: Double
 
-    static let maxFilters = 10
+    static let maxFilters = 20
 
     enum CodingKeys: String, CodingKey {
         case id, name, source, preampDB, filters, measuredBy, optimizedSampleRate

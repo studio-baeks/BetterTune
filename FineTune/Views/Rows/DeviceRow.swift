@@ -166,7 +166,7 @@ struct DeviceRow: View {
                 Spacer(minLength: 0)
 
                 // AutoEQ picker inside the name area so slider length stays consistent
-                if device.supportsAutoEQ,
+                if device.allowsAutoEQ,
                    let profileManager = autoEQProfileManager,
                    let onSelect = onAutoEQSelect,
                    let onImport = onAutoEQImport {
@@ -179,6 +179,7 @@ struct DeviceRow: View {
                         onImport: onImport,
                         onToggleFavorite: { id in onAutoEQToggleFavorite?(id) },
                         importError: autoEQImportError,
+                        looksLikeHeadphones: device.supportsAutoEQ,
                         isCorrectionEnabled: autoEQEnabled,
                         onCorrectionToggle: onAutoEQToggle,
                         preampEnabled: autoEQPreampEnabled,

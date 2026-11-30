@@ -62,6 +62,16 @@ final class AutoEQProfileManager {
         return profile
     }
 
+    /// Like `importProfile`, but reports skipped lines and failure reasons.
+    func importProfileDetailed(from url: URL, name: String) -> Result<AutoEQProfileLoader.ImportSuccess, AutoEQProfileLoader.ImportFailure> {
+        let result = loader.importProfileDetailed(from: url, name: name)
+        if case .success(let imported) = result {
+            profiles[imported.profile.id] = imported.profile
+            rebuildSearchIndex()
+        }
+        return result
+    }
+
     /// Delete an imported profile from disk and catalog.
     func deleteImportedProfile(id: String) {
         guard let profile = profiles[id], profile.source == .imported else { return }

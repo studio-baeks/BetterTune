@@ -13,6 +13,7 @@ struct AutoEQSearchPanel: View {
     let onImport: () -> Void
     let onToggleFavorite: (String) -> Void
     let importErrorMessage: String?
+    var looksLikeHeadphones: Bool = true
     var isCorrectionEnabled: Bool = false
     var onCorrectionToggle: ((Bool) -> Void)?
     var preampEnabled: Bool = true
@@ -127,6 +128,8 @@ struct AutoEQSearchPanel: View {
             importButton
 
             errorMessages
+
+            speakerHint
         }
         .animation(.easeInOut(duration: 0.2), value: fetchError)
         .animation(.easeInOut(duration: 0.2), value: importErrorMessage)
@@ -515,10 +518,26 @@ struct AutoEQSearchPanel: View {
             Text(errorMessage)
                 .font(.system(size: 10))
                 .foregroundStyle(.red.opacity(0.9))
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, DesignTokens.Spacing.sm)
                 .padding(.bottom, DesignTokens.Spacing.xs)
                 .transition(.opacity)
+        }
+    }
+
+    /// Shown for outputs that don't look like headphones; correction still works.
+    @ViewBuilder
+    private var speakerHint: some View {
+        if !looksLikeHeadphones {
+            Text("This output doesn't look like headphones. Profiles still apply.")
+                .font(.system(size: 10))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, DesignTokens.Spacing.sm)
+                .padding(.bottom, DesignTokens.Spacing.xs)
         }
     }
 

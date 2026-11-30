@@ -29,8 +29,13 @@ final class EQProcessor: BiquadProcessor, @unchecked Sendable {
     // MARK: - Settings Update
 
     /// Update EQ settings (call from main thread).
+    ///
+    /// A flat curve is skipped even when enabled (the cascade would be an identity
+    /// at the cost of ten biquads). Leaving the skipped state clears the filter
+    /// state first so stale samples from before the bypass cannot leak out.
     func updateSettings(_ settings: EQSettings) {
-        setEnabled(settings.isEnabled)
+        let shouldProcess = settings.isEnabled && !settings.isFlat
+        let wasProcessing = isEnabled
         _currentSettings = settings
 
         let coefficients = BiquadMath.coefficientsForAllBands(
@@ -42,11 +47,11 @@ final class EQProcessor: BiquadProcessor, @unchecked Sendable {
             vDSP_biquad_CreateSetup(ptr.baseAddress!, vDSP_Length(EQSettings.bandCount))
         }
 
-        swapSetup(newSetup)
-
-        // Note: Do NOT reset delay buffers here - the filter naturally adapts to new
-        // coefficients using existing state, producing smooth transitions without clicks.
-        // Delay buffers are only reset on init and sample rate changes.
+        // Publish coefficients before enabling, and clear state only when coming
+        // out of bypass. While already processing, the filter adapts to new
+        // coefficients using its existing state, producing smooth transitions without clicks.
+        swapSetup(newSetup, resetState: shouldProcess && !wasProcessing)
+        setEnabled(shouldProcess)
     }
 
     // MARK: - BiquadProcessor Overrides

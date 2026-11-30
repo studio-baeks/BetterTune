@@ -1077,9 +1077,10 @@ struct LoudnessIntegrationTests {
         // Compensator at low volume boosts bass — output RMS should differ from baseline
         #expect(abs(compRMS - baselineRMS) > 0.001,
                 "Compensated RMS (\(compRMS)) should differ measurably from baseline (\(baselineRMS))")
-        // At low volume, 60 Hz bass should be boosted (ISO 226 shows increased bass sensitivity loss at low phon)
-        #expect(compRMS > baselineRMS,
-                "60 Hz bass should be boosted at low volume: compensated RMS=\\(compRMS) vs baseline=\\(baselineRMS)")
+        // The curve boosts bass relative to the mids, but the automatic headroom pre-gain
+        // keeps the realised response at or below 0 dB, so the output never exceeds the input.
+        #expect(compRMS <= baselineRMS * 1.001,
+                "Headroom must keep 60 Hz at or below unity: compensated RMS=\(compRMS) vs baseline=\(baselineRMS)")
     }
 
     @Test("Loudness equalizer modifies output vs nil-processor baseline when enabled")

@@ -1155,14 +1155,18 @@ struct MenuBarPopupView: View {
             guard response == .OK, let url = panel.url else { return }
             let name = url.deletingPathExtension().lastPathComponent
             Task { @MainActor in
-                if let profile = audioEngine.autoEQProfileManager.importProfile(from: url, name: name) {
-                    audioEngine.setAutoEQProfile(for: deviceUID, profileID: profile.id)
-                    autoEQImportError = nil
-                } else {
-                    autoEQImportError = "Could not read profile — check file format"
-                    importErrorClearTask?.cancel()
+                let result = audioEngine.autoEQProfileManager.importProfileDetailed(from: url, name: name)
+                switch result {
+                case .success(let imported):
+                    audioEngine.setAutoEQProfile(for: deviceUID, profileID: imported.profile.id)
+                    autoEQImportError = imported.warning
+                case .failure(let failure):
+                    autoEQImportError = failure.message
+                }
+                importErrorClearTask?.cancel()
+                if autoEQImportError != nil {
                     importErrorClearTask = Task {
-                        try? await Task.sleep(for: .seconds(3))
+                        try? await Task.sleep(for: .seconds(6))
                         guard !Task.isCancelled else { return }
                         withAnimation { autoEQImportError = nil }
                     }

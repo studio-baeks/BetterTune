@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import Synchronization
 
 /// RT-safe loudness compensation processor based on ISO 226:2023 equal-loudness contours.
 ///
@@ -7,8 +8,9 @@ import Accelerate
 /// to bass and treble at low listening levels. At the reference level (~80 phon),
 /// compensation is flat (bypassed). At lower levels, the contour difference is
 /// normalized around 1 kHz so only spectral balance is corrected. The app then fits
-/// that target curve with a low-cost four-section shelf/bell cascade. The downstream
-/// SoftLimiter handles any peaks that exceed unity after EQ boost.
+/// that target curve with a low-cost four-section shelf/bell cascade. A negative pre-gain
+/// equal to the largest boost of the realised response keeps the cascade from exceeding
+/// unity, so bass boost does not drive the downstream SoftLimiter into audible distortion.
 ///
 /// Subclass of `BiquadProcessor` — inherits atomic setup swaps, stereo biquad processing,
 /// delay buffer management, and NaN safety. Follows the same pattern as `EQProcessor`.
@@ -42,10 +44,28 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
     private static let fitGridPointCount = 96
     private static let fitIterationCount = 3
 
+    /// Resolution of the dense grid used to find the realised response peak.
+    private static let headroomGridPointCount = 768
+    /// Extra attenuation (dB) so grid sampling can never leave the peak above 0 dB.
+    private static let headroomMarginDB = 0.01
+    /// Frames over which a change of pre-gain is ramped (spans buffers when they are shorter).
+    private static let preGainRampFrames = 2048
+
     // MARK: - State
 
     /// Phon level used for the last coefficient computation.
     private var _currentPhon: Double = 80.0
+
+    /// Target pre-gain (linear Float, stored as bit pattern). Written by the main thread.
+    private let _preGainTargetBits = Atomic<UInt32>(Float(1.0).bitPattern)
+
+    /// Pre-gain currently applied. Audio thread only.
+    private nonisolated(unsafe) var _preGainApplied: Float = 1.0
+
+    /// Current target pre-gain in dB (<= 0).
+    var preGainDB: Float {
+        20.0 * log10f(Float(bitPattern: _preGainTargetBits.load(ordering: .relaxed)))
+    }
 
     // MARK: - Init
 
@@ -84,6 +104,7 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
         if allNegligible {
             setEnabled(false)
             swapSetup(nil)
+            setPreGainDB(0)
             return
         }
 
@@ -91,8 +112,75 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
         let newSetup = coefficients.withUnsafeBufferPointer { ptr in
             vDSP_biquad_CreateSetup(ptr.baseAddress!, vDSP_Length(Self.bandCount))
         }
-        swapSetup(newSetup)
+        setPreGainDB(-Self.headroomDB(forSectionGains: gains, sampleRate: sampleRate))
+        // Coming out of bypass: clear stale filter state (applied by the audio thread).
+        swapSetup(newSetup, resetState: !isEnabled)
         setEnabled(true)
+    }
+
+    private func setPreGainDB(_ db: Float) {
+        let linear = powf(10.0, db / 20.0)
+        _preGainTargetBits.store(linear.bitPattern, ordering: .relaxed)
+    }
+
+    // MARK: - Headroom
+
+    /// Largest positive gain (dB, >= 0) of the realised cascade over 2 Hz to Nyquist (a shelf plateau keeps its full boost below the audible band),
+    /// plus a small margin. Applying `-headroomDB` before the cascade keeps its
+    /// response at or below 0 dB everywhere.
+    static func headroomDB(forSectionGains gains: [Float], sampleRate: Double) -> Float {
+        let coefficients = coefficientsForBands(gains: gains, sampleRate: sampleRate)
+        let nyquist = sampleRate / 2.0
+        var peakDB = 0.0
+
+        func probe(_ frequency: Double) {
+            guard frequency < nyquist else { return }
+            let omega = 2.0 * Double.pi * frequency / sampleRate
+            let db = 20.0 * log10(cascadeMagnitude(coefficients: coefficients, sectionCount: bandCount, omega: omega))
+            if db.isFinite { peakDB = max(peakDB, db) }
+        }
+
+        for index in 0..<headroomGridPointCount {
+            let t = Double(index) / Double(headroomGridPointCount - 1)
+            probe(2.0 * pow(nyquist / 2.0, t) * (index == headroomGridPointCount - 1 ? 0.999 : 1.0))
+        }
+        for frequency in bandFrequencies { probe(frequency) }
+        return peakDB > 0 ? Float(peakDB + headroomMarginDB) : 0
+    }
+
+    // MARK: - Pre-gain (RT-safe)
+
+    /// Apply the headroom pre-gain before the cascade. A change ramps linearly over
+    /// `preGainRampFrames` so a volume step never produces a zipper click.
+    override func preProcess(output: UnsafeMutablePointer<Float>, frameCount: Int) {
+        let target = Float(bitPattern: _preGainTargetBits.load(ordering: .relaxed))
+        let current = _preGainApplied
+        guard frameCount > 0 else { return }
+
+        if current == target {
+            if target != 1.0 {
+                var gain = target
+                vDSP_vsmul(output, 1, &gain, output, 1, vDSP_Length(frameCount * 2))
+            }
+            return
+        }
+
+        let rampFrames = min(frameCount, Self.preGainRampFrames)
+        var increment = (target - current) / Float(Self.preGainRampFrames)
+        let end = rampFrames == Self.preGainRampFrames ? target : current + increment * Float(rampFrames)
+
+        // Interleaved stereo: ramp each channel with stride 2.
+        var start = current
+        vDSP_vrampmul(output, 2, &start, &increment, output, 2, vDSP_Length(rampFrames))
+        start = current
+        vDSP_vrampmul(output.advanced(by: 1), 2, &start, &increment, output.advanced(by: 1), 2, vDSP_Length(rampFrames))
+
+        if frameCount > rampFrames {
+            var gain = end
+            let tail = output.advanced(by: rampFrames * 2)
+            vDSP_vsmul(tail, 1, &gain, tail, 1, vDSP_Length((frameCount - rampFrames) * 2))
+        }
+        _preGainApplied = end
     }
 
     // MARK: - Coefficient Computation
@@ -177,6 +265,7 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
         let gains = computeBandGains(phon: _currentPhon)
         let allNegligible = gains.allSatisfy { abs($0) < 0.1 }
         guard !allNegligible else { return nil }
+        setPreGainDB(-Self.headroomDB(forSectionGains: gains, sampleRate: sampleRate))
         let coefficients = Self.coefficientsForBands(gains: gains, sampleRate: sampleRate)
         return (coefficients, Self.bandCount)
     }

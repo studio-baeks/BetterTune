@@ -65,7 +65,15 @@ nonisolated extension AudioDeviceID {
 // MARK: - AutoEQ Eligibility
 
 extension AudioDeviceID {
+    /// Whether AutoEQ correction may be enabled on this output. Every real output
+    /// qualifies (speaker and DAC profiles are valid too); only virtual devices
+    /// are excluded because their audio is not what the listener hears.
+    func allowsAutoEQCorrection() -> Bool {
+        !isVirtualDevice()
+    }
+
     /// Returns `true` if this device is likely headphones and can benefit from AutoEQ correction.
+    /// Used as a hint only (see `allowsAutoEQCorrection()` for eligibility).
     /// HDMI, DisplayPort, AirPlay, virtual, and known speaker-only devices return `false`.
     /// Built-in devices delegate to `builtInHasHeadphonesActive()` for headphone jack detection.
     func supportsAutoEQ() -> Bool {

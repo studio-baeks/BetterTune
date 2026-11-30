@@ -11,9 +11,13 @@ private struct AppFingerprint: Hashable {
 
 @Observable
 @MainActor
-final class AudioProcessMonitor: AudioProcessMonitoring {
+final class AudioProcessMonitor: AudioProcessMonitoring, AudioInputActivityProviding {
     private(set) var activeApps: [AudioApp] = []
     var onAppsChanged: (([AudioApp]) -> Void)?
+
+    // BetterTune: apps capturing input (PS-4), observed through kAudioProcessPropertyIsRunningInput.
+    private(set) var inputRunningPIDs: Set<pid_t> = []
+    var onInputActivityChanged: ((Set<pid_t>) -> Void)?
 
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "AudioProcessMonitor")
 
@@ -78,6 +82,7 @@ final class AudioProcessMonitor: AudioProcessMonitoring {
     // Property listeners
     private var processListListenerBlock: AudioObjectPropertyListenerBlock?
     private var processListenerBlocks: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    private var inputListenerBlocks: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var monitoredProcesses: Set<AudioObjectID> = []
     private var periodicRefreshTask: Task<Void, Never>?
 
@@ -267,6 +272,7 @@ final class AudioProcessMonitor: AudioProcessMonitoring {
 
             // Update per-process listeners
             updateProcessListeners(for: processIDs)
+            updateInputActivity(processIDs: processIDs, runningAppsByPID: runningAppsByPID)
 
             let sorted = appsByPID.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
@@ -322,9 +328,12 @@ final class AudioProcessMonitor: AudioProcessMonitoring {
         } else {
             logger.warning("Failed to add isRunning listener for \(objectID): \(status)")
         }
+
+        addInputListener(for: objectID)
     }
 
     private func removeProcessListener(for objectID: AudioObjectID) {
+        removeInputListener(for: objectID)
         guard let block = processListenerBlocks.removeValue(forKey: objectID) else { return }
 
         var address = AudioObjectPropertyAddress(
@@ -346,6 +355,81 @@ final class AudioProcessMonitor: AudioProcessMonitoring {
         }
         monitoredProcesses.removeAll()
         processListenerBlocks.removeAll()
+        inputListenerBlocks.removeAll()
+        if !inputRunningPIDs.isEmpty {
+            inputRunningPIDs = []
+            onInputActivityChanged?([])
+        }
     }
 
+    // MARK: - BetterTune: Input Activity (PS-4)
+
+    private static var inputAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningInput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+    }
+
+    private func readIsRunningInput(_ objectID: AudioObjectID) -> Bool {
+        (try? objectID.readBool(kAudioProcessPropertyIsRunningInput)) ?? false
+    }
+
+    /// Resolves a process to the app that owns it (helpers fold into their parent), the same way
+    /// `refresh()` groups output processes.
+    private func resolveParentPID(for pid: pid_t, in runningAppsByPID: [pid_t: NSRunningApplication]) -> pid_t {
+        let directApp = runningAppsByPID[pid]
+        let isRealApp = directApp?.bundleURL?.pathExtension == "app"
+        let resolved = isRealApp ? directApp : findResponsibleApp(for: pid, in: runningAppsByPID)
+        return resolved?.processIdentifier ?? pid
+    }
+
+    /// Recomputes which apps run input. Includes processes that are not rendering output, so a
+    /// recording-only app is still recognised. BetterTune itself is never reported.
+    private func updateInputActivity(processIDs: [AudioObjectID], runningAppsByPID: [pid_t: NSRunningApplication]) {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        var pids = Set<pid_t>()
+        for objectID in processIDs where readIsRunningInput(objectID) {
+            guard let pid = try? objectID.readProcessPID(), pid != myPID else { continue }
+            pids.insert(resolveParentPID(for: pid, in: runningAppsByPID))
+        }
+        pids.remove(myPID)
+        guard pids != inputRunningPIDs else { return }
+        inputRunningPIDs = pids
+        onInputActivityChanged?(pids)
+    }
+
+    private func refreshInputActivity() {
+        guard let processIDs = try? AudioObjectID.readProcessList() else { return }
+        let runningAppsByPID = Dictionary(
+            NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        updateInputActivity(processIDs: processIDs, runningAppsByPID: runningAppsByPID)
+    }
+
+    private func addInputListener(for objectID: AudioObjectID) {
+        var address = Self.inputAddress
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.refreshInputActivity()
+            }
+        }
+        let status = AudioObjectAddPropertyListenerBlock(objectID, &address, .main, block)
+        if status == noErr {
+            inputListenerBlocks[objectID] = block
+        } else {
+            logger.warning("Failed to add isRunningInput listener for \(objectID): \(status)")
+        }
+    }
+
+    private func removeInputListener(for objectID: AudioObjectID) {
+        guard let block = inputListenerBlocks.removeValue(forKey: objectID) else { return }
+        var address = Self.inputAddress
+        let status = AudioObjectRemovePropertyListenerBlock(objectID, &address, .main, block)
+        if status != noErr && status != OSStatus(kAudioHardwareBadObjectError) {
+            logger.warning("Failed to remove isRunningInput listener for \(objectID): \(status)")
+        }
+    }
 }

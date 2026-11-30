@@ -12,6 +12,7 @@ struct AutoEQPicker: View {
     let onImport: () -> Void
     let onToggleFavorite: (String) -> Void
     let importError: String?
+    var looksLikeHeadphones: Bool = true
     var isCorrectionEnabled: Bool = false
     var onCorrectionToggle: ((Bool) -> Void)?
     var preampEnabled: Bool = true
@@ -106,6 +107,7 @@ struct AutoEQPicker: View {
                 },
                 onToggleFavorite: onToggleFavorite,
                 importErrorMessage: importError,
+                looksLikeHeadphones: looksLikeHeadphones,
                 isCorrectionEnabled: isCorrectionEnabled,
                 onCorrectionToggle: onCorrectionToggle,
                 preampEnabled: preampEnabled,

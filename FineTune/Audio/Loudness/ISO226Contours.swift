@@ -72,6 +72,13 @@ enum ISO226Contours {
     ///
     /// The ISO formula is normative from 20 phon upward for the app's use case,
     /// so values are clamped to the supported range before evaluation.
+    ///
+    /// Equating loudness at frequency f and at 1 kHz (levels in dB re p0) gives
+    /// `10^(αf(Lp+LU)/10) = p0²^(αr-αf) (10^(αr·LN/10) - 10^(αr·Tr/10)) + 10^(αf(Tf+LU)/10)`,
+    /// so only the 1 kHz reference terms carry αr. The hearing-threshold term of
+    /// frequency f is raised to αf (as in the 2003 edition, where it is
+    /// `[0.4·10^((Tf+LU)/10 - 9)]^αf`). FineTune used αr there; that is wrong and
+    /// shifts the low-frequency contour by about 1 dB at 20 phon (FineTune PR #410).
     static func contourSPL(atPhon phon: Double) -> [Double] {
         let clampedPhon = min(max(phon, supportedPhonRange.lowerBound), supportedPhonRange.upperBound)
         let referenceThresholdDB = hearingThresholdsDB[referenceFrequencyIndex]
@@ -83,7 +90,7 @@ enum ISO226Contours {
                 pow(referenceSoundPressureSquaredPa, referenceLoudnessExponent - alphaF) *
                 (pow(10.0, (referenceLoudnessExponent * clampedPhon) / 10.0) -
                  pow(10.0, (referenceLoudnessExponent * referenceThresholdDB) / 10.0)) +
-                pow(10.0, (referenceLoudnessExponent * (tf + lu)) / 10.0)
+                pow(10.0, (alphaF * (tf + lu)) / 10.0)
 
             return (10.0 / alphaF) * log10(excitation) - lu
         }

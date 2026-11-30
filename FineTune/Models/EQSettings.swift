@@ -42,6 +42,14 @@ nonisolated struct EQSettings: Codable, Equatable {
         bandGains.map { $0.isFinite ? max(Self.minGainDB, min(Self.maxGainDB, $0)) : 0 }
     }
 
+    /// Largest per-band gain (dB) still treated as 0 for the flat-skip decision.
+    static let flatToleranceDB: Float = 0.01
+
+    /// True when every band is (effectively) 0 dB, so running the filter would be a no-op.
+    var isFlat: Bool {
+        clampedGains.allSatisfy { abs($0) < Self.flatToleranceDB }
+    }
+
     /// Flat EQ preset
     static let flat = EQSettings()
 }

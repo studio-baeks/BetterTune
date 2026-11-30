@@ -44,28 +44,57 @@ nonisolated final class AutoEQProfileLoader {
 
     // MARK: - Import / Delete on Disk
 
+    /// Outcome of an import: the profile plus a note about any lines that were skipped.
+    struct ImportSuccess {
+        let profile: AutoEQProfile
+        /// Short text naming skipped lines, or nil when every line was applied.
+        let warning: String?
+    }
+
+    /// Import failure with text suitable for showing to the user.
+    struct ImportFailure: Error, Equatable {
+        let message: String
+    }
+
     /// Import a ParametricEQ.txt file. Copies to import directory and returns parsed profile.
     func importProfile(from url: URL, name: String) -> AutoEQProfile? {
-        do {
-            let text = try String(contentsOf: url, encoding: .utf8)
-            guard let profile = AutoEQParser.parse(text: text, name: name, source: .imported) else {
-                logger.warning("Failed to parse imported file: \(name)")
-                return nil
-            }
+        try? importProfileDetailed(from: url, name: name).get().profile
+    }
 
+    /// Import a ParametricEQ.txt file, reporting skipped lines and failure reasons.
+    func importProfileDetailed(from url: URL, name: String) -> Result<ImportSuccess, ImportFailure> {
+        let text: String
+        do {
+            text = try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            logger.error("Failed to read profile: \(error.localizedDescription)")
+            return .failure(ImportFailure(message: "Could not read file"))
+        }
+
+        let result = AutoEQParser.parseDetailed(text: text, name: name, source: .imported)
+        guard let profile = result.profile else {
+            logger.warning("Failed to parse imported file: \(name)")
+            if let summary = result.issueSummary() {
+                return .failure(ImportFailure(message: "No usable filters. Skipped: \(summary)"))
+            }
+            return .failure(ImportFailure(message: "No filters found — check file format"))
+        }
+
+        do {
             let dir = importDirectory
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let dest = dir.appendingPathComponent("\(profile.id).txt")
             try text.write(to: dest, atomically: true, encoding: .utf8)
             let nameFile = dir.appendingPathComponent("\(profile.id).name")
             try name.write(to: nameFile, atomically: true, encoding: .utf8)
-
-            logger.info("Imported AutoEQ profile: \(name)")
-            return profile
         } catch {
             logger.error("Failed to import profile: \(error.localizedDescription)")
-            return nil
+            return .failure(ImportFailure(message: "Could not save profile"))
         }
+
+        logger.info("Imported AutoEQ profile: \(name)")
+        let warning = result.issueSummary().map { "Imported, but skipped: \($0)" }
+        return .success(ImportSuccess(profile: profile, warning: warning))
     }
 
     /// Delete an imported profile's files from disk.

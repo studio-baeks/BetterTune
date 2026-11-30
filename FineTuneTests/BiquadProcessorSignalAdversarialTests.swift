@@ -165,11 +165,10 @@ struct BoundaryFrameCountTests {
 @Suite("Adversarial — NaN Mid-Buffer Propagation")
 struct NaNMidBufferTests {
 
-    @Test("NaN injected mid-buffer: safety net only checks output[0..1], mid-buffer NaN propagates uncaught")
-    func nanMidBufferNotCaughtBySafetyNet() {
-        // The production NaN safety net checks output[0].isNaN || output[1].isNaN.
-        // If NaN appears only at frame N>0, it is NOT caught on the current call.
-        // This test documents that limitation.
+    @Test("NaN injected mid-buffer is caught: output zeroed and state reset")
+    func nanMidBufferCaughtBySafetyNet() {
+        // The safety net sums the whole output buffer, so a NaN that appears only
+        // at frame N>0 is detected on the same call.
         let processor = EQProcessor(sampleRate: 48000)
         var settings = EQSettings.flat
         settings.bandGains[5] = 6
@@ -182,45 +181,24 @@ struct NaNMidBufferTests {
         let output = UnsafeMutablePointer<Float>.allocate(capacity: sampleCount)
         defer { input.deallocate(); output.deallocate() }
 
-        // Valid signal with NaN injected at frame 500 (not frame 0)
         let omega = 2.0 * Double.pi * 1000.0 / 48000.0
         for i in 0..<frameCount {
             let sample = Float(sin(omega * Double(i)))
             input[i * 2] = sample
             input[i * 2 + 1] = sample
         }
-        // Inject NaN mid-buffer
         input[500 * 2] = .nan
         input[500 * 2 + 1] = .nan
 
         processor.process(input: input, output: output, frameCount: frameCount)
 
-        // Frames before the NaN injection point should be finite
-        var earlyFramesFinite = true
-        for i in 0..<490 { // well before injection point
-            if !output[i * 2].isFinite || !output[i * 2 + 1].isFinite {
-                earlyFramesFinite = false
-                break
-            }
+        for i in 0..<sampleCount {
+            #expect(output[i] == 0, "Buffer with mid-buffer NaN should be zeroed, sample \(i) = \(output[i])")
+            if output[i] != 0 { break }
         }
-        #expect(earlyFramesFinite, "Frames before NaN injection should be finite")
-
-        // Check if any frames after injection contain NaN — this is the
-        // documented limitation of the safety net
-        var hasNaNAfterInjection = false
-        for i in 500..<frameCount {
-            if output[i * 2].isNaN || output[i * 2 + 1].isNaN {
-                hasNaNAfterInjection = true
-                break
-            }
-        }
-        // The safety net does NOT catch mid-buffer NaN. This documents the behavior.
-        // If the safety net is ever improved, this test should be updated.
-        #expect(hasNaNAfterInjection,
-                "Mid-buffer NaN should propagate uncaught (safety net only checks output[0..1])")
     }
 
-    @Test("After mid-buffer NaN, delay state is corrupted: next process() call catches NaN at frame 0")
+    @Test("After mid-buffer NaN the state is reset: the next clean buffer is processed normally")
     func nanPropagatesViaDelayStateToNextCall() {
         let processor = EQProcessor(sampleRate: 48000)
         var settings = EQSettings.flat
@@ -246,7 +224,7 @@ struct NaNMidBufferTests {
 
         processor.process(input: input1, output: output1, frameCount: frameCount)
 
-        // Second call: clean input, but delay state has NaN from previous call
+        // Second call: clean input. The first call reset the state, so this one is processed.
         let input2 = AdversarialSignal.makeStereoSine(
             frequency: 1000, sampleRate: 48000, frameCount: frameCount
         )
@@ -255,24 +233,17 @@ struct NaNMidBufferTests {
 
         processor.process(input: input2, output: output2, frameCount: frameCount)
 
-        // Safety net should catch NaN at output[0] (from corrupted delay buffers)
-        // and zero the entire output + reset delay buffers
-        #expect(output2[0] == 0, "Second call output[0] should be zeroed by safety net")
-        #expect(output2[1] == 0, "Second call output[1] should be zeroed by safety net")
-
-        // Verify full output is zeroed (safety net behavior)
-        var allZero = true
-        for i in 0..<sampleCount {
-            if output2[i] != 0 { allZero = false; break }
-        }
-        #expect(allZero, "Safety net should zero entire output after NaN propagation from delay state")
-
-        // Third call: after safety net reset, processing should recover
-        let input3 = AdversarialSignal.makeStereoSine(
-            frequency: 1000, sampleRate: 48000, frameCount: frameCount
+        var allFinite = true
+        for i in 0..<sampleCount where !output2[i].isFinite { allFinite = false; break }
+        #expect(allFinite, "Output after recovery must be finite")
+        let rms2 = AdversarialSignal.measureRMS(
+            buffer: output2, channel: 0, frameCount: frameCount, skipFrames: 256
         )
+        #expect(rms2 > 0, "Output after recovery should carry signal")
+
+        let input3 = input2
         let output3 = AdversarialSignal.makeOutputBuffer(frameCount: frameCount)
-        defer { input3.deallocate(); output3.deallocate() }
+        defer { output3.deallocate() }
 
         processor.process(input: input3, output: output3, frameCount: frameCount)
 
@@ -280,7 +251,7 @@ struct NaNMidBufferTests {
         let rms = AdversarialSignal.measureRMS(
             buffer: output3, channel: 0, frameCount: frameCount, skipFrames: 256
         )
-        #expect(rms > 0 && rms.isFinite, "After safety net recovery, output should be valid (RMS=\(rms))")
+        #expect(rms > 0 && rms.isFinite, "After recovery, output should be valid (RMS=\(rms))")
     }
 }
 
@@ -565,13 +536,8 @@ struct ExtremeAmplitudeTests {
         }
     }
 
-    @Test("Infinity input at frame 0: safety net does NOT catch it (checks isNaN, not isInfinite)")
-    func infinityInputBypassesSafetyNet() {
-        // PRODUCTION FINDING: The NaN safety net checks output[0].isNaN but infinity
-        // passes through biquad as infinity (not NaN). The safety net does not catch
-        // infinite values. Additionally, infinity in delay buffers will produce NaN
-        // on subsequent samples (inf - inf = NaN), but the safety net only checks
-        // output[0] and output[1].
+    @Test("Infinity input at frame 0 is caught: output zeroed and state reset")
+    func infinityInputCaughtBySafetyNet() {
         let processor = EQProcessor(sampleRate: 48000)
         var settings = EQSettings.flat
         settings.bandGains[5] = 6
@@ -584,31 +550,24 @@ struct ExtremeAmplitudeTests {
         let output = UnsafeMutablePointer<Float>.allocate(capacity: sampleCount)
         defer { input.deallocate(); output.deallocate() }
 
-        // Inject infinity at frame 0
         for i in 0..<sampleCount { input[i] = 0.5 }
         input[0] = .infinity
         input[1] = .infinity
 
         processor.process(input: input, output: output, frameCount: frameCount)
 
-        // Safety net checks isNaN, not isInfinite — infinity passes through uncaught
-        let firstFrameIsInfOrNaN = output[0].isInfinite || output[0].isNaN
-        #expect(firstFrameIsInfOrNaN,
-                "Infinity input: output[0] should be inf or NaN, got \(output[0])")
-
-        // Check if later frames contain non-finite values (inf → NaN propagation via delay state)
-        var hasNonFiniteAfterFrame0 = false
-        for i in 2..<sampleCount {
-            if !output[i].isFinite { hasNonFiniteAfterFrame0 = true; break }
+        for i in 0..<sampleCount {
+            #expect(output[i] == 0, "Non-finite buffer should be zeroed, sample \(i) = \(output[i])")
+            if output[i] != 0 { break }
         }
-        #expect(hasNonFiniteAfterFrame0,
-                "Infinity in delay buffers should propagate non-finite values to later frames")
 
-        // Verify safety net did NOT trigger (output NOT zeroed)
-        // This documents the limitation: safety net misses infinity
-        let outputNotZeroed = output[0] != 0
-        #expect(outputNotZeroed,
-                "Safety net should NOT have triggered (it only checks isNaN, not isInfinite)")
+        // State was reset, so a clean buffer is processed normally.
+        for i in 0..<sampleCount { input[i] = 0.5 }
+        processor.process(input: input, output: output, frameCount: frameCount)
+        for i in 0..<sampleCount {
+            #expect(output[i].isFinite, "Recovered output must be finite")
+            if !output[i].isFinite { break }
+        }
     }
 }
 

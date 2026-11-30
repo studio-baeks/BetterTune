@@ -1,4 +1,5 @@
 // FineTune/Audio/Engine/AudioEngine.swift
+import AppKit
 import AudioToolbox
 import Foundation
 import os
@@ -52,6 +53,26 @@ final class AudioEngine {
     /// BetterTune: member soloed in the active output group (alignment checks; not persisted).
     private(set) var soloedDeviceUID: String?
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "AudioEngine")
+
+    // BetterTune: performance safety state (logic lives in "MARK: - BetterTune: Performance safety").
+    /// Performance mode (PS-5): active = manual OR any auto condition. Observable for UI.
+    private(set) var performanceState = PerformanceModeState()
+    /// How long auto conditions must stay clear before performance mode ends (prevents flapping).
+    var performanceExitDelay: TimeInterval = 2.0
+    /// How long input must stay stopped before an app is tapped again (PS-4).
+    var autoDirectRetapDelay: TimeInterval = AutoDirectPolicy.retapDelay
+    /// BetterTune's own PID; never auto-directed. Overridable for testing.
+    var ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+    /// Replaces system notifications for performance mode (tests). nil = UNUserNotificationCenter.
+    var performanceNotifier: (@MainActor (_ title: String, _ body: String) -> Void)?
+    private var performanceSource: any PerformanceConditionSource
+    @ObservationIgnored private var performanceExitTask: Task<Void, Never>?
+    @ObservationIgnored private var healthMonitorPausedForPerformance = false
+    /// PIDs whose input stopped recently; they stay direct until the debounce task fires.
+    private var autoDirectRetapTasks: [pid_t: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastInputPIDs: Set<pid_t> = []
+    @ObservationIgnored private var rateRecreationInFlight: Set<pid_t> = []
+    @ObservationIgnored private var rateRecreationPending: Set<pid_t> = []
 
     // MARK: - Priority State Machine
 
@@ -182,6 +203,7 @@ final class AudioEngine {
         deviceVolumeMonitor: (any DeviceVolumeProviding)? = nil,
         tapFactory: (@MainActor (AudioApp, [String], String?) throws -> any ProcessTapControlling)? = nil,
         isAlive: ((AudioDeviceID) -> Bool)? = nil,
+        performanceSource: (any PerformanceConditionSource)? = nil,
         startMonitorsAutomatically: Bool = true
     ) {
         self.permission = permission
@@ -191,6 +213,7 @@ final class AudioEngine {
         self.autoEQProfileManager = autoEQProfileManager
         self.volumeState = VolumeState(settingsManager: manager)
         self.isAliveCheck = isAlive ?? { $0.isDeviceAlive() }
+        self.performanceSource = performanceSource ?? SystemPerformanceConditionSource()
 
         // If a custom deviceProvider is given, use it directly.
         // Otherwise create a real AudioDeviceMonitor (needed by DeviceVolumeMonitor and default tap factory).
@@ -282,6 +305,7 @@ final class AudioEngine {
                 self.deviceVolumeMonitor.start()
 
                 self.applyPersistedSettings()
+                self.startPerformanceSafety()
                 self.registerNewDevicesInPriority()
                 // Seed the confirmed default from whatever macOS has at startup
                 self.lastConfirmedDefaultUID = self.deviceVolumeMonitor.defaultDeviceUID
@@ -306,7 +330,7 @@ final class AudioEngine {
                 if self.permission.status == .authorized {
                     self.processMonitor.start()
                     self.applyPersistedSettings()
-                    self.startHealthMonitor()
+                    if !self.performanceState.isActive { self.startHealthMonitor() }
                     self.logger.info("Audio capture authorized — process monitor started")
                 } else {
                     self.observePermissionGranted()
@@ -357,6 +381,15 @@ final class AudioEngine {
         processMonitor.onAppsChanged = { [weak self] apps in
             self?.applyPersistedSettings()
             self?.scheduleStaleCleanup()
+            self?.evaluatePerformanceConditions()
+        }
+
+        // BetterTune: apps that start capturing input leave the tap path (PS-4).
+        (processMonitor as? any AudioInputActivityProviding)?.onInputActivityChanged = { [weak self] pids in
+            self?.handleInputActivityChanged(pids)
+        }
+        performanceSource.onChange = { [weak self] in
+            self?.evaluatePerformanceConditions()
         }
 
         // Priority order closures — only for concrete AudioDeviceMonitor
@@ -367,9 +400,9 @@ final class AudioEngine {
             realMonitor.inputPriorityOrder = { [weak self] in
                 self?.settingsManager.inputDevicePriorityOrder ?? []
             }
-            realMonitor.onBTDeviceSampleRateChanged = { [weak self] uid, newRate in
+            realMonitor.onOutputDeviceSampleRateChanged = { [weak self] uid, newRate in
                 Task { @MainActor [weak self] in
-                    await self?.handleBTDeviceSampleRateChanged(uid: uid, newRate: newRate)
+                    await self?.handleOutputDeviceSampleRateChanged(uid: uid, newRate: newRate)
                 }
             }
         }
@@ -577,7 +610,8 @@ final class AudioEngine {
         deviceMonitor.start()
         restoreActiveOutputGroup()
         applyPersistedSettings()
-        if permission.status == .authorized {
+        startPerformanceSafety()
+        if permission.status == .authorized, !performanceState.isActive {
             startHealthMonitor()
         }
 
@@ -590,6 +624,7 @@ final class AudioEngine {
     }
 
     func stop() {
+        stopPerformanceSafety()
         stopHealthMonitor()
         processMonitor.stop()
         deviceMonitor.stop()
@@ -843,7 +878,7 @@ final class AudioEngine {
 
     /// Synchronous in-memory AutoEQ profile lookup. nil = not yet cached.
     private func autoEQProfileForActivation(deviceUID: String) -> AutoEQProfile? {
-        guard let device = deviceMonitor.device(for: deviceUID), device.supportsAutoEQ else { return nil }
+        guard let device = deviceMonitor.device(for: deviceUID), device.allowsAutoEQ else { return nil }
         guard let selection = settingsManager.getAutoEQSelection(for: deviceUID), selection.isEnabled else { return nil }
         return autoEQProfileManager.profile(for: selection.profileID)
     }
@@ -866,7 +901,7 @@ final class AudioEngine {
         )
     }
 
-    /// Skips AutoEQ entirely for devices that don't support it (speakers, HDMI, etc.).
+    /// Skips AutoEQ entirely for devices that don't allow it (virtual devices).
     /// If the profile isn't loaded yet, triggers an async fetch and applies when ready.
     private func applyAutoEQToTap(_ tap: any ProcessTapControlling) {
         guard let deviceUID = tap.currentDeviceUID else { return }
@@ -876,9 +911,9 @@ final class AudioEngine {
             logger.debug("AutoEQ skip for \(tap.app.name): device \(deviceUID) not found in monitor")
             return
         }
-        guard device.supportsAutoEQ else {
+        guard device.allowsAutoEQ else {
             tap.updateAutoEQProfile(nil)
-            logger.debug("AutoEQ skip for \(tap.app.name): \(device.name) doesn't support AutoEQ")
+            logger.debug("AutoEQ skip for \(tap.app.name): \(device.name) doesn't allow AutoEQ")
             return
         }
 
@@ -1096,6 +1131,7 @@ final class AudioEngine {
         guard !deviceUIDs.isEmpty else { return }
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
+        guard canTap(app) else { return }
 
         let preferredTapSourceUID = preferredTapSourceDeviceUID(forOutputUIDs: deviceUIDs, isFollowsDefault: followsDefault.contains(app.id))
         do {
@@ -1124,6 +1160,11 @@ final class AudioEngine {
     func applyPersistedSettings() {
         guard permission.status == .authorized else { return }
 
+        // BetterTune: default direct list (PS-3) and performance mode (PS-5) come first — neither
+        // should ever cost an app its natural audio path.
+        autoIgnoreDirectApps()
+        guard !performanceState.isActive else { return }
+
         // Warm the AutoEQ cache for every (app, device) selection so that subsequent
         // tap activations can apply correction synchronously inside activate(initial:)
         // instead of falling back to the async resolve path. Imported profiles are
@@ -1143,6 +1184,7 @@ final class AudioEngine {
         for app in apps {
             guard !appliedPIDs.contains(app.id) else { continue }
             guard !settingsManager.isIgnored(app.persistenceIdentifier) else { continue }
+            guard !isAutoDirect(app) else { continue }  // BetterTune: PS-4
 
             // Load saved device selection mode (single vs multi)
             let savedMode = volumeState.loadSavedDeviceSelectionMode(for: app.id, identifier: app.persistenceIdentifier)
@@ -1259,6 +1301,7 @@ final class AudioEngine {
     private func ensureTapExists(for app: AudioApp, deviceUID: String) {
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
+        guard canTap(app) else { return }
 
         // BetterTune: a follow-default app on an engaged output group plays on every member.
         if followsDefault.contains(app.id), deviceUID == deviceVolumeMonitor.defaultDeviceUID {
@@ -1402,6 +1445,7 @@ final class AudioEngine {
 
     /// Called when device disappears - updates routing and switches taps immediately
     private func handleDeviceDisconnected(_ deviceUID: String, name deviceName: String) {
+        defer { refreshPerformanceWatchers() }
         // Clean up alive watcher — use UID lookup since device is already removed from monitor
         removeAliveWatcher(forUID: deviceUID)
 
@@ -1514,6 +1558,7 @@ final class AudioEngine {
 
     /// Called when a device appears - switches pinned apps back to their preferred device
     private func handleDeviceConnected(_ deviceUID: String, name deviceName: String) {
+        defer { refreshPerformanceWatchers() }
         // Register newly connected device in priority list
         settingsManager.ensureDeviceInPriority(deviceUID)
 
@@ -1558,21 +1603,36 @@ final class AudioEngine {
         }
 
         // Second pass: restore multi-device apps that had this device in their selection
+        // BetterTune (FineTune #127): decide from the live tap, not only the in-memory selection. The
+        // first connect event for a Bluetooth device often fires before it accepts an aggregate; the
+        // selection was already updated then, so the alive-watcher retry used to skip the restore.
         var multiModeTapsToUpdate: [any ProcessTapControlling] = []
-        for tap in taps.values {
-            let app = tap.app
+        var needsFullApply = false
+        let reconnectedIsAlive = deviceMonitor.device(for: deviceUID).map { isAliveCheck($0.id) } ?? false
+        for app in apps {
+            guard !settingsManager.isIgnored(app.persistenceIdentifier), !isAutoDirect(app) else { continue }
             guard settingsManager.getDeviceSelectionMode(for: app.persistenceIdentifier) == .multi else { continue }
-            guard let persistedUIDs = settingsManager.getSelectedDeviceUIDs(for: app.persistenceIdentifier),
-                  persistedUIDs.contains(deviceUID) else { continue }
-            let currentUIDs = volumeState.getSelectedDeviceUIDs(for: app.id)
-            guard !currentUIDs.contains(deviceUID) else { continue }
+            let tap = taps[app.id]
+            guard MultiDeviceRestore.needsRestore(
+                persistedSelection: settingsManager.getSelectedDeviceUIDs(for: app.persistenceIdentifier),
+                liveTapDeviceUIDs: tap?.currentDeviceUIDs,
+                deviceUID: deviceUID,
+                isAlive: reconnectedIsAlive
+            ) else { continue }
+            guard let tap else {
+                needsFullApply = true  // no tap yet: the regular apply path builds it
+                continue
+            }
 
             // Add the reconnected device back to in-memory selection
-            var updatedUIDs = currentUIDs
-            updatedUIDs.insert(deviceUID)
-            volumeState.setSelectedDeviceUIDs(for: app.id, to: updatedUIDs, identifier: app.persistenceIdentifier)
+            var updatedUIDs = volumeState.getSelectedDeviceUIDs(for: app.id)
+            if !updatedUIDs.contains(deviceUID) {
+                updatedUIDs.insert(deviceUID)
+                volumeState.setSelectedDeviceUIDs(for: app.id, to: updatedUIDs, identifier: app.persistenceIdentifier)
+            }
             multiModeTapsToUpdate.append(tap)
         }
+        if needsFullApply { applyPersistedSettings() }
 
         if !multiModeTapsToUpdate.isEmpty {
             Task {
@@ -2058,20 +2118,37 @@ final class AudioEngine {
         }
     }
 
-    /// Recreates the aggregate at the device's new rate for every tap on a BT output that changed
-    /// sample rate (A2DP↔SCO), so each tap's IOProc re-rates to match. Falls back to a full tap
-    /// recreate if the in-controller recreation throws.
-    private func handleBTDeviceSampleRateChanged(uid: String, newRate: Double) async {
-        logger.info("[RATE] BT output \(uid, privacy: .public) → \(newRate, format: .fixed(precision: 0)) Hz — recreating affected taps (clean dip)")
-        let affected = taps.filter { $0.value.currentDeviceUIDs.contains(uid) }
-        for (pid, tap) in affected {
-            do {
-                logger.info("[RATE] Recreating tap for PID \(pid)")
-                try await tap.recreateForOutputRateChange()
-            } catch {
-                logger.error("[RATE] Recreate failed for PID \(pid): \(error.localizedDescription) — falling back to full recreate")
-                await recreateTap(for: pid)
+    /// Recreates the aggregate at the device's new rate for every tap that plays through an output
+    /// device whose nominal rate changed (Bluetooth A2DP↔SCO, USB interface rate switches; FineTune
+    /// #463), so each tap's IOProc re-rates to match. Falls back to a full tap recreate if the
+    /// in-controller recreation throws. A rate change that lands while a tap is already being
+    /// recreated queues exactly one more recreation.
+    func handleOutputDeviceSampleRateChanged(uid: String, newRate: Double) async {
+        guard !performanceState.isActive else { return }
+        let pids = SampleRateChangePlanner.affectedPIDs(
+            tapDevices: taps.mapValues(\.currentDeviceUIDs),
+            deviceUID: uid
+        )
+        guard !pids.isEmpty else { return }
+        logger.info("[RATE] Output \(uid, privacy: .public) now \(newRate, format: .fixed(precision: 0)) Hz, recreating \(pids.count) affected tap(s)")
+        for pid in pids {
+            if rateRecreationInFlight.contains(pid) {
+                rateRecreationPending.insert(pid)
+                continue
             }
+            rateRecreationInFlight.insert(pid)
+            repeat {
+                rateRecreationPending.remove(pid)
+                guard let tap = taps[pid] else { break }
+                do {
+                    logger.info("[RATE] Recreating tap for PID \(pid)")
+                    try await tap.recreateForOutputRateChange()
+                } catch {
+                    logger.error("[RATE] Recreate failed for PID \(pid): \(error.localizedDescription), falling back to full recreate")
+                    await recreateTap(for: pid)
+                }
+            } while rateRecreationPending.contains(pid)
+            rateRecreationInFlight.remove(pid)
         }
     }
 
@@ -2674,6 +2751,273 @@ final class AudioEngine {
         } else {
             logger.info("Locked input device disconnected, falling back to built-in mic")
             lockToBuiltInMicrophone()
+        }
+    }
+}
+
+// MARK: - BetterTune: Performance safety
+
+/// BetterTune must never add latency or interfere with instrument, DAW or call audio (PS-3..PS-5).
+/// Three independent mechanisms keep taps away from such audio: the default direct list, auto-direct
+/// for apps that capture input, and performance mode, which releases every tap.
+extension AudioEngine {
+    // MARK: Tap eligibility
+
+    /// True when BetterTune may create a tap for `app` right now.
+    fileprivate func canTap(_ app: AudioApp) -> Bool {
+        !performanceState.isActive && !isAutoDirect(app)
+    }
+
+    // MARK: Direct list (PS-3)
+
+    /// Ignores every running app that matches a default direct rule and is not opted out. The
+    /// app's settings stay in place so un-ignoring restores them.
+    fileprivate func autoIgnoreDirectApps() {
+        for app in apps where appListCoordinator.autoIgnoreIfDirect(app) {
+            releaseTap(forPID: app.id)
+        }
+    }
+
+    /// Apps on the direct list (hidden from taps), sorted by name.
+    var directAppInfos: [IgnoredAppInfo] {
+        settingsManager.getIgnoredAppInfo().sorted {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
+    }
+
+    /// True when a default rule covers this app (UI marks these "Default").
+    func isDefaultDirectApp(identifier: String) -> Bool {
+        appListCoordinator.directRules.matches(bundleID: identifier)
+    }
+
+    /// Removes the app's tap and per-PID routing so its audio returns to the natural path.
+    fileprivate func releaseTap(forPID pid: pid_t) {
+        if let tap = taps.removeValue(forKey: pid) {
+            tap.invalidate()
+        }
+        appDeviceRouting.removeValue(forKey: pid)
+        followsDefault.remove(pid)
+        appliedPIDs.remove(pid)
+    }
+
+    // MARK: Auto-direct input apps (PS-4)
+
+    fileprivate var inputActivity: (any AudioInputActivityProviding)? {
+        processMonitor as? any AudioInputActivityProviding
+    }
+
+    /// True when any process of `app` is capturing input.
+    func isUsingInput(_ app: AudioApp) -> Bool {
+        app.id != ownProcessID && (inputActivity?.inputRunningPIDs.contains(app.id) ?? false)
+    }
+
+    /// True while `app` is held direct because it captures input (or stopped less than the
+    /// re-tap delay ago). Drives UI badges.
+    func isAutoDirect(_ app: AudioApp) -> Bool {
+        AutoDirectPolicy.isHeldDirect(
+            enabled: settingsManager.appSettings.autoDirectInputApps,
+            pid: app.id,
+            ownPID: ownProcessID,
+            inputPIDs: inputActivity?.inputRunningPIDs ?? [],
+            debouncingPIDs: Set(autoDirectRetapTasks.keys)
+        )
+    }
+
+    /// Input started: drop the tap immediately. Input stopped: tap again after a short debounce.
+    fileprivate func handleInputActivityChanged(_ pids: Set<pid_t>) {
+        let change = AutoDirectPolicy.diff(old: lastInputPIDs, new: pids)
+        lastInputPIDs = pids
+        guard settingsManager.appSettings.autoDirectInputApps else { return }
+
+        for pid in change.started where pid != ownProcessID {
+            autoDirectRetapTasks.removeValue(forKey: pid)?.cancel()
+            if taps[pid] != nil {
+                logger.info("PID \(pid) started capturing input, releasing its tap")
+            }
+            releaseTap(forPID: pid)
+        }
+        for pid in change.stopped where pid != ownProcessID {
+            scheduleAutoDirectRetap(for: pid)
+        }
+    }
+
+    private func scheduleAutoDirectRetap(for pid: pid_t) {
+        autoDirectRetapTasks[pid]?.cancel()
+        autoDirectRetapTasks[pid] = Task { @MainActor [weak self] in
+            guard let delay = self?.autoDirectRetapDelay else { return }
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.autoDirectRetapTasks.removeValue(forKey: pid)
+            self.applyPersistedSettings()
+        }
+    }
+
+    /// Call after `appSettings.autoDirectInputApps` changes. On: apps already capturing input lose
+    /// their tap now. Off: debounces are dropped and every app is tapped again.
+    func autoDirectInputAppsChanged() {
+        if settingsManager.appSettings.autoDirectInputApps {
+            lastInputPIDs = inputActivity?.inputRunningPIDs ?? []
+            for pid in lastInputPIDs where pid != ownProcessID {
+                releaseTap(forPID: pid)
+            }
+        } else {
+            autoDirectRetapTasks.values.forEach { $0.cancel() }
+            autoDirectRetapTasks.removeAll()
+            applyPersistedSettings()
+        }
+    }
+
+    // MARK: Performance mode (PS-5)
+
+    var isPerformanceModeActive: Bool { performanceState.isActive }
+    /// True when the user (not an auto condition) turned performance mode on.
+    var isPerformanceModeManual: Bool { performanceState.manual }
+
+    /// Manual switch. Auto conditions can keep performance mode active after it is turned off here.
+    func setPerformanceMode(_ enabled: Bool) {
+        guard performanceState.manual != enabled else { return }
+        var next = performanceState
+        next.manual = enabled
+        applyPerformanceState(next)
+    }
+
+    func togglePerformanceMode() {
+        setPerformanceMode(!performanceState.manual)
+    }
+
+    /// Call after the auto-condition lists in `appSettings` change.
+    func performanceSettingsChanged() {
+        refreshPerformanceWatchers()
+        evaluatePerformanceConditions(applyExitImmediately: true)
+    }
+
+    fileprivate func startPerformanceSafety() {
+        performanceSource.start()
+        refreshPerformanceWatchers()
+        evaluatePerformanceConditions(applyExitImmediately: true)
+    }
+
+    fileprivate func stopPerformanceSafety() {
+        performanceExitTask?.cancel()
+        performanceExitTask = nil
+        autoDirectRetapTasks.values.forEach { $0.cancel() }
+        autoDirectRetapTasks.removeAll()
+        performanceSource.stop()
+    }
+
+    /// Watches running state of the configured devices that are currently present.
+    fileprivate func refreshPerformanceWatchers() {
+        let ids = Set(settingsManager.appSettings.performanceModeAutoDeviceUIDs.compactMap {
+            deviceMonitor.device(for: $0)?.id
+        })
+        performanceSource.watch(deviceIDs: ids)
+    }
+
+    /// Recomputes the auto conditions. Entering is immediate; leaving waits `performanceExitDelay`
+    /// of continuous quiet so a DAW restarting its audio engine does not flap taps on and off.
+    fileprivate func evaluatePerformanceConditions(applyExitImmediately: Bool = false) {
+        let configured = settingsManager.appSettings
+        let ownDevices = Set(taps.values.flatMap(\.currentDeviceUIDs))
+        let devices = PerformanceModeState.externallyUsedDevices(
+            configured: configured.performanceModeAutoDeviceUIDs,
+            isRunningSomewhere: { [performanceSource, deviceMonitor] uid in
+                deviceMonitor.device(for: uid).map { performanceSource.isRunningSomewhere(deviceID: $0.id) } ?? false
+            },
+            usedByOwnTaps: ownDevices
+        )
+        let bundles = PerformanceModeState.runningConfiguredBundles(
+            configured: configured.performanceModeAutoBundleIDs,
+            running: configured.performanceModeAutoBundleIDs.isEmpty ? [] : performanceSource.runningBundleIDs()
+        )
+
+        var next = performanceState
+        next.autoDeviceUIDs = devices
+        next.autoBundleIDs = bundles
+
+        let autoJustCleared = performanceState.hasAutoCondition && !next.hasAutoCondition
+        if autoJustCleared, !performanceState.manual, !applyExitImmediately {
+            guard performanceExitTask == nil else { return }
+            performanceExitTask = Task { @MainActor [weak self] in
+                guard let delay = self?.performanceExitDelay else { return }
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                self.performanceExitTask = nil
+                self.evaluatePerformanceConditions(applyExitImmediately: true)
+            }
+            return
+        }
+        performanceExitTask?.cancel()
+        performanceExitTask = nil
+        applyPerformanceState(next)
+    }
+
+    private func applyPerformanceState(_ next: PerformanceModeState) {
+        let previous = performanceState
+        guard next != previous else { return }
+        performanceState = next
+        switch PerformanceModeState.transition(from: previous, to: next) {
+        case .entered: enterPerformanceMode()
+        case .exited: exitPerformanceMode()
+        case nil: break
+        }
+    }
+
+    /// Releases every tap and stops the health monitor. Audio goes straight to macOS.
+    private func enterPerformanceMode() {
+        logger.info("Performance mode on")
+        if healthMonitorTask != nil {
+            stopHealthMonitor()
+            healthMonitorPausedForPerformance = true
+        }
+        for tap in taps.values {
+            tap.invalidate()
+        }
+        taps.removeAll()
+        appliedPIDs.removeAll()
+        notifyPerformanceMode(entered: true)
+    }
+
+    /// Re-applies persisted settings so every app is tapped again.
+    private func exitPerformanceMode() {
+        logger.info("Performance mode off")
+        applyPersistedSettings()
+        if healthMonitorPausedForPerformance {
+            healthMonitorPausedForPerformance = false
+            startHealthMonitor()
+        }
+        notifyPerformanceMode(entered: false)
+    }
+
+    private func notifyPerformanceMode(entered: Bool) {
+        guard settingsManager.appSettings.showDeviceDisconnectAlerts else { return }
+        let title = entered ? "Performance Mode On" : "Performance Mode Off"
+        let body: String
+        if !entered {
+            body = "BetterTune is processing audio again."
+        } else if performanceState.manual {
+            body = "BetterTune stepped aside. Audio plays directly."
+        } else if let uid = performanceState.autoDeviceUIDs.sorted().first {
+            let name = deviceMonitor.device(for: uid)?.name ?? uid
+            body = "\"\(name)\" is in use by another app. Audio plays directly."
+        } else if let bundleID = performanceState.autoBundleIDs.sorted().first {
+            let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName ?? bundleID
+            body = "\(name) is running. Audio plays directly."
+        } else {
+            body = "Audio plays directly."
+        }
+        if let performanceNotifier {
+            performanceNotifier(title, body)
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = nil
+        let request = UNNotificationRequest(identifier: "performance-mode", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { [logger] error in
+            if let error {
+                logger.error("Failed to show notification: \(error.localizedDescription)")
+            }
         }
     }
 }

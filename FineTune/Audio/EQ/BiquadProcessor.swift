@@ -1,7 +1,7 @@
 // FineTune/Audio/EQ/BiquadProcessor.swift
 import Foundation
 import Accelerate
-import Darwin.C  // OSMemoryBarrier
+import Synchronization
 import os
 
 // vDSP_biquad_Setup is a C typedef of OpaquePointer; the Sendable conformance
@@ -21,9 +21,12 @@ private struct BiquadSetupBox: @unchecked Sendable {
 /// pre-processing via `preProcess()`.
 ///
 /// ## RT-Safety
-/// `process()` runs on CoreAudio's HAL I/O thread. All state it accesses uses
-/// `nonisolated(unsafe)` for lock-free atomic reads. Setup updates use atomic pointer
-/// swaps with deferred destruction (500ms grace period).
+/// `process()` runs on CoreAudio's HAL I/O thread. Everything it shares with the main
+/// thread (setup pointer, enable flag, reset epoch) lives in `Atomic` values. Setup
+/// updates use atomic pointer exchanges with deferred destruction (500ms grace period).
+/// The delay buffers are only ever written by the audio thread (or at init/deinit): the
+/// main thread asks for a clear by bumping a reset epoch that `process()` honours before
+/// it touches the filter state, so a clear never races the cascade.
 ///
 /// ## Subclasses
 /// - `EQProcessor`: Per-app 10-band graphic EQ
@@ -37,12 +40,19 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
 
     // MARK: - RT-Safe State
 
-    /// Biquad filter setup pointer. Swapped atomically; old setup deferred-destroyed.
-    private nonisolated(unsafe) var _eqSetup: vDSP_biquad_Setup?
+    /// Bit pattern of the current `vDSP_biquad_Setup` (0 = none). Exchanged atomically;
+    /// the old setup is deferred-destroyed.
+    private let _setupBits = Atomic<UInt>(0)
 
     /// Processing enable flag. Audio callback reads this atomically at entry.
-    /// Subclasses set via `setEnabled(_:)` from their update methods (main thread only).
-    private nonisolated(unsafe) var _isEnabled: Bool
+    private let _enabled: Atomic<Bool>
+
+    /// Bumped (main thread) to request a delay-buffer clear. The audio thread compares it
+    /// with `_appliedResetEpoch` at the top of every callback.
+    private let _resetEpoch = Atomic<UInt64>(0)
+
+    /// Last epoch the audio thread honoured. Audio thread only.
+    private nonisolated(unsafe) var _appliedResetEpoch: UInt64 = 0
 
     // MARK: - Pre-allocated Delay Buffers
 
@@ -51,11 +61,11 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
     private let delayBufferSize: Int
 
     /// Whether biquad processing is active (RT-safe read).
-    var isEnabled: Bool { _isEnabled }
+    var isEnabled: Bool { _enabled.load(ordering: .acquiring) }
 
     /// Set the processing enable flag. Main thread only.
     func setEnabled(_ enabled: Bool) {
-        _isEnabled = enabled
+        _enabled.store(enabled, ordering: .releasing)
     }
 
     // MARK: - Init / Deinit
@@ -68,7 +78,7 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
     init(sampleRate: Double, maxSections: Int, category: String, initiallyEnabled: Bool = false) {
         self.sampleRate = sampleRate
         self.logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: category)
-        self._isEnabled = initiallyEnabled
+        self._enabled = Atomic<Bool>(initiallyEnabled)
         self.delayBufferSize = (2 * maxSections) + 2
 
         delayBufferL = .allocate(capacity: delayBufferSize)
@@ -78,7 +88,8 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
     }
 
     deinit {
-        if let setup = _eqSetup {
+        let bits = _setupBits.load(ordering: .acquiring)
+        if let setup = OpaquePointer(bitPattern: bits) {
             vDSP_biquad_DestroySetup(setup)
         }
         delayBufferL.deallocate()
@@ -91,10 +102,16 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
     ///
     /// The 500ms delay ensures the audio thread has moved on from the old setup.
     /// Worst-case audio buffer is 4096 frames @ 44.1kHz = 93ms, plus scheduling jitter.
-    func swapSetup(_ newSetup: vDSP_biquad_Setup?) {
-        let oldSetup = _eqSetup
-        _eqSetup = newSetup
-        if let old = oldSetup {
+    ///
+    /// - Parameter resetState: Also clear the filter state. The clear is requested
+    ///   *before* the new setup is published and the audio thread reads the setup
+    ///   *before* the epoch, so any callback that sees the new setup also sees the
+    ///   clear request, and the processor is never switched off in between.
+    func swapSetup(_ newSetup: vDSP_biquad_Setup?, resetState: Bool = false) {
+        if resetState { requestDelayReset() }
+        let newBits = newSetup.map { UInt(bitPattern: $0) } ?? 0
+        let oldBits = _setupBits.exchange(newBits, ordering: .sequentiallyConsistent)
+        if let old = OpaquePointer(bitPattern: oldBits) {
             let box = BiquadSetupBox(setup: old)
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
                 vDSP_biquad_DestroySetup(box.setup)
@@ -102,26 +119,22 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
         }
     }
 
-    /// Reset delay buffers with barrier protection.
-    ///
-    /// Temporarily disables processing to prevent the audio thread from reading
-    /// partially-zeroed state. Call from main thread after a sample rate change.
+    /// Ask the audio thread to clear the filter state before its next buffer.
+    /// Never disables processing and never writes state from the calling thread.
+    func requestDelayReset() {
+        _resetEpoch.wrappingAdd(1, ordering: .sequentiallyConsistent)
+    }
+
+    /// Clear the filter state (applied by the audio thread at the start of its next callback).
     func resetDelayBuffers() {
-        let wasEnabled = _isEnabled
-        _isEnabled = false
-        OSMemoryBarrier()
-
-        memset(delayBufferL, 0, delayBufferSize * MemoryLayout<Float>.size)
-        memset(delayBufferR, 0, delayBufferSize * MemoryLayout<Float>.size)
-
-        _isEnabled = wasEnabled
-        OSMemoryBarrier()
+        requestDelayReset()
     }
 
     /// Update sample rate and recompute coefficients.
     ///
     /// Calls `recomputeCoefficients()` to get new coefficients from the subclass,
-    /// then atomically swaps the setup and resets delay buffers.
+    /// then swaps the setup and requests a state clear in one step. Processing stays
+    /// enabled throughout, so there is no window where the signal bypasses the filter.
     func updateSampleRate(_ newRate: Double) {
         dispatchPrecondition(condition: .onQueue(.main))
         let oldRate = sampleRate
@@ -142,28 +155,7 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
             return
         }
 
-        // We inline the swap + reset here instead of calling swapSetup() + resetDelayBuffers()
-        // because the ordering is critical: disable → swap → reset → re-enable must be atomic.
-        // Calling them separately would leave a window where the audio thread could process
-        // new coefficients with stale delay buffer state.
-        let oldSetup = _eqSetup
-        let wasEnabled = _isEnabled
-        _isEnabled = false
-        OSMemoryBarrier()
-
-        _eqSetup = newSetup
-        memset(delayBufferL, 0, delayBufferSize * MemoryLayout<Float>.size)
-        memset(delayBufferR, 0, delayBufferSize * MemoryLayout<Float>.size)
-
-        _isEnabled = wasEnabled
-        OSMemoryBarrier()
-
-        if let old = oldSetup {
-            let box = BiquadSetupBox(setup: old)
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
-                vDSP_biquad_DestroySetup(box.setup)
-            }
-        }
+        swapSetup(newSetup, resetState: true)
 
         logger.info("Sample rate: \(oldRate, format: .fixed(precision: 0))Hz → \(newRate, format: .fixed(precision: 0))Hz")
     }
@@ -197,11 +189,17 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
     ///   - output: Output buffer (stereo interleaved Float32).
     ///   - frameCount: Number of stereo frames (total samples / 2).
     func process(input: UnsafePointer<Float>, output: UnsafeMutablePointer<Float>, frameCount: Int) {
-        let enabled = _isEnabled
-        let setup = _eqSetup
+        // Read order matters: setup first, then epoch (see `swapSetup(_:resetState:)`).
+        let enabled = _enabled.load(ordering: .acquiring)
+        let setupBits = _setupBits.load(ordering: .sequentiallyConsistent)
+        let epoch = _resetEpoch.load(ordering: .sequentiallyConsistent)
+        if epoch != _appliedResetEpoch {
+            _appliedResetEpoch = epoch
+            clearDelayBuffers()
+        }
 
         // Bypass: copy input to output
-        guard enabled, let setup = setup else {
+        guard enabled, let setup = OpaquePointer(bitPattern: setupBits) else {
             if input != UnsafePointer(output) {
                 memcpy(output, input, frameCount * 2 * MemoryLayout<Float>.size)
             }
@@ -220,12 +218,21 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
         vDSP_biquad(setup, delayBufferL, output, 2, output, 2, vDSP_Length(frameCount))
         vDSP_biquad(setup, delayBufferR, output.advanced(by: 1), 2, output.advanced(by: 1), 2, vDSP_Length(frameCount))
 
-        // NaN safety net — pathological coefficients can produce NaN that
-        // propagates through the entire downstream chain
-        if output[0].isNaN || output[1].isNaN {
-            memset(delayBufferL, 0, delayBufferSize * MemoryLayout<Float>.size)
-            memset(delayBufferR, 0, delayBufferSize * MemoryLayout<Float>.size)
+        // Non-finite safety net. One vectorised sum over the whole buffer: any NaN or
+        // +/-Inf anywhere makes the sum non-finite (Inf + -Inf = NaN), unlike a check of
+        // the first sample, which misses a blow-up that starts mid-buffer. On a hit the
+        // state is cleared so the filter cannot keep re-emitting the poison.
+        var sum: Float = 0
+        vDSP_sve(output, 1, &sum, vDSP_Length(frameCount * 2))
+        if !sum.isFinite {
+            clearDelayBuffers()
             memset(output, 0, frameCount * 2 * MemoryLayout<Float>.size)
         }
+    }
+
+    /// Zero the filter state. Audio thread only (or when no audio thread can be running).
+    private func clearDelayBuffers() {
+        memset(delayBufferL, 0, delayBufferSize * MemoryLayout<Float>.size)
+        memset(delayBufferR, 0, delayBufferSize * MemoryLayout<Float>.size)
     }
 }

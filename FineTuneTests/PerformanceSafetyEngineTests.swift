@@ -1,0 +1,564 @@
+// Engine-level tests for BetterTune's performance safety (PS-3, PS-4, PS-5, #463), using fakes only.
+
+import Testing
+import Foundation
+import AppKit
+import AudioToolbox
+@testable import FineTune
+
+// MARK: - Fakes
+
+@MainActor
+private final class SafetyProcessMonitor: AudioProcessMonitoring, AudioInputActivityProviding {
+    var activeApps: [AudioApp] = []
+    var onAppsChanged: (([AudioApp]) -> Void)?
+    var inputRunningPIDs: Set<pid_t> = []
+    var onInputActivityChanged: ((Set<pid_t>) -> Void)?
+
+    func start() {}
+    func stop() {}
+
+    func setInput(_ pids: Set<pid_t>) {
+        inputRunningPIDs = pids
+        onInputActivityChanged?(pids)
+    }
+
+    func setApps(_ apps: [AudioApp]) {
+        activeApps = apps
+        onAppsChanged?(apps)
+    }
+}
+
+@MainActor
+private final class FakePerformanceSource: PerformanceConditionSource {
+    var onChange: (() -> Void)?
+    var runningDevices: Set<AudioDeviceID> = []
+    var bundles: Set<String> = []
+    private(set) var watched: Set<AudioDeviceID> = []
+
+    func isRunningSomewhere(deviceID: AudioDeviceID) -> Bool { runningDevices.contains(deviceID) }
+    func runningBundleIDs() -> Set<String> { bundles }
+    func watch(deviceIDs: Set<AudioDeviceID>) { watched = deviceIDs }
+    func start() {}
+    func stop() {}
+
+    func fire() { onChange?() }
+}
+
+@MainActor
+private final class SafetyTap: ProcessTapControlling {
+    let app: AudioApp
+    var volume: Float = 1
+    var isMuted = false
+    var currentDeviceVolume: Float = 1
+    var isDeviceMuted = false
+    var audioLevel: Float = 0
+    var currentDeviceUIDs: [String]
+    var currentDeviceUID: String? { currentDeviceUIDs.first }
+    var tapSourceDeviceUID: String?
+    private(set) var invalidations = 0
+    private(set) var rateRecreations = 0
+    var failRateRecreation = false
+
+    init(app: AudioApp, deviceUIDs: [String]) {
+        self.app = app
+        self.currentDeviceUIDs = deviceUIDs
+    }
+
+    func activate(initial: TapInitialState) throws {}
+    func invalidate() { invalidations += 1 }
+    func updateEQSettings(_ settings: EQSettings) {}
+    func updateAutoEQProfile(_ profile: AutoEQProfile?) {}
+    func setAutoEQPreampEnabled(_ enabled: Bool) {}
+    func updateLoudnessCompensation(volume: Float, enabled: Bool) {}
+    func updateLoudnessEqualization(_ settings: LoudnessEqualizerSettings) {}
+    func switchDevice(to newDeviceUID: String, preferredTapSourceDeviceUID: String?, sourceDeviceDead: Bool) async throws {
+        currentDeviceUIDs = [newDeviceUID]
+    }
+    func updateDevices(to newDeviceUIDs: [String], preferredTapSourceDeviceUID: String?, sourceDeviceDead: Bool) async throws {
+        currentDeviceUIDs = newDeviceUIDs
+    }
+    func hasRecentAudioCallback(within seconds: Double) -> Bool { true }
+    func isHealthCheckEligible(minActiveSeconds: Double) -> Bool { false }
+    func recreateForOutputRateChange() async throws {
+        rateRecreations += 1
+        if failRateRecreation { throw NSError(domain: "test", code: 1) }
+    }
+}
+
+@MainActor
+private final class TapLog {
+    var taps: [SafetyTap] = []
+    var live: [SafetyTap] { taps.filter { $0.invalidations == 0 } }
+    func live(forPID pid: pid_t) -> [SafetyTap] { live.filter { $0.app.id == pid } }
+}
+
+@MainActor
+private final class Notices {
+    var items: [(title: String, body: String)] = []
+}
+
+// MARK: - Fixture
+
+@MainActor
+private struct Rig {
+    let engine: AudioEngine
+    let settings: SettingsManager
+    let processes: SafetyProcessMonitor
+    let source: FakePerformanceSource
+    let log: TapLog
+    let notices: Notices
+    let device: AudioDevice
+    let guitarApp: AudioApp   // pid 500, AmpliTube-like (rule match)
+    let player: AudioApp      // pid 600, ordinary app
+    let recorder: AudioApp    // pid 700, ordinary app that will capture input
+}
+
+@MainActor
+private func makeRig() -> Rig {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let settings = SettingsManager(directory: dir)
+
+    let deviceMonitor = MockAudioDeviceMonitor()
+    let device = AudioDevice(id: AudioDeviceID(77), uid: "uid-umc", name: "UMC202HD", icon: nil, supportsAutoEQ: false)
+    deviceMonitor.addOutputDevice(device)
+    let volume = MockDeviceVolumeProviding(deviceMonitor: deviceMonitor)
+    volume.volumes[device.id] = 1
+    volume.defaultDeviceUID = device.uid
+    volume.defaultDeviceID = device.id
+
+    let processes = SafetyProcessMonitor()
+    let source = FakePerformanceSource()
+    let log = TapLog()
+    let notices = Notices()
+
+    let permission = AudioRecordingPermission()
+    permission.status = .authorized
+
+    let engine = AudioEngine(
+        permission: permission,
+        settingsManager: settings,
+        autoEQProfileManager: AutoEQProfileManager(),
+        deviceProvider: deviceMonitor,
+        processMonitor: processes,
+        deviceVolumeMonitor: volume,
+        tapFactory: { app, uids, _ in
+            let tap = SafetyTap(app: app, deviceUIDs: uids)
+            log.taps.append(tap)
+            return tap
+        },
+        isAlive: { _ in true },
+        performanceSource: source,
+        startMonitorsAutomatically: false
+    )
+    engine.ownProcessID = 1
+    engine.autoDirectRetapDelay = 0.05
+    engine.performanceExitDelay = 0.05
+    engine.performanceNotifier = { title, body in notices.items.append((title, body)) }
+
+    func app(_ pid: pid_t, _ name: String, _ bundle: String) -> AudioApp {
+        AudioApp(id: pid, processObjectIDs: [], name: name, icon: NSImage(), bundleID: bundle)
+    }
+    return Rig(
+        engine: engine, settings: settings, processes: processes, source: source, log: log, notices: notices,
+        device: device,
+        guitarApp: app(500, "AmpliTube 5", "com.ikmultimedia.AmpliTube5"),
+        player: app(600, "Player", "com.test.player"),
+        recorder: app(700, "Recorder", "com.test.recorder")
+    )
+}
+
+private func settle(_ milliseconds: Int = 250) async {
+    try? await Task.sleep(for: .milliseconds(milliseconds))
+}
+
+/// Polls until `condition` holds (the suite runs in parallel, so the main actor can be busy for seconds).
+@MainActor
+private func eventually(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
+}
+
+// MARK: - Default direct list
+
+@Suite("Engine: default direct list (PS-3)")
+@MainActor
+struct EngineDirectListTests {
+    @Test("A matching app is ignored and never tapped; an ordinary app is tapped")
+    func matchingAppStaysUntapped() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.guitarApp, rig.player])
+
+        #expect(rig.settings.isIgnored(rig.guitarApp.persistenceIdentifier))
+        #expect(rig.log.live(forPID: 500).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == 1)
+    }
+
+    @Test("Un-ignoring records an opt-out and the app is tapped from then on")
+    func unignoreOptsOut() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.guitarApp])
+        #expect(rig.log.live(forPID: 500).isEmpty)
+
+        rig.engine.unignoreApp(rig.guitarApp.persistenceIdentifier)
+
+        #expect(rig.settings.isDirectAppOptOut(rig.guitarApp.persistenceIdentifier))
+        #expect(rig.log.live(forPID: 500).count == 1)
+        rig.processes.setApps([rig.guitarApp, rig.player])
+        #expect(!rig.settings.isIgnored(rig.guitarApp.persistenceIdentifier), "rules must not re-add an opted-out app")
+    }
+
+    @Test("A tap that already exists is released when the app turns out to match a rule")
+    func existingTapReleased() {
+        let rig = makeRig()
+        let optedOut = rig.guitarApp
+        rig.settings.addDirectAppOptOut(optedOut.persistenceIdentifier)
+        rig.processes.setApps([optedOut])
+        #expect(rig.log.live(forPID: 500).count == 1)
+
+        // User ignores by hand: tap goes away, opt-out is cleared.
+        rig.engine.ignoreApp(optedOut)
+        #expect(rig.log.live(forPID: 500).isEmpty)
+        #expect(!rig.settings.isDirectAppOptOut(optedOut.persistenceIdentifier))
+    }
+}
+
+// MARK: - Auto-direct
+
+@Suite("Engine: auto-direct input apps (PS-4)")
+@MainActor
+struct EngineAutoDirectTests {
+    @Test("Input starting tears the tap down at once")
+    func inputStartReleasesTap() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.recorder])
+        #expect(rig.log.live(forPID: 700).count == 1)
+
+        rig.processes.setInput([700])
+
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.engine.isUsingInput(rig.recorder))
+        #expect(rig.engine.isAutoDirect(rig.recorder))
+    }
+
+    @Test("An app that appears while already capturing input is never tapped")
+    func appearsWithInputRunning() {
+        let rig = makeRig()
+        rig.processes.inputRunningPIDs = [700]
+        rig.processes.setApps([rig.recorder, rig.player])
+
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == 1)
+    }
+
+    @Test("Input stopping re-taps only after the debounce")
+    func retapAfterDebounce() async {
+        let rig = makeRig()
+        rig.engine.autoDirectRetapDelay = 0.15
+        rig.processes.setApps([rig.recorder])
+        rig.processes.setInput([700])
+        rig.processes.setInput([])
+
+        #expect(rig.engine.isAutoDirect(rig.recorder), "still held during the debounce")
+        #expect(rig.log.live(forPID: 700).isEmpty)
+
+        let retapped = await eventually { !rig.engine.isAutoDirect(rig.recorder) }
+
+        #expect(retapped)
+        #expect(rig.log.live(forPID: 700).count == 1)
+    }
+
+    @Test("Input resuming inside the debounce cancels the re-tap")
+    func inputResumesDuringDebounce() async {
+        let rig = makeRig()
+        rig.engine.autoDirectRetapDelay = 0.15
+        rig.processes.setApps([rig.recorder])
+        rig.processes.setInput([700])
+        rig.processes.setInput([])
+        rig.processes.setInput([700])
+
+        await settle(400)
+
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.engine.isAutoDirect(rig.recorder))
+    }
+
+    @Test("Other apps keep their taps while one app captures input")
+    func otherAppsUnaffected() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.recorder, rig.player])
+        rig.processes.setInput([700])
+        #expect(rig.log.live(forPID: 600).count == 1)
+        #expect(!rig.engine.isAutoDirect(rig.player))
+    }
+
+    @Test("With the setting off, input apps are tapped like any other")
+    func settingOff() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.autoDirectInputApps = false
+        rig.settings.updateAppSettings(s)
+        rig.processes.inputRunningPIDs = [700]
+        rig.processes.setApps([rig.recorder])
+
+        #expect(rig.log.live(forPID: 700).count == 1)
+        rig.processes.setInput([700])
+        #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(!rig.engine.isAutoDirect(rig.recorder))
+    }
+
+    @Test("Turning the setting on releases apps that already capture input; off taps them again")
+    func settingToggled() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.autoDirectInputApps = false
+        rig.settings.updateAppSettings(s)
+        rig.processes.inputRunningPIDs = [700]
+        rig.processes.setApps([rig.recorder])
+        #expect(rig.log.live(forPID: 700).count == 1)
+
+        s.autoDirectInputApps = true
+        rig.settings.updateAppSettings(s)
+        rig.engine.autoDirectInputAppsChanged()
+        #expect(rig.log.live(forPID: 700).isEmpty)
+
+        s.autoDirectInputApps = false
+        rig.settings.updateAppSettings(s)
+        rig.engine.autoDirectInputAppsChanged()
+        #expect(rig.log.live(forPID: 700).count == 1)
+    }
+
+    @Test("BetterTune's own PID is never auto-directed")
+    func excludesOwnProcess() {
+        let rig = makeRig()
+        rig.engine.ownProcessID = 600
+        rig.processes.setApps([rig.player])
+        rig.processes.setInput([600])
+        #expect(rig.log.live(forPID: 600).count == 1)
+        #expect(!rig.engine.isUsingInput(rig.player))
+        #expect(!rig.engine.isAutoDirect(rig.player))
+    }
+}
+
+// MARK: - Performance mode
+
+@Suite("Engine: performance mode (PS-5)")
+@MainActor
+struct EnginePerformanceModeTests {
+    @Test("Manual on releases every tap and creates none; off re-applies settings")
+    func manualCycle() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.player, rig.recorder])
+        #expect(rig.log.live.count == 2)
+
+        rig.engine.setPerformanceMode(true)
+        #expect(rig.engine.isPerformanceModeActive)
+        #expect(rig.log.live.isEmpty)
+
+        // New app while active: nothing is created.
+        rig.processes.setApps([rig.player, rig.recorder])
+        rig.engine.applyPersistedSettings()
+        #expect(rig.log.live.isEmpty)
+
+        rig.engine.setPerformanceMode(false)
+        #expect(!rig.engine.isPerformanceModeActive)
+        #expect(rig.log.live.count == 2)
+    }
+
+    @Test("Toggling is idempotent and reports manual state")
+    func toggle() {
+        let rig = makeRig()
+        rig.engine.togglePerformanceMode()
+        #expect(rig.engine.isPerformanceModeManual)
+        rig.engine.setPerformanceMode(true)
+        #expect(rig.notices.items.count == 1, "no second notification for a repeated enable")
+        rig.engine.togglePerformanceMode()
+        #expect(!rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("Notifications fire on enter and exit, and respect the alerts setting")
+    func notifications() {
+        let rig = makeRig()
+        rig.engine.setPerformanceMode(true)
+        rig.engine.setPerformanceMode(false)
+        #expect(rig.notices.items.map(\.title) == ["Performance Mode On", "Performance Mode Off"])
+
+        var s = rig.settings.appSettings
+        s.showDeviceDisconnectAlerts = false
+        rig.settings.updateAppSettings(s)
+        rig.engine.setPerformanceMode(true)
+        rig.engine.setPerformanceMode(false)
+        #expect(rig.notices.items.count == 2)
+    }
+
+    @Test("A configured app running enters performance mode; quitting leaves it after the debounce")
+    func autoBundle() async {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoBundleIDs = ["com.test.daw"]
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        #expect(rig.log.live.count == 1)
+
+        rig.source.bundles = ["com.test.daw"]
+        rig.source.fire()
+        #expect(rig.engine.isPerformanceModeActive)
+        #expect(rig.log.live.isEmpty)
+
+        rig.source.bundles = []
+        rig.source.fire()
+        #expect(rig.engine.isPerformanceModeActive, "exit waits for continuous quiet")
+        let exited = await eventually { !rig.engine.isPerformanceModeActive }
+        #expect(exited)
+        #expect(rig.log.live.count == 1)
+    }
+
+    @Test("A flapping condition does not exit performance mode")
+    func debounceCancelledByReturn() async {
+        let rig = makeRig()
+        rig.engine.performanceExitDelay = 0.15
+        var s = rig.settings.appSettings
+        s.performanceModeAutoBundleIDs = ["com.test.daw"]
+        rig.settings.updateAppSettings(s)
+        rig.source.bundles = ["com.test.daw"]
+        rig.engine.performanceSettingsChanged()
+        #expect(rig.engine.isPerformanceModeActive)
+
+        rig.source.bundles = []
+        rig.source.fire()
+        rig.source.bundles = ["com.test.daw"]
+        rig.source.fire()
+        await settle(400)
+
+        #expect(rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("A configured device running elsewhere enters performance mode")
+    func autoDevice() async {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoDeviceUIDs = [rig.device.uid]
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        #expect(rig.log.live.count == 1)
+
+        // The device only runs because of our own tap: not an external condition.
+        rig.source.runningDevices = [rig.device.id]
+        rig.source.fire()
+        #expect(!rig.engine.isPerformanceModeActive)
+
+        // Our tap goes away, the device keeps running: someone else is using it.
+        rig.engine.setPerformanceMode(true)
+        rig.engine.setPerformanceMode(false)
+        rig.engine.performanceSettingsChanged()
+        // Taps were recreated on exit, so ownership suppresses again.
+        #expect(!rig.engine.isPerformanceModeActive)
+
+        rig.engine.ignoreApp(rig.player)
+        rig.source.fire()
+        #expect(rig.engine.isPerformanceModeActive)
+
+        rig.source.runningDevices = []
+        rig.source.fire()
+        let exited = await eventually { !rig.engine.isPerformanceModeActive }
+        #expect(exited)
+    }
+
+    @Test("Auto conditions keep performance mode on after manual is switched off")
+    func manualPlusAuto() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoBundleIDs = ["com.test.daw"]
+        rig.settings.updateAppSettings(s)
+        rig.source.bundles = ["com.test.daw"]
+        rig.engine.performanceSettingsChanged()
+        rig.engine.setPerformanceMode(true)
+        rig.engine.setPerformanceMode(false)
+        #expect(rig.engine.isPerformanceModeActive)
+        #expect(!rig.engine.isPerformanceModeManual)
+        #expect(rig.notices.items.count == 1, "one continuous session, one notification")
+    }
+
+    @Test("Changing the configured lists re-evaluates immediately")
+    func settingsChange() {
+        let rig = makeRig()
+        rig.source.bundles = ["com.test.daw"]
+        rig.engine.performanceSettingsChanged()
+        #expect(!rig.engine.isPerformanceModeActive, "not configured yet")
+
+        var s = rig.settings.appSettings
+        s.performanceModeAutoBundleIDs = ["com.test.daw"]
+        rig.settings.updateAppSettings(s)
+        rig.engine.performanceSettingsChanged()
+        #expect(rig.engine.isPerformanceModeActive)
+
+        s.performanceModeAutoBundleIDs = []
+        rig.settings.updateAppSettings(s)
+        rig.engine.performanceSettingsChanged()
+        #expect(!rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("Performance mode applies on top of auto-direct and direct rules")
+    func releasesEverythingThenRestoresRules() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.guitarApp, rig.player, rig.recorder])
+        rig.processes.setInput([700])
+        #expect(rig.log.live.map(\.app.id) == [600])
+
+        rig.engine.setPerformanceMode(true)
+        rig.engine.setPerformanceMode(false)
+
+        // Direct list and input hold still apply after the cycle.
+        #expect(rig.log.live(forPID: 500).isEmpty)
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == 1)
+    }
+}
+
+// MARK: - Sample-rate handling
+
+@Suite("Engine: output sample-rate changes (#463)")
+@MainActor
+struct EngineSampleRateTests {
+    @Test("Only taps on the changed device are recreated")
+    func recreatesAffectedTaps() async {
+        let rig = makeRig()
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+
+        await rig.engine.handleOutputDeviceSampleRateChanged(uid: "other-device", newRate: 96_000)
+        #expect(tap.rateRecreations == 0)
+
+        await rig.engine.handleOutputDeviceSampleRateChanged(uid: rig.device.uid, newRate: 96_000)
+        #expect(tap.rateRecreations == 1)
+    }
+
+    @Test("A failed in-place recreation falls back to a full tap recreate")
+    func fallsBackToFullRecreate() async {
+        let rig = makeRig()
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+        tap.failRateRecreation = true
+
+        await rig.engine.handleOutputDeviceSampleRateChanged(uid: rig.device.uid, newRate: 48_000)
+
+        #expect(tap.invalidations == 1)
+        #expect(rig.log.live(forPID: 600).count == 1, "a fresh tap replaces the failed one")
+    }
+
+    @Test("Nothing happens while performance mode is active")
+    func ignoredInPerformanceMode() async {
+        let rig = makeRig()
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+        rig.engine.setPerformanceMode(true)
+
+        await rig.engine.handleOutputDeviceSampleRateChanged(uid: rig.device.uid, newRate: 96_000)
+
+        #expect(tap.rateRecreations == 0)
+    }
+}

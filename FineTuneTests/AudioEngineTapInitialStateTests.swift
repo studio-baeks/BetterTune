@@ -144,7 +144,8 @@ private func makeFixture(
         uid: "uid-test",
         name: "Test Output",
         icon: nil,
-        supportsAutoEQ: supportsAutoEQ
+        supportsAutoEQ: supportsAutoEQ,
+        allowsAutoEQ: supportsAutoEQ
     )
     deviceMonitor.addOutputDevice(device)
 

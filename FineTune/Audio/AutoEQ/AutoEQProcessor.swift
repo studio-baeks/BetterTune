@@ -71,7 +71,8 @@ final class AutoEQProcessor: BiquadProcessor, @unchecked Sendable {
         // Atomic state update + setup swap
         _preampGain = preampLinear
         _filterCount = UInt(filters.count)
-        swapSetup(newSetup)
+        // Coming out of bypass: clear stale filter state (applied by the audio thread).
+        swapSetup(newSetup, resetState: !isEnabled)
         setEnabled(true)
 
         let preampStatus = self._preampEnabled ? "active" : "bypassed"
