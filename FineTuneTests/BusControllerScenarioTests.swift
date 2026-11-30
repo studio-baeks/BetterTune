@@ -20,6 +20,7 @@ final class BusRig {
     let scheduler: SimScheduler
     let store = BusParamStore()
     let controller: BusController
+    let sentinel = BusSentinel()
     private(set) var apps: [String: AppSpec] = [:]
     private(set) var devices: [String] = []
     private(set) var defaultUID: String
@@ -32,7 +33,8 @@ final class BusRig {
     private(set) var everMembers: Set<String> = []
     private(set) var violations: [String] = []
 
-    init(devices: [String] = ["spk"], seed: UInt64 = 1, errorRate: Double = 0) {
+    init(devices: [String] = ["spk"], seed: UInt64 = 1, errorRate: Double = 0,
+         halExecutor: some BusHALExecutor = InlineBusHALExecutor(), pollSentinel: Bool = true) {
         var config = SimulatedHAL.Config()
         config.seed = seed
         config.errorRate = errorRate
@@ -42,7 +44,12 @@ final class BusRig {
         defaultUID = devices[0]
         for d in devices { hal.addDevice(d) }
         hal.setDefault(defaultUID)
-        controller = BusController(hal: hal, scheduler: scheduler, store: store, pid: 4242, now: { [clock] in clock.now })
+        controller = BusController(
+            hal: hal, scheduler: scheduler, store: store, pid: 4242, halExecutor: halExecutor, sentinel: sentinel,
+            now: { [clock] in clock.now })
+        if pollSentinel {
+            _ = clock.addTicker(firstDue: 0.1, period: 0.1) { [sentinel] t in sentinel.poll(now: t) }
+        }
         controller.onEvent = { [unowned self] e in log.append((clock.now, e)) }
         hal.startMonitor()
     }
@@ -101,12 +108,12 @@ final class BusRig {
 
     func setDefault(_ uid: String) { defaultUID = uid; hal.setDefault(uid); sync() }
 
-    func loseDevice(_ uid: String) {
+    func loseDevice(_ uid: String, notify: Bool = true) {
         hal.removeDevice(uid)
         devices.removeAll { $0 == uid }
         if defaultUID == uid, let d = devices.first { defaultUID = d; hal.setDefault(d) }
         controller.update(buildInput())
-        controller.deviceLost(uid)
+        if notify { controller.deviceLost(uid) }
         sync()
     }
 

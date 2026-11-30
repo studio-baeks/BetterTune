@@ -1,5 +1,5 @@
 // FineTune/Audio/Bus/BusController.swift
-// BetterTune: bus generation state machine (design 7.3 to 7.5, 8).
+// BetterTune: bus generation state machine (design 7.3 to 7.5, 8, 10).
 import AudioToolbox
 import Foundation
 
@@ -8,14 +8,16 @@ import Foundation
 /// generation (`next`) and generations that are retiring.
 ///
 /// ```
-/// building -> awaitingTransplant -> warming (gate 0) -> ready -> live
-///                                                          \-> fading (equal power, forced)
+/// building -> attaching -> awaitingTransplant -> starting -> warming (gate 0) -> ready -> live
+///                                                                                   \-> fading (equal power, forced)
 /// live -> retiring (gate 0, wait, teardown)
 /// ```
 ///
-/// Everything runs on the main actor against the injected `AudioHAL`, `EngineScheduling`
-/// and clock, so tests drive time explicitly. HAL calls block here; production wraps the
-/// controller's HAL traffic in the `bus-hal` queue (S6/S7).
+/// The state machine runs on the main actor against the injected clock and scheduler, so tests
+/// drive time explicitly. Every blocking HAL call runs through the injected `BusHALExecutor`
+/// (production: the serial `bus-hal` queue): a build is three jobs (taps and aggregate, IO proc
+/// and buffer, start), a teardown is one. With `InlineBusHALExecutor` each job completes inside
+/// the call that submitted it, which keeps the controller deterministic under test.
 ///
 /// Policies:
 /// - Updates are debounced (`Timing.debounce`) and coalesced: only the latest plan matters.
@@ -23,9 +25,13 @@ import Foundation
 /// - Rebuilds start at most every `minRebuildInterval` per bus; more than `stormRebuilds`
 ///   in `stormWindow` enter settling mode (new follow-default apps stay in the rest tap).
 /// - A rebuild of a bus whose only change is an unconfigured app starting or stopping is
-///   idle priority: it waits for 300 ms of silence, at most `idleDeadline`.
+///   idle priority: it waits for 300 ms of silence and for AU tails, at most `idleDeadline`.
+/// - A plan that only renames the apps of existing tap positions is applied to the live
+///   generation (`BusCore.relabel`), without a rebuild.
 /// - Buses started in the same tick switch together, so a re-route A to B hands over in
 ///   one tick. Removed buses retire after every started replacement has switched.
+/// - A generation that stops calling back (sentinel) or never becomes ready is failed; the
+///   bus then climbs the degradation ladder (`BusLevel`).
 @MainActor
 final class BusController {
     struct Timing: Sendable {
@@ -36,7 +42,13 @@ final class BusController {
         var stormWindow = 30.0
         var settlingDuration = 30.0
         var minWarmUp = 0.15
+        /// Longest AU tail the warm-up waits for (design 7.3: min(2 s, tail)).
+        var maxWarmUpTail = 2.0
+        /// A warming generation that renders nothing this long after its warm-up ended failed.
+        var warmGrace = 1.0
         var readyTimeout = 2.0
+        /// How often the controller looks at the sentinel's verdicts while a generation runs.
+        var sentinelCheck = 0.1
         var transplantTimeout = 0.25
         var silentWindow = 0.02
         var urgentSwitchTimeout = 1.0
@@ -47,6 +59,10 @@ final class BusController {
         var rateChangeGate = 0.003
         var maxAttempts = 3
         var retryBackoff = 0.5
+        /// Two frozen generations inside this window climb one ladder level.
+        var freezeWindow = 60.0
+        /// A degraded bus that stayed healthy this long goes back to L0 at the next plan.
+        var levelResetAfter = 60.0
         var aggregateBufferFrames: UInt32 = 512
         var maxDelayMs = GroupMember.maxDelayMs
     }
@@ -63,6 +79,18 @@ final class BusController {
         case transplantTimedOut(BusID)
         case coldRestart(BusID)
         case settlingEntered
+        /// The sentinel found a generation that stopped calling back.
+        case frozen(BusID, generation: Int)
+        /// The bus moved on the degradation ladder.
+        case degraded(BusID, BusLevel)
+        /// L4: the owner should run this bus's apps on the legacy engine.
+        case fallbackToLegacy(BusID)
+        /// L5: the owner should leave this bus's apps untapped (raw audio).
+        case direct(BusID)
+        /// A plan that only renamed slots was applied to the live generation.
+        case relabeled(BusID)
+        /// A lost device's lane was gated to zero in a live core.
+        case laneGated(BusID, device: String)
     }
 
     struct GateCommand: Equatable, Sendable {
@@ -80,17 +108,20 @@ final class BusController {
         let livePlan: BusPlan?
         /// The step that made the controller give up on the wanted plan.
         let failure: String?
+        let level: BusLevel
     }
 
     // MARK: Generation and bus state
 
     private final class Generation {
-        enum Phase { case awaitingTransplant, warming, ready, fading, live, retiring }
+        enum Phase { case attaching, awaitingTransplant, starting, warming, ready, fading, live, retiring, dead }
+        /// Controller-wide unique id (sentinel key).
+        let uid: Int
         let number: Int
-        let plan: BusPlan
+        var plan: BusPlan
         let core: BusCore
         let io: BusGenerationIO
-        var resources: BusGenerationResources
+        let box: BusResourceBox
         var phase: Phase
         var batch = 0
         var deadline: TimeInterval = 0
@@ -99,13 +130,34 @@ final class BusController {
         var retireAt: TimeInterval = 0
         var fadeStart: TimeInterval = 0
         var transplantToken: UInt32?
-        init(number: Int, plan: BusPlan, core: BusCore, io: BusGenerationIO, resources: BusGenerationResources, phase: Phase) {
+        var claimedInternal = false
+        /// Objects that must outlive this generation's audio callback: cores of discarded
+        /// successors whose transplant command may still sit in this core's mailbox.
+        var holds: [AnyObject] = []
+        init(uid: Int, number: Int, plan: BusPlan, core: BusCore, io: BusGenerationIO, box: BusResourceBox, phase: Phase) {
+            self.uid = uid
             self.number = number
             self.plan = plan
             self.core = core
             self.io = io
-            self.resources = resources
+            self.box = box
             self.phase = phase
+        }
+    }
+
+    /// A build whose first job is in flight (the core does not exist yet).
+    private final class BuildTicket {
+        let number: Int
+        let plan: BusPlan
+        let batch: Int
+        let epoch: Int
+        let box = BusResourceBox()
+        var cancelled = false
+        init(number: Int, plan: BusPlan, batch: Int, epoch: Int) {
+            self.number = number
+            self.plan = plan
+            self.batch = batch
+            self.epoch = epoch
         }
     }
 
@@ -114,8 +166,14 @@ final class BusController {
         let key: BusKey
         var live: Generation?
         var next: Generation?
+        var building: BuildTicket?
         var retiring: [Generation] = []
+        /// What the planner asked for, and what is built (the request at the current level).
+        var requested: BusPlan?
         var wanted: BusPlan?
+        var level: BusLevel = .healthy
+        var levelSince: TimeInterval = 0
+        var freezes: [TimeInterval] = []
         var urgent = true
         var bypassBudget = false
         var wantedSince: TimeInterval = 0
@@ -128,18 +186,37 @@ final class BusController {
         init(id: BusID, key: BusKey) { self.id = id; self.key = key }
     }
 
+    private struct StageA: Sendable {
+        let rate: Double
+        let layout: LaneLayout
+    }
+
+    private enum StageResult<T: Sendable>: Sendable {
+        case ok(T)
+        case failed(step: String)
+    }
+
     // MARK: Dependencies and state
 
     private let hal: any AudioHAL
     private let scheduler: any EngineScheduling
+    private let halExecutor: any BusHALExecutor
     private let now: () -> TimeInterval
     private let store: BusParamStore
     private let pid: Int32
+    /// Watches every started generation (design 10.2). Drive it with `BusSentinelThread` in
+    /// production and with `poll(now:)` in tests.
+    let sentinel: BusSentinel
+    /// BetterTune's own sounds (metronome, test signal). One producer writes it; the live core
+    /// of `internalTarget` reads it. Producers render at that bus's sample rate (`io(for:)`).
+    let internalSource: BusInternalSource?
     var timing: Timing
 
     private var buses: [BusKey: Bus] = [:]
     private var busCounter = 0
     private var batchCounter = 0
+    private var generationUIDs = 0
+    private var epoch = 0
     private var lastInput: BusPlannerInput?
     private var committedInput: BusPlannerInput?
     private var lostDevices: Set<String> = []
@@ -147,23 +224,43 @@ final class BusController {
     private var commitWork: EngineScheduledWork?
     private var pumpWork: EngineScheduledWork?
     private var settleWork: EngineScheduledWork?
+    private var sentinelWork: EngineScheduledWork?
+    /// HAL jobs submitted and not yet completed.
+    private var inFlight = 0
+    private var eventSource: BusHALEventSource?
 
     private(set) var lastResult: BusPlanResult = .empty
     private(set) var events: [Event] = []
     private(set) var gateCommands: [GateCommand] = []
     var onEvent: ((Event) -> Void)?
+    /// The default output changed (forwarded from the HAL event source; the owner replans).
+    var onDefaultOutputChange: ((String?) -> Void)?
+    /// L4 reached for this bus: run its apps on the legacy engine.
+    var onFallbackToLegacy: ((BusKey) -> Void)?
+    /// L5 reached for this bus: leave its apps untapped.
+    var onDirect: ((BusKey) -> Void)?
     private static let logLimit = 1024
+
+    /// The bus whose live core reads `internalSource` (the bus that carries BetterTune's own
+    /// sounds); nil means nobody does.
+    private(set) var internalTarget: BusKey?
 
     init(
         hal: some AudioHAL, scheduler: some EngineScheduling, store: BusParamStore,
         timing: Timing = Timing(), pid: Int32 = ProcessInfo.processInfo.processIdentifier,
+        halExecutor: some BusHALExecutor = InlineBusHALExecutor(),
+        sentinel: BusSentinel = BusSentinel(),
+        internalSource: BusInternalSource? = BusInternalSource(),
         now: @escaping () -> TimeInterval
     ) {
         self.hal = hal
         self.scheduler = scheduler
+        self.halExecutor = halExecutor
         self.store = store
         self.timing = timing
         self.pid = pid
+        self.sentinel = sentinel
+        self.internalSource = internalSource
         self.now = now
     }
 
@@ -176,36 +273,56 @@ final class BusController {
         commitWork = scheduler.schedule(after: timing.debounce) { [weak self] in self?.commitNow() }
     }
 
-    /// A device disappeared. Replans at once, without debounce or rebuild budget (design 8).
-    func deviceLost(_ uid: String) {
-        lostDevices.insert(uid)
-        for bus in buses.values where [bus.live?.plan, bus.next?.plan, bus.wanted].contains(where: { $0?.devices.contains { $0.rawValue == uid } == true }) {
-            bus.bypassBudget = true
+    /// Devices disappeared. Gates their lanes to zero in the live cores at once (the HAL may
+    /// keep calling), then replans without debounce or rebuild budget (design 8).
+    func deviceLost(_ uids: Set<String>) {
+        guard !uids.isEmpty else { return }
+        lostDevices.formUnion(uids)
+        for bus in buses.values {
+            var affected = bus.wanted.map { plan in uids.contains { uid in plan.devices.contains { $0.rawValue == uid } } } ?? false
+            if let b = bus.building, uids.contains(where: { uid in b.plan.devices.contains { $0.rawValue == uid } }) { b.cancelled = true; affected = true }
+            for g in [bus.live, bus.next].compactMap({ $0 }) {
+                for uid in uids where g.plan.devices.contains(where: { $0.rawValue == uid }) {
+                    g.core.setLaneDead(uid, true)
+                    record(.laneGated(bus.id, device: uid))
+                    affected = true
+                }
+            }
+            if affected { bus.bypassBudget = true }
         }
         commitWork?.cancel()
         commitNow()
     }
 
-    /// A previously lost device is back: replan with the normal debounce.
-    func deviceFound(_ uid: String) {
-        guard lostDevices.remove(uid) != nil else { return }
+    func deviceLost(_ uid: String) { deviceLost([uid]) }
+
+    /// Previously lost devices are back: replan with the normal debounce.
+    func deviceFound(_ uids: Set<String>) {
+        let back = uids.intersection(lostDevices)
+        guard !back.isEmpty else { return }
+        lostDevices.subtract(back)
         if commitWork == nil { commitWork = scheduler.schedule(after: timing.debounce) { [weak self] in self?.commitNow() } }
     }
+
+    func deviceFound(_ uid: String) { deviceFound([uid]) }
 
     /// A member's sample rate changed. A running aggregate goes silent when this happens, so
     /// the generation is gated out in 3 ms, destroyed, and rebuilt at the new rate with no
     /// overlap (design 8).
     func sampleRateChanged(_ uid: String) {
         for bus in buses.values {
-            let affected = [bus.live, bus.next].contains { $0?.plan.devices.contains { $0.rawValue == uid } == true }
+            let planned = [bus.live?.plan, bus.next?.plan, bus.building?.plan]
+            let affected = planned.contains { $0?.devices.contains { $0.rawValue == uid } == true }
             guard affected else { continue }
-            if let n = bus.next { discard(n); bus.next = nil }
+            bus.building?.cancelled = true
+            dropNext(bus)
             if let l = bus.live {
                 l.core.setGate(0)
                 l.phase = .retiring
                 l.retireAt = now() + timing.rateChangeGate
                 bus.retiring.append(l)
                 bus.live = nil
+                releaseInternal(l)
             }
             bus.attempts = 0
             bus.failure = nil
@@ -216,29 +333,60 @@ final class BusController {
         kick()
     }
 
+    /// Applies a HAL event (device removal, rate change, default change).
+    func handle(_ event: HALEvent) {
+        switch event {
+        case .devicesLost(let uids): deviceLost(uids)
+        case .devicesFound(let uids): deviceFound(uids)
+        case .sampleRateChanged(let uid): sampleRateChanged(uid)
+        case .defaultOutputChanged(let uid): onDefaultOutputChange?(uid)
+        }
+    }
+
+    /// Starts listening to the HAL through `source` (the source calls back on the main actor).
+    func listen(to source: BusHALEventSource) {
+        eventSource?.stop()
+        eventSource = source
+        source.start { [weak self] event in self?.handle(event) }
+    }
+
+    /// Sets which bus carries `internalSource`. Takes effect at once when that bus is live,
+    /// otherwise at its next switch.
+    func setInternalTarget(_ key: BusKey?) {
+        internalTarget = key
+        guard let source = internalSource else { return }
+        if let key, let live = buses[key]?.live { source.setOwner(live.core.internalToken) } else { source.setOwner(0) }
+    }
+
     /// Destroys every HAL object at once (app quit).
     func shutdown() {
+        epoch += 1
+        eventSource?.stop(); eventSource = nil
         commitWork?.cancel(); commitWork = nil
         pumpWork?.cancel(); pumpWork = nil
         settleWork?.cancel(); settleWork = nil
+        sentinelWork?.cancel(); sentinelWork = nil
         for bus in buses.values {
-            for g in [bus.live, bus.next].compactMap({ $0 }) + bus.retiring { discard(g) }
-            bus.live = nil; bus.next = nil; bus.retiring = []; bus.wanted = nil
+            bus.building?.cancelled = true
+            dropNext(bus)
+            for g in [bus.live].compactMap({ $0 }) + bus.retiring { discard(g) }
+            bus.live = nil; bus.next = nil; bus.building = nil; bus.retiring = []; bus.wanted = nil
         }
         buses.removeAll()
         lastInput = nil
+        internalSource?.setOwner(0)
     }
 
     var statuses: [BusStatus] {
         buses.values.sorted { $0.key < $1.key }.map {
             BusStatus(id: $0.id, key: $0.key, liveGeneration: $0.live?.number, pendingGeneration: $0.next?.number,
-                      livePlan: $0.live?.plan, failure: $0.failure)
+                      livePlan: $0.live?.plan, failure: $0.failure, level: $0.level)
         }
     }
 
     /// True when no work is pending: nothing building, retiring or waiting to start.
     var isQuiescent: Bool {
-        commitWork == nil && !needsPump
+        commitWork == nil && !needsPump && inFlight == 0
     }
 
     /// Live generation number per bus id (`BusID.rawValue`).
@@ -248,8 +396,20 @@ final class BusController {
 
     /// Forgets given-up failures and tries again (new user action or a device came back).
     func retryFailed() {
-        for bus in buses.values where bus.failure != nil { bus.failure = nil; bus.attempts = 0; bus.retryAt = 0 }
+        for bus in buses.values where bus.failure != nil || bus.level != .healthy {
+            bus.failure = nil
+            bus.attempts = 0
+            bus.retryAt = 0
+            bus.level = .healthy
+            bus.wanted = bus.requested
+        }
         kick()
+    }
+
+    /// The owner reports that running this bus's apps on the legacy engine failed too (L5).
+    func reportLegacyFailed(_ key: BusKey) {
+        guard let bus = buses[key], bus.level == .legacy else { return }
+        setLevel(bus, .direct, step: "legacy", now())
     }
 
     func core(for key: BusKey) -> BusCore? { buses[key]?.live?.core }
@@ -262,6 +422,7 @@ final class BusController {
         commitWork = nil
         guard var input = lastInput else { return }
         let t = now()
+        recoverLevels(t)
         if !lostDevices.isEmpty {
             input.devices.removeAll { lostDevices.contains($0.uid) }
             if let d = input.defaultOutputUID, lostDevices.contains(d) { input.defaultOutputUID = nil }
@@ -285,15 +446,30 @@ final class BusController {
         for plan in result.plans {
             seen.insert(plan.key)
             let bus = busFor(plan.key)
-            guard bus.wanted != plan else { continue }
-            bus.wanted = plan
+            guard bus.requested != plan else { continue }
+            bus.requested = plan
+            let effective = plan.degraded(to: bus.level)
+            // Same devices and taps, only app names moved between existing tap positions:
+            // rebind the live strips instead of building a generation.
+            if let live = bus.live, bus.next == nil, bus.building == nil, bus.wanted != effective,
+               live.plan.canAdopt(effective), live.core.canRelabel(to: effective.slotMap) {
+                live.core.relabel(to: effective.slotMap, store: store)
+                live.plan = effective
+                bus.wanted = effective
+                record(.relabeled(bus.id))
+                continue
+            }
+            guard bus.wanted != effective else { continue }
+            bus.wanted = effective
             bus.wantedSince = t
-            bus.urgent = isUrgent(bus: bus, plan: plan, input: input, previous: previous)
-            bus.attempts = 0
-            bus.failure = nil
-            bus.retryAt = 0
+            bus.urgent = isUrgent(bus: bus, plan: effective, input: input, previous: previous)
+            if bus.level < .legacy {
+                bus.attempts = 0
+                bus.failure = nil
+                bus.retryAt = 0
+            }
         }
-        for bus in buses.values where !seen.contains(bus.key) { bus.wanted = nil }
+        for bus in buses.values where !seen.contains(bus.key) { bus.wanted = nil; bus.requested = nil }
         kick()
     }
 
@@ -322,11 +498,23 @@ final class BusController {
         return false
     }
 
+    /// A degraded bus that stayed healthy for `levelResetAfter` tries L0 again.
+    private func recoverLevels(_ t: TimeInterval) {
+        for bus in buses.values where bus.level > .healthy && bus.level < .legacy && bus.live != nil && bus.failure == nil {
+            guard t - bus.levelSince >= timing.levelResetAfter else { continue }
+            bus.level = .healthy
+            bus.levelSince = t
+            bus.requested = nil
+            record(.degraded(bus.id, .healthy))
+        }
+    }
+
     // MARK: Pump
 
     private var needsPump: Bool {
         buses.values.contains { bus in
-            if bus.next != nil || !bus.retiring.isEmpty { return true }
+            if bus.next != nil || bus.building != nil || !bus.retiring.isEmpty { return true }
+            if [bus.live, bus.next].contains(where: { $0.map { sentinel.isFailed($0.uid) } == true }) { return true }
             if bus.wanted == nil { return bus.live != nil }
             return bus.failure == nil && bus.live?.plan != bus.wanted
         }
@@ -347,21 +535,29 @@ final class BusController {
         coordinateSwitches(t)
         retireRemoved(t)
         startEligible(t)
-        for (key, bus) in buses where bus.wanted == nil && bus.live == nil && bus.next == nil && bus.retiring.isEmpty {
+        for (key, bus) in buses where bus.wanted == nil && bus.live == nil && bus.next == nil && bus.building == nil && bus.retiring.isEmpty {
             buses.removeValue(forKey: key)
         }
         kick()
     }
 
     private func advance(_ bus: Bus, _ t: TimeInterval) {
-        for g in bus.retiring where t >= g.retireAt {
-            let errors = discard(g)
-            record(.retired(bus.id, generation: g.number, teardownErrors: errors))
+        for g in bus.retiring where g.phase == .retiring && t >= g.retireAt {
+            let number = g.number
+            discard(g) { [weak self] errors in self?.record(.retired(bus.id, generation: number, teardownErrors: errors)) }
         }
-        bus.retiring.removeAll { $0.phase == .retiring && t >= $0.retireAt }
+        bus.retiring.removeAll { $0.phase == .dead }
+
+        // Sentinel verdicts: a frozen generation had its taps destroyed (processes are un-muted).
+        if let l = bus.live, sentinel.isFailed(l.uid) { handleFrozenLive(bus, l, t) }
+        if let n = bus.next, sentinel.isFailed(n.uid) {
+            record(.frozen(bus.id, generation: n.number))
+            n.box.update { $0.taps = []; $0.isStarted = false }
+            failBuild(bus, step: "frozen", batch: n.batch)
+        }
 
         guard let n = bus.next else { return }
-        if bus.wanted == nil { discard(n); bus.next = nil; return }
+        if bus.wanted == nil { dropNext(bus); return }
         switch n.phase {
         case .awaitingTransplant:
             var done = false
@@ -371,13 +567,13 @@ final class BusController {
                 }
             }
             if !done && t >= n.deadline { record(.transplantTimedOut(bus.id)); done = true }
-            if done {
-                do { try beginWarmUp(n, t) } catch { failBuild(bus, step: "start", error: error) }
-            }
+            if done { beginWarmUp(bus, n, t) }
         case .warming:
             if t >= n.warmEnd && n.io.blocksRendered >= 2 {
                 n.phase = .ready
                 n.readySince = t
+            } else if t >= n.warmEnd + timing.warmGrace && n.io.blocksRendered < 2 {
+                failBuild(bus, step: "readyTimeout", batch: n.batch)
             }
         case .fading:
             let x = min(1, (t - n.fadeStart) / timing.forcedFade)
@@ -385,10 +581,31 @@ final class BusController {
             n.core.setGate(newGate)
             bus.live?.core.setGate(oldGate)
             log(GateCommand(time: t, bus: bus.id, old: oldGate, new: newGate))
+            // Both gains are 0.707 at the midpoint: hand the internal source over there so
+            // BetterTune's own sounds keep a constant level through the fade.
+            if x >= 0.5 { claimInternal(bus, n) }
             if x >= 1 { n.core.setGate(1); bus.live?.core.setGate(0); finalizeSwitch(bus, mode: .forcedFade, t) }
-        case .ready, .live, .retiring:
+        case .attaching, .starting, .ready, .live, .retiring, .dead:
             break
         }
+    }
+
+    /// The live generation stopped calling back and its taps are gone. Retire it without a
+    /// stop call and rebuild; a second freeze inside the window climbs the ladder.
+    private func handleFrozenLive(_ bus: Bus, _ l: Generation, _ t: TimeInterval) {
+        record(.frozen(bus.id, generation: l.number))
+        l.box.update { $0.taps = []; $0.isStarted = false }
+        l.core.setGate(0)
+        releaseInternal(l)
+        discard(l)
+        bus.live = nil
+        bus.freezes.removeAll { t - $0 > timing.freezeWindow }
+        bus.freezes.append(t)
+        bus.attempts = 0
+        bus.retryAt = 0
+        bus.bypassBudget = true
+        record(.coldRestart(bus.id))
+        if bus.freezes.count >= 2 { setLevel(bus, bus.level.next, step: "frozen", t) } else if bus.level < .rebuild { setLevel(bus, .rebuild, step: "frozen", t) }
     }
 
     private func coordinateSwitches(_ t: TimeInterval) {
@@ -398,9 +615,10 @@ final class BusController {
             let ready = members.filter { $0.1.phase == .ready }
             guard !ready.isEmpty, members.allSatisfy({ $0.1.phase == .ready || $0.1.phase == .fading }) else { continue }
             let since = ready.map { $0.1.readySince }.max() ?? t
+            /// A switch in a silent window also needs the old generation's AU tails to be over.
             func silent(_ bus: Bus) -> Bool {
                 guard let live = bus.live else { return true }
-                return live.io.silentRunSeconds >= timing.silentWindow
+                return live.io.silentRunSeconds >= max(timing.silentWindow, tailSeconds(live))
             }
             let allSilent = ready.allSatisfy { silent($0.0) }
             let urgent = ready.contains { $0.0.urgent }
@@ -428,6 +646,7 @@ final class BusController {
     private func finalizeSwitch(_ bus: Bus, mode: SwitchMode, _ t: TimeInterval) {
         guard let n = bus.next else { return }
         n.phase = .live
+        claimInternal(bus, n)
         if let old = bus.live {
             old.phase = .retiring
             old.retireAt = t + timing.retireDelay
@@ -440,24 +659,50 @@ final class BusController {
         record(.switched(bus.id, generation: n.number, mode: mode))
     }
 
+    /// Retires every bus the plan no longer contains, once no bus that is still switching is
+    /// about to take over any of its processes. Buses that are unrelated to it do not delay it,
+    /// so a removed bus never double-captures next to a replacement that already switched.
     private func retireRemoved(_ t: TimeInterval) {
-        let handoffPending = buses.values.contains { $0.next != nil || ($0.live == nil && $0.wanted != nil && $0.failure == nil) }
-        guard !handoffPending else { return }
         for bus in buses.values where bus.wanted == nil {
             guard let l = bus.live else { continue }
+            let waiting = buses.values.contains { other in
+                guard other !== bus, let wanted = other.wanted, other.live?.plan != wanted else { return false }
+                if other.failure != nil && other.next == nil && other.building == nil { return false }
+                guard Self.plansOverlap(l.plan, wanted) else { return false }
+                return !(other.live.map { Self.plansOverlap(l.plan, $0.plan) } ?? false)
+            }
+            guard !waiting else { continue }
             l.core.setGate(0)
             l.phase = .retiring
             l.retireAt = t + timing.retireDelay
             bus.retiring.append(l)
             bus.live = nil
+            releaseInternal(l)
             record(.removed(bus.id))
+        }
+    }
+
+    /// True when some process could be read by a tap of `a` and a tap of `b`.
+    nonisolated private static func plansOverlap(_ a: BusPlan, _ b: BusPlan) -> Bool {
+        a.taps.contains { x in b.taps.contains { y in tapsOverlap(x, y) } }
+    }
+
+    nonisolated private static func tapsOverlap(_ x: PlannedTap, _ y: PlannedTap) -> Bool {
+        guard x.source == y.source else { return false }
+        switch (x.scope, y.scope) {
+        case (.include(let p), .include(let q)): return !Set(p).isDisjoint(with: q)
+        case (.include(let p), .exclude(let q, _)): return p.contains { !q.contains($0) }
+        case (.exclude(let q, _), .include(let p)): return p.contains { !q.contains($0) }
+        case (.exclude, .exclude): return true
         }
     }
 
     private func startEligible(_ t: TimeInterval) {
         let all = buses.values.sorted { $0.key < $1.key }
         func needs(_ b: Bus) -> Bool { b.wanted != nil && b.live?.plan != b.wanted }
-        func canStart(_ b: Bus) -> Bool { needs(b) && b.next == nil && b.retiring.isEmpty && b.failure == nil && t >= b.retryAt }
+        func canStart(_ b: Bus) -> Bool {
+            needs(b) && b.next == nil && b.building == nil && b.retiring.isEmpty && b.failure == nil && t >= b.retryAt
+        }
         /// Does a bus generation with this plan read process `pid` that plays to `source`?
         func captures(_ plan: BusPlan?, _ pid: BusProcessID, _ source: CaptureSourceUID) -> Bool {
             plan?.taps.contains { tap in
@@ -495,7 +740,8 @@ final class BusController {
             } else if let live = bus.live {
                 if !bus.bypassBudget && t < bus.lastStart + timing.minRebuildInterval { continue }
                 if !bus.urgent && !bus.bypassBudget {
-                    let idle = live.io.silentRunSeconds >= timing.idleSilence
+                    // Idle priority: wait for silence, and for the AU tails to ring out.
+                    let idle = live.io.silentRunSeconds >= max(timing.idleSilence, tailSeconds(live))
                     if !idle && t < bus.wantedSince + timing.idleDeadline { continue }
                 }
             }
@@ -507,17 +753,10 @@ final class BusController {
                 started.insert(ObjectIdentifier(member))
                 start(member, plan, batch: batch!, t)
             }
-            // A member that failed to build must not leave the others to switch alone.
-            if members.contains(where: { $0.next == nil }) {
-                let retry = members.map(\.retryAt).max() ?? t
-                for m in members {
-                    if let n = m.next { discard(n); m.next = nil; m.retryAt = max(m.retryAt, retry) }
-                }
-            }
         }
     }
 
-    // MARK: Build
+    // MARK: Build (HAL work on the executor, state changes on the main actor)
 
     private func start(_ bus: Bus, _ plan: BusPlan, batch: Int, _ t: TimeInterval) {
         bus.lastStart = t
@@ -530,36 +769,30 @@ final class BusController {
             settleWork = scheduler.schedule(after: timing.settlingDuration) { [weak self] in self?.commitNow() }
         }
         bus.generationCounter += 1
-        var failedStep = "build"
-        do {
-            let g = try build(bus, plan, number: bus.generationCounter, batch: batch, t, step: &failedStep)
-            bus.next = g
-            record(.buildStarted(bus.id, generation: g.number))
-        } catch {
-            failBuild(bus, step: failedStep, error: error)
-        }
+        let ticket = BuildTicket(number: bus.generationCounter, plan: plan, batch: batch, epoch: epoch)
+        bus.building = ticket
+        let hal = self.hal
+        let box = ticket.box
+        let name = BusAggregateName.make(pid: pid, bus: bus.id, generation: ticket.number)
+        let readyTimeout = timing.readyTimeout
+        submit({
+            Self.stageA(hal: hal, plan: plan, box: box, name: name, readyTimeout: readyTimeout)
+        }, completion: { [weak self] result in
+            self?.finishStageA(bus, ticket, result)
+        })
     }
 
-    private func failBuild(_ bus: Bus, step: String, error: Error) {
-        if let n = bus.next { discard(n); bus.next = nil }
-        bus.attempts += 1
-        record(.buildFailed(bus.id, step: step, attempt: bus.attempts))
-        if bus.attempts >= timing.maxAttempts {
-            bus.failure = step
-            record(.gaveUp(bus.id, step: step))
-        } else {
-            bus.retryAt = now() + timing.retryBackoff * Double(1 << (bus.attempts - 1))
-        }
-    }
-
-    private func build(_ bus: Bus, _ plan: BusPlan, number: Int, batch: Int, _ t: TimeInterval, step: inout String) throws -> Generation {
-        var res = BusGenerationResources()
-        var core: BusCore?
+    /// Job 1: resolve the clock, create the taps and the aggregate, wait until it is alive,
+    /// and read the lane layout. On failure it destroys what it created.
+    nonisolated private static func stageA(hal: any AudioHAL, plan: BusPlan, box: BusResourceBox, name: String, readyTimeout: Double) -> StageResult<StageA> {
+        var step = "resolve"
         do {
-            step = "resolve"
             guard let clockID = hal.deviceID(forUID: plan.clock.rawValue) else { throw HALError(operation: "clock device", status: -1) }
             let rate = try hal.nominalSampleRate(of: clockID)
-            let processMap = try processObjects()
+            var processMap: [BusProcessID: AudioObjectID] = [:]
+            for object in try hal.processIDs() {
+                if let pid = try? hal.processPID(of: object) { processMap[BusProcessID(pid)] = object }
+            }
 
             step = "createTap"
             var entries: [AggregateTapEntry] = []
@@ -572,99 +805,286 @@ final class BusController {
                 }
                 let spec = TapSpec(scope: scope, source: planned.source, streamIndex: try hal.firstOutputStreamIndex(of: sourceID))
                 let tap = try hal.createTap(spec)
-                res.taps.append(tap)
+                box.update { $0.taps.append(tap) }
                 entries.append(AggregateTapEntry(uuid: tap.uuid, driftCompensation: planned.driftCompensation))
             }
 
             step = "createAggregate"
             let subDevices = plan.devices.enumerated().map { AggregateSubDevice(member: $0.element, driftCompensation: $0.offset > 0) }
-            let name = BusAggregateName.make(pid: pid, bus: bus.id, generation: number)
             let aggregate = try hal.createAggregate(AggregateSpec(name: name, subDevices: subDevices, taps: entries))
-            res.aggregate = aggregate
+            box.update { $0.aggregate = aggregate }
 
             step = "waitUntilReady"
-            guard hal.waitUntilReady(aggregate, timeout: timing.readyTimeout) else { throw HALError(operation: "waitUntilReady", status: -2) }
+            guard hal.waitUntilReady(aggregate, timeout: readyTimeout) else { throw HALError(operation: "waitUntilReady", status: -2) }
 
-            step = "core"
+            step = "layout"
             let layout = LaneLayout.make(
                 deviceUIDs: plan.devices.map(\.rawValue),
-                streamChannelCounts: { uid in
-                    let id = self.hal.deviceID(forUID: uid)
-                    return [Int](repeating: 2, count: max(1, id.map { self.hal.streamCount(of: $0, scope: .output) } ?? 1))
-                },
-                preferredStereo: { _ in (0, 1) })
-            let newCore = BusCore(
-                config: BusCore.Config(sampleRate: rate, slotMap: plan.slotMap, layout: layout, maxDelayMs: timing.maxDelayMs),
-                store: store)
-            core = newCore
-            newCore.setGate(0)
-            let io = BusGenerationIO(core: newCore, sampleRate: rate)
-
-            step = "createIOProc"
-            res.ioProc = try hal.createIOProc(on: aggregate, block: io.makeBlock())
-
-            step = "streamUsage"
-            if let flags = BusStreamUsage.inputFlags(
-                inputCount: hal.streamCount(of: AudioObjectID(aggregate.id), scope: .input), tapStreamCount: plan.taps.count) {
-                try hal.setInputStreamUsage(flags, ioProc: res.ioProc!, on: aggregate)
+                streamChannelCounts: { uid in hal.deviceID(forUID: uid).map { hal.outputStreamChannelCounts(of: $0) } ?? [] },
+                preferredStereo: { uid in hal.deviceID(forUID: uid).map { hal.preferredStereoChannels(of: $0) } ?? (0, 1) })
+            // The aggregate must present at least the buffers the lanes were mapped onto.
+            guard hal.streamCount(of: aggregate.id, scope: .output) >= layout.outputBufferCount else {
+                throw HALError(operation: "output layout", status: -3)
             }
-            step = "bufferSize"
-            try hal.setAggregateBufferFrameSize(timing.aggregateBufferFrames, on: aggregate)
-
-            let g = Generation(number: number, plan: plan, core: newCore, io: io, resources: res, phase: .warming)
-            g.batch = batch
-            step = "transplant"
-            if let old = bus.live {
-                if old.io.blocksRendered > 0 {
-                    let token = UInt32(truncatingIfNeeded: number)
-                    if newCore.requestTransplant(from: old.core, token: token) {
-                        g.transplantToken = token
-                        g.phase = .awaitingTransplant
-                        g.deadline = t + timing.transplantTimeout
-                        return g
-                    }
-                } else {
-                    newCore.transplant(from: old.core)
-                }
-            }
-            step = "start"
-            try beginWarmUp(g, t)
-            return g
+            return .ok(StageA(rate: rate, layout: layout))
         } catch {
-            if let core { store.detach(core) }
-            res.teardown(using: hal)
-            throw error
+            var resources = box.takeAll()
+            resources.teardown(using: hal)
+            return .failed(step: step)
         }
     }
 
-    /// Starts the IO proc (gate 0) and sets the warm-up end: max(150 ms, longest lane delay).
-    private func beginWarmUp(_ g: Generation, _ t: TimeInterval) throws {
+    private func finishStageA(_ bus: Bus, _ ticket: BuildTicket, _ result: StageResult<StageA>) {
+        guard bus.building === ticket else { orphan(ticket.box); return }
+        bus.building = nil
+        guard ticket.epoch == epoch, buses[bus.key] === bus else { orphan(ticket.box); return }
+        switch result {
+        case .failed(let step):
+            failBuild(bus, step: step, batch: ticket.batch)
+        case .ok(let a):
+            if ticket.cancelled { orphan(ticket.box); bus.retryAt = max(bus.retryAt, now()); kick(); return }
+            let core = BusCore(
+                config: BusCore.Config(
+                    sampleRate: a.rate, slotMap: ticket.plan.slotMap, layout: a.layout, maxDelayMs: timing.maxDelayMs,
+                    internalSource: internalSource),
+                store: store)
+            core.setGate(0)
+            let io = BusGenerationIO(core: core, sampleRate: a.rate)
+            generationUIDs += 1
+            let g = Generation(uid: generationUIDs, number: ticket.number, plan: ticket.plan, core: core, io: io, box: ticket.box, phase: .attaching)
+            g.batch = ticket.batch
+            bus.next = g
+            record(.buildStarted(bus.id, generation: g.number))
+
+            let hal = self.hal
+            let box = ticket.box
+            let tapCount = ticket.plan.taps.count
+            let frames = timing.aggregateBufferFrames
+            submit({
+                Self.stageB(hal: hal, box: box, io: io, tapCount: tapCount, frames: frames)
+            }, completion: { [weak self] result in
+                self?.finishStageB(bus, g, result)
+            })
+        }
+    }
+
+    /// Job 2: IO proc, input stream usage (hardware inputs off), aggregate buffer size.
+    nonisolated private static func stageB(hal: any AudioHAL, box: BusResourceBox, io: BusGenerationIO, tapCount: Int, frames: UInt32) -> StageResult<Void> {
+        var step = "createIOProc"
+        do {
+            guard let aggregate = box.snapshot.aggregate else { throw HALError(operation: "aggregate gone", status: -4) }
+            let proc = try hal.createIOProc(on: aggregate, block: io.makeBlock())
+            box.update { $0.ioProc = proc }
+            step = "streamUsage"
+            if let flags = BusStreamUsage.inputFlags(
+                inputCount: hal.streamCount(of: aggregate.id, scope: .input), tapStreamCount: tapCount) {
+                try hal.setInputStreamUsage(flags, ioProc: proc, on: aggregate)
+            }
+            step = "bufferSize"
+            try hal.setAggregateBufferFrameSize(frames, on: aggregate)
+            return .ok(())
+        } catch {
+            return .failed(step: step)
+        }
+    }
+
+    private func finishStageB(_ bus: Bus, _ g: Generation, _ result: StageResult<Void>) {
+        guard g.phase == .attaching, bus.next === g else { return }
+        if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
+        let t = now()
+        step: do {
+            guard let old = bus.live else { break step }
+            if old.io.blocksRendered > 0 {
+                let token = UInt32(truncatingIfNeeded: g.number)
+                if g.core.requestTransplant(from: old.core, token: token) {
+                    g.transplantToken = token
+                    g.phase = .awaitingTransplant
+                    g.deadline = t + timing.transplantTimeout
+                    return
+                }
+            } else {
+                g.core.transplant(from: old.core)
+            }
+        }
+        beginWarmUp(bus, g, t)
+    }
+
+    /// Sets the warm-up end, then job 3 starts the IO proc (gate 0). Warm-up is
+    /// max(150 ms, longest lane delay, min(2 s, longest AU tail)) (design 7.3).
+    private func beginWarmUp(_ bus: Bus, _ g: Generation, _ t: TimeInterval) {
         g.core.refreshPDC()
         let rate = g.io.sampleRate
         let laneFrames = g.core.lanes.map { $0.userDelayFrames + $0.processor.pdcFrames }.max() ?? 0
-        g.warmEnd = t + max(timing.minWarmUp, Double(laneFrames) / max(rate, 1) + 0.02)
+        let tail = min(timing.maxWarmUpTail, Double(g.core.auTailFrames()) / max(rate, 1))
+        g.warmEnd = t + max(timing.minWarmUp, Double(laneFrames) / max(rate, 1) + 0.02, tail)
         g.core.setGate(0)
-        if let aggregate = g.resources.aggregate, let proc = g.resources.ioProc, !g.resources.isStarted {
+        g.phase = .starting
+        let hal = self.hal
+        let box = g.box
+        submit({
+            Self.stageC(hal: hal, box: box)
+        }, completion: { [weak self] result in
+            self?.finishStageC(bus, g, result)
+        })
+    }
+
+    /// Job 3: start the IO proc.
+    nonisolated private static func stageC(hal: any AudioHAL, box: BusResourceBox) -> StageResult<Void> {
+        let held = box.snapshot
+        guard let aggregate = held.aggregate, let proc = held.ioProc, !held.isStarted else { return .failed(step: "start") }
+        do {
             try hal.start(aggregate, ioProc: proc)
-            g.resources.isStarted = true
+            box.update { $0.isStarted = true }
+            return .ok(())
+        } catch {
+            return .failed(step: "start")
         }
+    }
+
+    private func finishStageC(_ bus: Bus, _ g: Generation, _ result: StageResult<Void>) {
+        guard g.phase == .starting, bus.next === g else { return }
+        if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
         g.phase = .warming
+        armSentinelWatch()
+        let io = g.io
+        let hal = self.hal
+        sentinel.watch(
+            id: g.uid, now: now(), taps: g.box.snapshot.taps,
+            heartbeat: { io.blocksRendered },
+            destroyTap: { tap in try? hal.destroyTap(tap) })
     }
 
-    private func processObjects() throws -> [BusProcessID: AudioObjectID] {
-        var map: [BusProcessID: AudioObjectID] = [:]
-        for object in try hal.processIDs() {
-            if let pid = try? hal.processPID(of: object) { map[BusProcessID(pid)] = object }
+    /// The build or start of `bus.next` (or of its ticket) failed: drop it, cancel the partners
+    /// that were to switch together with it, and retry with backoff or climb the ladder.
+    private func failBuild(_ bus: Bus, step: String, batch: Int?) {
+        let t = now()
+        let failedBatch = batch ?? bus.next?.batch
+        dropNext(bus)
+        bus.attempts += 1
+        record(.buildFailed(bus.id, step: step, attempt: bus.attempts))
+        if bus.attempts >= timing.maxAttempts {
+            bus.attempts = 0
+            setLevel(bus, bus.level.next, step: step, t)
+        } else {
+            bus.retryAt = t + timing.retryBackoff * Double(1 << (bus.attempts - 1))
         }
-        return map
+        guard let failedBatch else { return }
+        // A member that failed must not leave the others to switch alone.
+        for other in buses.values where other !== bus {
+            if let n = other.next, n.batch == failedBatch, n.phase != .fading, n.phase != .live {
+                dropNext(other)
+                other.retryAt = max(other.retryAt, bus.retryAt)
+            }
+            if let b = other.building, b.batch == failedBatch {
+                b.cancelled = true
+                other.retryAt = max(other.retryAt, bus.retryAt)
+            }
+        }
     }
 
-    /// Releases a generation's HAL objects. Returns the number of failed teardown steps.
-    @discardableResult
-    private func discard(_ g: Generation) -> Int {
-        store.detach(g.core)
-        return g.resources.teardown(using: hal).count
+    /// Moves a bus to `level`. L1 to L3 rebuild the (reduced) plan after a backoff; L4 and L5
+    /// stop building and tell the owner.
+    private func setLevel(_ bus: Bus, _ level: BusLevel, step: String, _ t: TimeInterval) {
+        bus.level = level
+        bus.levelSince = t
+        record(.degraded(bus.id, level))
+        switch level {
+        case .healthy:
+            break
+        case .rebuild, .reduced, .withoutAU:
+            bus.failure = nil
+            bus.wanted = bus.requested?.degraded(to: level) ?? bus.wanted
+            bus.retryAt = t + timing.retryBackoff
+        case .legacy:
+            bus.failure = step
+            record(.gaveUp(bus.id, step: step))
+            record(.fallbackToLegacy(bus.id))
+            onFallbackToLegacy?(bus.key)
+        case .direct:
+            bus.failure = step
+            record(.direct(bus.id))
+            onDirect?(bus.key)
+        }
     }
+
+    /// While generations run, look at the sentinel's verdicts every `sentinelCheck` seconds and
+    /// wake the pump when one failed (a steady bus has no other reason to tick).
+    private func armSentinelWatch() {
+        guard sentinelWork == nil else { return }
+        sentinelWork = scheduler.schedule(after: timing.sentinelCheck) { [weak self] in
+            guard let self else { return }
+            self.sentinelWork = nil
+            let running = self.buses.values.flatMap { [$0.live, $0.next].compactMap { $0 } }
+            if running.contains(where: { self.sentinel.isFailed($0.uid) }) { self.kick() }
+            if !running.isEmpty { self.armSentinelWatch() }
+        }
+    }
+
+    // MARK: Internal source ownership
+
+    private func tailSeconds(_ g: Generation) -> Double {
+        Double(g.core.auTailFrames()) / max(g.io.sampleRate, 1)
+    }
+
+    /// Makes `g` the reader of the internal source when its bus is the target.
+    private func claimInternal(_ bus: Bus, _ g: Generation) {
+        guard let source = internalSource, bus.key == internalTarget, !g.claimedInternal else { return }
+        g.claimedInternal = true
+        source.setOwner(g.core.internalToken)
+    }
+
+    private func releaseInternal(_ g: Generation) {
+        guard let source = internalSource, source.currentOwner == g.core.internalToken else { return }
+        source.setOwner(0)
+    }
+
+    // MARK: Teardown
+
+    /// Releases a generation's HAL objects on the executor. `completion` gets the number of
+    /// failed teardown steps. A frozen generation's box has no taps and is not marked started,
+    /// so teardown neither destroys its taps twice nor stops a possibly stuck aggregate.
+    private func discard(_ g: Generation, completion: (@MainActor (Int) -> Void)? = nil) {
+        g.phase = .dead
+        store.detach(g.core)
+        sentinel.unwatch(id: g.uid)
+        releaseInternal(g)
+        // The audio callback may still run until the IO proc is destroyed: the job keeps the
+        // core, the IO and anything the core must keep alive until it is done.
+        let keep: [AnyObject] = [g.core, g.io] + g.holds
+        teardown(g.box, keeping: keep, completion: completion)
+    }
+
+    /// Drops the warming generation. When its transplant command may still be queued in the
+    /// live core's mailbox, the live core keeps the dropped core alive (the command holds a raw
+    /// pointer to it).
+    private func dropNext(_ bus: Bus) {
+        guard let n = bus.next else { return }
+        if n.transplantToken != nil, let old = bus.live { old.holds.append(n.core) }
+        discard(n)
+        bus.next = nil
+    }
+
+    private func submit<T: Sendable>(_ work: @escaping @Sendable () -> T, completion: @escaping @MainActor (T) -> Void) {
+        inFlight += 1
+        halExecutor.run(work, completion: { [weak self] result in
+            self?.inFlight -= 1
+            completion(result)
+        })
+    }
+
+    private func teardown(_ box: BusResourceBox, keeping: [AnyObject] = [], completion: (@MainActor (Int) -> Void)? = nil) {
+        let hal = self.hal
+        nonisolated(unsafe) let keep = keeping
+        submit({
+            var resources = box.takeAll()
+            let errors = resources.teardown(using: hal).count
+            withExtendedLifetime(keep) {}
+            return errors
+        }, completion: { count in completion?(count) })
+    }
+
+    /// A build that nobody wants any more (shutdown, cancelled): destroy whatever it made.
+    private func orphan(_ box: BusResourceBox) { teardown(box) }
 
     // MARK: Log
 

@@ -23,7 +23,9 @@ struct AboutTab: View {
             Spacer()
 
             VStack(spacing: 12) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                // Read the bundle's own icon file: NSApp.applicationIconImage is the Dock tile
+                // (FineTune's icon) and NSWorkspace can hand back a stale cached icon.
+                Image(nsImage: Bundle.main.image(forResource: "fineTuneIcon") ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 96, height: 96)

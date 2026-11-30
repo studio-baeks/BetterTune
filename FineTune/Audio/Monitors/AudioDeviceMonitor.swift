@@ -160,6 +160,10 @@ final class AudioDeviceMonitor: AudioDeviceProviding {
                 // our own picker. User-created aggregates (Audio MIDI Setup Multi-Output,
                 // etc.) pass through.
                 if deviceID.isAggregateDevice() && name.hasPrefix("BetterTune-") { continue }
+                // Core Audio's own transient aggregates (e.g. "CADefaultDeviceAggregate-<pid>-<n>",
+                // made for apps that open the default input and output together) are not devices
+                // anyone picks; they appeared in the list while another app held one.
+                if deviceID.isAggregateDevice() && (name.hasPrefix("CADefaultDeviceAggregate") || uid.hasPrefix("CADefaultDeviceAggregate")) { continue }
 
                 // Respect the driver's own opt-out. `kAudioDevicePropertyIsHidden` is
                 // how drivers signal "maintenance/utility device, don't show in

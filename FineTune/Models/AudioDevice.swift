@@ -13,6 +13,11 @@ struct AudioDevice: Identifiable, Hashable {
     /// non-virtual output, so speaker profiles can be applied too.
     var allowsAutoEQ: Bool = true
 
+    /// Stand-in for an output group in lists that mix devices and groups (uid = priority entry).
+    static func groupPlaceholder(_ group: OutputGroup) -> AudioDevice {
+        AudioDevice(id: 0, uid: group.priorityEntry, name: group.name, icon: nil, supportsAutoEQ: false)
+    }
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(uid)
     }

@@ -14,6 +14,7 @@ final class PopupKeyboardNavModel {
 
     func syncOrder(
         groupIDs: [UUID] = [],
+        priorityOrder: [String] = [],
         activeDevices: [AudioDevice],
         appPersistenceIDs: [String],
         isEditingPriority: Bool
@@ -24,11 +25,19 @@ final class PopupKeyboardNavModel {
         }
         var next: [RowID] = []
         next.reserveCapacity(activeDevices.count + appPersistenceIDs.count)
-        for id in groupIDs {
-            next.append(.group(id: id))
-        }
-        for device in activeDevices {
-            next.append(.device(uid: device.uid))
+        if priorityOrder.isEmpty {
+            for id in groupIDs { next.append(.group(id: id)) }
+            for device in activeDevices { next.append(.device(uid: device.uid)) }
+        } else {
+            // Groups and devices interleave by the merged priority order.
+            let entries = groupIDs.map { ($0, OutputGroup.priorityEntry(for: $0)) }
+            let rank = Dictionary(priorityOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            var merged: [(rank: Int, row: RowID)] = []
+            for (id, entry) in entries { merged.append((rank[entry] ?? -1, .group(id: id))) }
+            for device in activeDevices { merged.append((rank[device.uid] ?? Int.max, .device(uid: device.uid))) }
+            // Stable: ties keep insertion order (groups first, then devices as sorted).
+            let indexed = merged.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
+            next.append(contentsOf: indexed.map(\.element.row))
         }
         for id in appPersistenceIDs {
             next.append(.app(persistenceID: id))

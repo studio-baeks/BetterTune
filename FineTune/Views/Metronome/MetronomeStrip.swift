@@ -7,156 +7,225 @@ struct MetronomeTabView: View {
 
     private var controller: MetronomeController { audioEngine.metronome }
 
+    @State private var isEditingBPM = false
+    @State private var bpmDraft = ""
+    @FocusState private var bpmFieldFocused: Bool
+
+    private static let sideButton: CGFloat = 34
+    private static let playButtonSize: CGFloat = 44
+    private static let readoutWidth: CGFloat = 120
+    /// Spacing in the control row chosen so its outer buttons sit right under −/+:
+    /// play/2 + s + side + s + side/2 == readoutWidth/2 + Spacing.lg + side/2  →  s = 10.
+    private static let controlSpacing: CGFloat =
+        (readoutWidth / 2 + DesignTokens.Spacing.lg + sideButton / 2 - playButtonSize / 2 - sideButton - sideButton / 2) / 2
+
     var body: some View {
-        @Bindable var controller = audioEngine.metronome
-        VStack(spacing: DesignTokens.Spacing.md) {
-            VStack(spacing: DesignTokens.Spacing.sm) {
-                HStack(spacing: DesignTokens.Spacing.lg) {
-                    RepeatButton(diameter: 34, systemImage: "minus", help: "Slower") { controller.adjustBPM(by: -1) }
-                    VStack(spacing: 0) {
-                        Text("\(controller.settings.bpm)")
-                            .font(.system(size: 48, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(DesignTokens.Colors.textPrimary)
-                        Text("BPM")
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    }
-                    .frame(width: 120)
-                    RepeatButton(diameter: 34, systemImage: "plus", help: "Faster") { controller.adjustBPM(by: 1) }
-                }
-                beatDots
-                    .frame(height: 12)
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    playButton
-                    Button("Tap") { controller.tap() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
-                        .help("Tap the tempo")
-                }
+        VStack(spacing: DesignTokens.Spacing.sm) {
+            outputAndVolume
+            tempoReadout
+            beatDots
+            HStack(spacing: Self.controlSpacing) {
+                beatsButton
+                subdivisionButton
+                playButton
+                accentButton
+                soundButton
             }
-            .frame(maxWidth: .infinity)
-
-            Divider()
-
-            VStack(spacing: DesignTokens.Spacing.sm) {
-                settingRow("Beats per bar") {
-                    Menu {
-                        Picker("Beats per bar", selection: $controller.settings.beatsPerBar) {
-                            ForEach(MetronomeSettings.beatsRange, id: \.self) { Text("\($0) beats").tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Text("\(controller.settings.beatsPerBar) beats")
-                    }
-                }
-                settingRow("Subdivision") {
-                    Menu {
-                        Picker("Subdivision", selection: $controller.settings.subdivision) {
-                            ForEach(MetronomeSubdivision.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Text(controller.settings.subdivision.displayName)
-                    }
-                }
-                settingRow("Accent first beat") {
-                    FooterToggleChip(
-                        title: controller.settings.accentEnabled ? "On" : "Off",
-                        help: "Accent the first beat of each bar",
-                        isOn: controller.settings.accentEnabled
-                    ) { controller.settings.accentEnabled = $0 }
-                }
-                settingRow("Sound") {
-                    Menu {
-                        Picker("Sound", selection: $controller.settings.sound) {
-                            ForEach(MetronomeSound.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Text(controller.settings.sound.displayName)
-                    }
-                }
-                settingRow("Volume") {
-                    HStack(spacing: DesignTokens.Spacing.sm) {
-                        Slider(value: $controller.settings.volume, in: 0...1)
-                            .controlSize(.small)
-                            .frame(width: 150)
-                        Text("\(Int((controller.settings.volume * 100).rounded()))%")
-                            .font(DesignTokens.Typography.percentage)
-                            .foregroundStyle(DesignTokens.Colors.textSecondary)
-                            .frame(width: 34, alignment: .trailing)
-                    }
-                }
-                settingRow("Output") { outputMenu }
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.visible)
-            .font(DesignTokens.Typography.pickerText)
         }
-        .padding(DesignTokens.Spacing.md)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
-                .fill(DesignTokens.Colors.recessedBackground)
-        )
+        .padding(.vertical, DesignTokens.Spacing.sm)
     }
 
-    private func settingRow<C: View>(_ title: String, @ViewBuilder control: () -> C) -> some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            Text(title)
-                .font(DesignTokens.Typography.pickerText)
-                .foregroundStyle(DesignTokens.Colors.textSecondary)
-            Spacer(minLength: DesignTokens.Spacing.sm)
-            control()
-                .fixedSize()
-        }
-        .frame(minHeight: 22)
-    }
+    // MARK: - Tempo
 
-    private var playButton: some View {
-        Button {
-            controller.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: controller.isRunning ? "stop.fill" : "play.fill")
-                Text(controller.isRunning ? "Stop" : "Start")
+    /// Big tempo readout with −/+ steppers. Clicking the number lets you type a tempo.
+    private var tempoReadout: some View {
+        HStack(spacing: DesignTokens.Spacing.lg) {
+            RepeatButton(diameter: Self.sideButton, systemImage: "minus", help: "Slower") { controller.adjustBPM(by: -1) }
+            VStack(spacing: 0) {
+                Group {
+                    if isEditingBPM {
+                        TextField("", text: $bpmDraft)
+                            .textFieldStyle(.plain)
+                            .multilineTextAlignment(.center)
+                            .focused($bpmFieldFocused)
+                            .onSubmit(commitBPM)
+                            .onExitCommand { isEditingBPM = false }
+                            .onChange(of: bpmFieldFocused) { _, focused in if !focused { commitBPM() } }
+                    } else {
+                        Text("\(controller.settings.bpm)")
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: beginBPMEdit)
+                            .help("Click to type a tempo")
+                    }
+                }
+                .font(.system(size: 48, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(DesignTokens.Colors.textPrimary)
+                .frame(height: 58)
+                Text("BPM")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
             }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(controller.isRunning ? Color.white : DesignTokens.Colors.textPrimary)
-            .frame(width: 92, height: 28)
-            .background(Capsule().fill(controller.isRunning ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textQuaternary.opacity(0.25)))
+            .frame(width: Self.readoutWidth)
+            RepeatButton(diameter: Self.sideButton, systemImage: "plus", help: "Faster") { controller.adjustBPM(by: 1) }
         }
-        .buttonStyle(.plain)
-        .help(controller.isRunning ? "Stop the metronome" : "Start the metronome")
+    }
+
+    private func beginBPMEdit() {
+        bpmDraft = "\(controller.settings.bpm)"
+        isEditingBPM = true
+        DispatchQueue.main.async { bpmFieldFocused = true }
+    }
+
+    private func commitBPM() {
+        guard isEditingBPM else { return }
+        if let value = Int(bpmDraft.trimmingCharacters(in: .whitespaces)) { controller.setBPM(value) }
+        isEditingBPM = false
     }
 
     private var beatDots: some View {
         let beats = controller.settings.beatsPerBar
-        return HStack(spacing: 7) {
+        return HStack(spacing: 4) {
             ForEach(0..<beats, id: \.self) { i in
                 let on = controller.isRunning && controller.currentBeat == i
                 Circle()
                     .fill(on ? (i == 0 && controller.settings.accentEnabled ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textPrimary)
                              : DesignTokens.Colors.textQuaternary.opacity(0.5))
-                    .frame(width: i == 0 ? 11 : 9, height: i == 0 ? 11 : 9)
-                    .scaleEffect(on ? 1.25 : 1)
+                    .frame(width: i == 0 ? 7 : 6, height: i == 0 ? 7 : 6)
+                    .scaleEffect(on ? 1.3 : 1)
                     .animation(.easeOut(duration: 0.08), value: on)
             }
         }
         .accessibilityHidden(true)
     }
 
+    // MARK: - Transport row: beats, subdivision, start, accent, sound
+
+    private var playButton: some View {
+        let running = controller.isRunning
+        return Button {
+            controller.toggle()
+        } label: {
+            Image(systemName: running ? "stop.fill" : "play.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(running ? Color.white : DesignTokens.Colors.textPrimary)
+                .frame(width: Self.playButtonSize, height: Self.playButtonSize)
+                .background(Circle().fill(running ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.glassFillStrong))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(running ? "Stop the metronome" : "Start the metronome")
+        .accessibilityLabel(running ? "Stop" : "Start")
+    }
+
+    /// Beats per bar: each click goes to the next count (1…12, then 1).
+    private var beatsButton: some View {
+        let beats = controller.settings.beatsPerBar
+        return roundButton(help: "\(beats) beats per bar (click for the next, right-click to pick)") {
+            controller.settings.beatsPerBar = beats >= MetronomeSettings.beatsRange.upperBound ? MetronomeSettings.beatsRange.lowerBound : beats + 1
+        } label: {
+            Text("\(beats)").font(.system(size: 14, weight: .semibold, design: .rounded)).monospacedDigit()
+        }
+        .contextMenu {
+            ForEach(MetronomeSettings.beatsRange, id: \.self) { n in
+                Button("\(n) beats") { controller.settings.beatsPerBar = n }
+            }
+        }
+    }
+
+    /// Subdivision (the note value that clicks): quarter → 8ths → triplets → 16ths.
+    private var subdivisionButton: some View {
+        let current = controller.settings.subdivision
+        return roundButton(help: "\(current.displayName) (click for the next, right-click to pick)") {
+            controller.settings.subdivision = current.next
+        } label: {
+            Text(current.glyph).font(.system(size: current.glyphSize, weight: .medium))
+        }
+        .contextMenu {
+            ForEach(MetronomeSubdivision.allCases, id: \.self) { s in
+                Button(s.displayName) { controller.settings.subdivision = s }
+            }
+        }
+    }
+
+    /// Accent on the first beat of each bar, shown as two crossed drumsticks.
+    private var accentButton: some View {
+        let on = controller.settings.accentEnabled
+        return roundButton(help: on ? "Accent on the first beat: on" : "Accent on the first beat: off", isActive: on) {
+            controller.settings.accentEnabled.toggle()
+        } label: {
+            DrumsticksGlyph().frame(width: 15, height: 15)
+        }
+    }
+
+    /// Click sound: Click → Wood → Beep.
+    private var soundButton: some View {
+        let sound = controller.settings.sound
+        return roundButton(help: "Sound: \(sound.displayName) (click for the next, right-click to pick)") {
+            controller.settings.sound = sound.next
+        } label: {
+            Image(systemName: sound.symbol).font(.system(size: 13, weight: .semibold))
+        }
+        .contextMenu {
+            ForEach(MetronomeSound.allCases, id: \.self) { s in
+                Button(s.displayName) { controller.settings.sound = s }
+            }
+        }
+    }
+
+    private func roundButton<Label: View>(
+        help: String,
+        isActive: Bool = false,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            label()
+                .foregroundStyle(isActive ? Color.white : DesignTokens.Colors.textPrimary)
+                .frame(width: Self.sideButton, height: Self.sideButton)
+                .background(Circle().fill(isActive ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textQuaternary.opacity(0.25)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    // MARK: - Output and volume
+
+    /// "BetterTune Output ▾ · 🔈 ━━○ 100%": where the clicks go and how loud, on one line.
+    private var outputAndVolume: some View {
+        @Bindable var controller = audioEngine.metronome
+        let volume = controller.settings.volume
+        return HStack(spacing: DesignTokens.Spacing.sm) {
+            outputMenu.hoverableControl()
+            Text("·")
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            Image(systemName: volume <= 0 ? "speaker.slash.fill" : volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .frame(width: 16)
+            LiquidGlassSlider(value: $controller.settings.volume, in: 0...1)
+                .frame(width: 72)
+                .help("Metronome volume")
+            Text("\(Int((volume * 100).rounded()))%")
+                .font(DesignTokens.Typography.percentage)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .frame(width: 38, alignment: .leading)
+        }
+    }
+
     private var outputMenu: some View {
         @Bindable var controller = audioEngine.metronome
         let devices = audioEngine.outputDevices
         let current = controller.settings.outputDeviceUID
-        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? "System Output"
+        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? "BetterTune Output"
         return Menu {
             Button {
                 controller.settings.outputDeviceUID = nil
             } label: {
-                Text("System Output")
+                Text("BetterTune Output")
                 if current == nil { Image(systemName: "checkmark") }
             }
             Divider()
@@ -169,13 +238,91 @@ struct MetronomeTabView: View {
                 }
             }
         } label: {
-            Text(label).lineLimit(1)
+            HStack(spacing: 6) {
+                Text(label).lineLimit(1).frame(maxWidth: 220)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .font(DesignTokens.Typography.pickerText)
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
+        .menuIndicator(.hidden)
         .font(DesignTokens.Typography.pickerText)
         .fixedSize()
-        .help("Metronome output: System Output follows the macOS output, including an active group")
+        .help("Metronome output: BetterTune Output follows the macOS output, including an active group")
+    }
+}
+
+/// Two drumsticks crossed in an X, beads at the top: the accent button's icon. The "\\"
+/// stick lies on top, so the "/" stick is cut with a gap where they cross.
+private struct DrumsticksGlyph: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let s = min(size.width, size.height)
+            let width = s * 0.12
+            func stick(butt: CGPoint, tip: CGPoint) -> Path {
+                var path = Path()
+                path.move(to: butt)
+                path.addLine(to: tip)
+                return path
+            }
+            func bead(at tip: CGPoint) -> Path {
+                Path(ellipseIn: CGRect(x: tip.x - s * 0.1, y: tip.y - s * 0.1, width: s * 0.2, height: s * 0.2))
+            }
+            // About 65° between the sticks, crossing in the upper third.
+            let underTip = CGPoint(x: s * 0.66, y: s * 0.1)
+            let under = stick(butt: CGPoint(x: s * 0.14, y: s * 0.92), tip: underTip)      // "/"
+            let overTip = CGPoint(x: s * 0.34, y: s * 0.1)
+            let over = stick(butt: CGPoint(x: s * 0.86, y: s * 0.92), tip: overTip)        // "\\"
+            ctx.stroke(under, with: .foreground, style: StrokeStyle(lineWidth: width, lineCap: .round))
+            ctx.fill(bead(at: underTip), with: .foreground)
+            ctx.blendMode = .destinationOut
+            ctx.stroke(over, with: .foreground, style: StrokeStyle(lineWidth: width + s * 0.14, lineCap: .butt))
+            ctx.blendMode = .normal
+            ctx.stroke(over, with: .foreground, style: StrokeStyle(lineWidth: width, lineCap: .round))
+            ctx.fill(bead(at: overTip), with: .foreground)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private extension MetronomeSubdivision {
+    var next: MetronomeSubdivision {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
+
+    /// Music note for the button: quarter, beamed 8ths, triplet 8ths, beamed 16ths.
+    var glyph: String {
+        switch self {
+        case .none: "\u{2669}"
+        case .eighths: "\u{266B}"
+        case .triplets: "\u{266B}\u{00B3}"
+        case .sixteenths: "\u{266C}"
+        }
+    }
+
+    /// The note glyphs have very different sizes in the font; these match their heights.
+    var glyphSize: CGFloat {
+        switch self {
+        case .none: 24
+        case .eighths, .triplets: 16
+        case .sixteenths: 20
+        }
+    }
+}
+
+private extension MetronomeSound {
+    var next: MetronomeSound {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
+    }
+
+    var symbol: String {
+        switch self {
+        case .click: "cursorarrow.click.2"
+        case .wood: "tree.fill"
+        case .beep: "waveform"
+        }
     }
 }
 

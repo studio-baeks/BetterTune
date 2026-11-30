@@ -161,6 +161,53 @@ final class AudioEngine {
         return sorted
     }
 
+    /// Output devices and groups in one priority order (the edit list). A group is represented
+    /// by a placeholder `AudioDevice` whose uid is its priority entry.
+    var prioritySortedOutputEntries: [AudioDevice] {
+        Self.mergeOutputEntries(
+            devices: prioritySortedOutputDevices,
+            groups: listedOutputGroups,
+            priorityOrder: settingsManager.devicePriorityOrder
+        )
+    }
+
+    nonisolated static func mergeOutputEntries(devices: [AudioDevice], groups: [OutputGroup], priorityOrder: [String]) -> [AudioDevice] {
+        let byEntry = Dictionary(groups.map { ($0.priorityEntry, AudioDevice.groupPlaceholder($0)) }, uniquingKeysWith: { _, latest in latest })
+        let deviceByUID = Dictionary(devices.map { ($0.uid, $0) }, uniquingKeysWith: { _, latest in latest })
+        var result: [AudioDevice] = []
+        var seen = Set<String>()
+        for entry in priorityOrder where seen.insert(entry).inserted {
+            if let group = byEntry[entry] { result.append(group) } else if let device = deviceByUID[entry] { result.append(device) }
+        }
+        let missingGroups = groups.map(\.priorityEntry).filter { !seen.contains($0) }.compactMap { byEntry[$0] }
+        return missingGroups + result + devices.filter { !seen.contains($0.uid) }
+    }
+
+    /// What the priority order says the output should be right now.
+    enum OutputTarget {
+        case device(AudioDevice)
+        case group(OutputGroup)
+    }
+
+    /// Walks the merged priority order. A group wins when it is available and auto-activates;
+    /// otherwise the next entry is tried. Falls back to any alive connected device.
+    func resolveOutputTarget(excluding: String? = nil) -> OutputTarget? {
+        let connected = Dictionary(outputDevices.map { ($0.uid, $0) }, uniquingKeysWith: { _, latest in latest })
+        for entry in settingsManager.devicePriorityOrder {
+            if let groupID = OutputGroup.id(fromPriorityEntry: entry) {
+                guard let group = settingsManager.outputGroup(id: groupID), group.autoActivate,
+                      isOutputGroupAvailable(group),
+                      excluding.map({ !group.memberUIDs.contains($0) }) ?? true,
+                      let clock = resolvedClockUID(for: group),
+                      let clockDevice = connected[clock], isAliveCheck(clockDevice.id) else { continue }
+                return .group(group)
+            }
+            guard entry != excluding, let device = connected[entry], isAliveCheck(device.id) else { continue }
+            return .device(device)
+        }
+        return outputDevices.first { $0.uid != excluding && isAliveCheck($0.id) }.map { .device($0) }
+    }
+
     /// Registers any output devices not yet in the priority list.
     /// Call this when devices change (not from computed properties).
     func registerNewDevicesInPriority() {
@@ -365,7 +412,7 @@ final class AudioEngine {
             }
             // BetterTune: lanes carry each member's software volume and loudness level.
             self.refreshLaneSettings(containing: deviceUID)
-            self.mirrorGroupVolumeChange(deviceUID: deviceUID, newVolume: newVolume)
+            self.handleGroupVolumeChange(deviceUID: deviceUID, newVolume: newVolume)
         }
 
         deviceVolumeMonitor.onMuteChanged = { [weak self] deviceID, isMuted in
@@ -615,6 +662,7 @@ final class AudioEngine {
         }
         deviceMonitor.start()
         restoreActiveOutputGroup()
+        activateTopPriorityGroup()
         applyPersistedSettings()
         startPerformanceSafety()
         if permission.status == .authorized, !performanceState.isActive {
@@ -968,6 +1016,7 @@ final class AudioEngine {
         }
         if let uid = deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid {
             outputEchoTracker.increment(uid)
+            pendingDefaultOutputUID = uid
             lastConfirmedDefaultUID = uid
             routeFollowsDefaultApps(to: uid)
         }
@@ -1353,6 +1402,7 @@ final class AudioEngine {
             if deviceVolumeMonitor.defaultDeviceUID != restoreUID {
                 if deviceVolumeMonitor.setDefaultDevice(device.id) {
                     outputEchoTracker.increment(restoreUID)
+                    pendingDefaultOutputUID = restoreUID
                     logger.info("Restored default → \(device.name)")
                 }
             }
@@ -1367,17 +1417,24 @@ final class AudioEngine {
     /// Returns the resolved target UID.
     @discardableResult
     private func reEvaluateOutputDefault(excluding: String? = nil) -> String? {
-        guard let target = Self.resolveHighestPriority(
-            priorityOrder: settingsManager.devicePriorityOrder,
-            connectedDevices: outputDevices,
-            excluding: excluding,
-            isAlive: isAliveCheck
-        ) else { return nil }
+        guard let resolved = resolveOutputTarget(excluding: excluding) else { return nil }
+
+        let target: AudioDevice
+        switch resolved {
+        case .group(let group):
+            // The group owns the output: its clock becomes the default.
+            if !(isOutputGroupEngaged && activeOutputGroup?.id == group.id) { activateOutputGroup(group.id) }
+            guard let clock = resolvedClockUID(for: group) else { return nil }
+            return clock
+        case .device(let device):
+            target = device
+        }
 
         let currentDefault = deviceVolumeMonitor.defaultDeviceUID
         if target.uid != currentDefault {
             if deviceVolumeMonitor.setDefaultDevice(target.id) {
                 outputEchoTracker.increment(target.uid)
+                pendingDefaultOutputUID = target.uid
                 logger.info("System default → \(target.name)")
             }
         }
@@ -1663,11 +1720,11 @@ final class AudioEngine {
         // the user chose it. We still enter PENDING_AUTOSWITCH to guard against macOS
         // auto-switching to the new device.
         let currentDefault = deviceVolumeMonitor.defaultDeviceUID
-        let isNewDeviceHigherPriority = (deviceUID == Self.resolveHighestPriority(
-            priorityOrder: settingsManager.devicePriorityOrder,
-            connectedDevices: outputDevices,
-            isAlive: isAliveCheck
-        )?.uid)
+        let outputTarget = resolveOutputTarget()
+        let isNewDeviceHigherPriority: Bool = {
+            if case .device(let top)? = outputTarget { return top.uid == deviceUID }
+            return false
+        }()
 
         // If this device is present but not alive, watch for it to become alive
         if let device = deviceMonitor.device(for: deviceUID),
@@ -1677,7 +1734,7 @@ final class AudioEngine {
 
         // BetterTune: a member of the active group rejoins, or a group with auto-activate becomes
         // complete. Either way the group owns the default output, so skip the priority switch.
-        let groupClaimsDevice = handleGroupDeviceConnected(deviceUID, name: deviceName)
+        let groupClaimsDevice = handleGroupDeviceConnected(deviceUID, name: deviceName, target: outputTarget)
 
         if groupClaimsDevice {
             // Default already points at the group's clock device.
@@ -1822,6 +1879,7 @@ final class AudioEngine {
 
     /// Called when system default output device changes - switches apps that follow default
     private func handleDefaultDeviceChanged(_ newDefaultUID: String) {
+        pendingDefaultOutputUID = nil
         // State machine: if we're waiting for macOS to auto-switch after a device connect,
         // check whether this change is the expected auto-switch or user intent.
         if case .pendingAutoSwitch(let pendingUID, let timeoutTask) = outputPriorityState {
@@ -1942,6 +2000,11 @@ final class AudioEngine {
     /// always use stereo mixdown (nil) — their tap never goes stale when the default changes.
     private func preferredTapSourceDeviceUID(forOutputUIDs outputUIDs: [String], isFollowsDefault: Bool) -> String? {
         guard isFollowsDefault else { return nil }
+        // A group's follow-default set is [clock, members…] and the clock is the macOS
+        // default by construction. The default-device listener may still report the
+        // previous device here (right after a group turns on), and tapping that device's
+        // stream captures nothing while the app's audio leaks to the clock untapped.
+        if outputUIDs.count > 1 { return outputUIDs[0] }
         guard let defaultUID = deviceVolumeMonitor.defaultDeviceUID else { return nil }
         return outputUIDs.contains(defaultUID) ? defaultUID : nil
     }
@@ -2177,8 +2240,16 @@ final class AudioEngine {
     var isOutputGroupEngaged: Bool {
         guard let group = activeOutputGroup,
               let clock = resolvedClockUID(for: group) else { return false }
-        return clock == deviceVolumeMonitor.defaultDeviceUID
+        return clock == displayedDefaultOutputUID
     }
+
+    /// The output BetterTune just asked macOS to make the default, until macOS reports a
+    /// default change. Without it the UI kept showing the previous default (the group's
+    /// clock) for a moment, so leaving a group lit the clock device row on the way.
+    private(set) var pendingDefaultOutputUID: String?
+
+    /// Default output as the UI should show it: the pending request, else what macOS reports.
+    var displayedDefaultOutputUID: String? { pendingDefaultOutputUID ?? deviceVolumeMonitor.defaultDeviceUID }
 
     var groupMasterGain: Float {
         (settingsManager.isMasterMuted || isDuckedForTestTone) ? 0 : settingsManager.masterVolume
@@ -2247,34 +2318,78 @@ final class AudioEngine {
 
     // MARK: Group volume follows the macOS volume keys
 
-    /// Last seen hardware/software volume of the engaged group's clock device. macOS volume
-    /// keys only change the default (clock) device; the change is mirrored to the other members.
+    /// The engaged group's clock device and its last seen volume. macOS volume keys only
+    /// change the default (clock) device; the other members follow at a fixed offset.
     private var groupClockVolumeBaseline: (uid: String, volume: Float)?
+    /// Each other member's volume minus the clock's. Offsets are kept rather than re-read
+    /// after every move, so a member never loses its level difference at 0 % or 100 %.
+    private var groupVolumeOffsets: [String: Float] = [:]
+    /// Volumes BetterTune just wrote, so their listener echoes are not taken as user moves.
+    private var pendingGroupVolumeEchoes: [String: Float] = [:]
     private var isMirroringGroupVolume = false
 
     private func resetGroupVolumeBaseline() {
+        groupVolumeOffsets = [:]
+        pendingGroupVolumeEchoes = [:]
         guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group),
-              let device = deviceMonitor.device(for: clock) else {
+              let clockDevice = deviceMonitor.device(for: clock),
+              let clockVolume = deviceVolumeMonitor.volumes[clockDevice.id] else {
             groupClockVolumeBaseline = nil
             return
         }
-        groupClockVolumeBaseline = (clock, deviceVolumeMonitor.volumes[device.id] ?? 1)
+        groupClockVolumeBaseline = (clock, clockVolume)
+        for uid in followDefaultOutputUIDs(defaultUID: clock) where uid != clock {
+            guard let device = deviceMonitor.device(for: uid), let volume = deviceVolumeMonitor.volumes[device.id] else { continue }
+            groupVolumeOffsets[uid] = volume - clockVolume
+        }
     }
 
-    /// Moves every other member by the same amount the clock device moved, so the volume keys
-    /// (handled by macOS when BetterTune's media-key control is off) change the whole group.
-    private func mirrorGroupVolumeChange(deviceUID: String, newVolume: Float) {
-        guard !isMirroringGroupVolume else { return }
-        guard let baseline = groupClockVolumeBaseline, baseline.uid == deviceUID, isOutputGroupEngaged else { return }
-        groupClockVolumeBaseline = (deviceUID, newVolume)
-        let delta = newVolume - baseline.volume
-        guard abs(delta) > 0.0001 else { return }
+    /// Range the clock volume may take so every member stays inside 0…1 at its offset.
+    /// nil when the offsets span more than the whole range; members then saturate.
+    nonisolated static func groupClockVolumeRange(offsets: [Float]) -> ClosedRange<Float>? {
+        let low = max(0, offsets.map { -$0 }.max() ?? 0)
+        let high = min(1, offsets.map { 1 - $0 }.min() ?? 1)
+        return low <= high ? low...high : nil
+    }
+
+    /// Clock moved (volume keys or its slider): keep it inside the computed range and move
+    /// every other member to clock + offset. A member moved on its own gets a new offset.
+    private func handleGroupVolumeChange(deviceUID: String, newVolume: Float) {
+        if isMirroringGroupVolume {
+            // Synchronous echo of a volume BetterTune is writing right now.
+            pendingGroupVolumeEchoes[deviceUID] = nil
+            return
+        }
+        guard isOutputGroupEngaged else { return }
+        if let echo = pendingGroupVolumeEchoes.removeValue(forKey: deviceUID), abs(echo - newVolume) < 0.02 { return }
+        guard let baseline = groupClockVolumeBaseline else {
+            resetGroupVolumeBaseline()
+            return
+        }
+        guard baseline.uid == deviceUID else {
+            if groupVolumeOffsets[deviceUID] != nil {
+                groupVolumeOffsets[deviceUID] = newVolume - baseline.volume
+            }
+            return
+        }
+        guard abs(newVolume - baseline.volume) > 0.0001 else { return }
+
         isMirroringGroupVolume = true
         defer { isMirroringGroupVolume = false }
-        for uid in followDefaultOutputUIDs(defaultUID: deviceUID) where uid != deviceUID {
+        var clockVolume = newVolume
+        if let range = Self.groupClockVolumeRange(offsets: Array(groupVolumeOffsets.values)), !range.contains(clockVolume) {
+            clockVolume = min(max(clockVolume, range.lowerBound), range.upperBound)
+            if let clockDevice = deviceMonitor.device(for: deviceUID) {
+                pendingGroupVolumeEchoes[deviceUID] = clockVolume
+                deviceVolumeMonitor.setVolume(for: clockDevice.id, to: clockVolume)
+            }
+        }
+        groupClockVolumeBaseline = (deviceUID, clockVolume)
+        for (uid, offset) in groupVolumeOffsets {
             guard let device = deviceMonitor.device(for: uid) else { continue }
-            let current = deviceVolumeMonitor.volumes[device.id] ?? 1
-            deviceVolumeMonitor.setVolume(for: device.id, to: min(1, max(0, current + delta)))
+            let target = min(1, max(0, clockVolume + offset))
+            pendingGroupVolumeEchoes[uid] = target
+            deviceVolumeMonitor.setVolume(for: device.id, to: target)
         }
     }
 
@@ -2305,6 +2420,7 @@ final class AudioEngine {
         if deviceVolumeMonitor.defaultDeviceUID != clock {
             if deviceVolumeMonitor.setDefaultDevice(clockDevice.id) {
                 outputEchoTracker.increment(clock)
+                pendingDefaultOutputUID = clock
             }
         }
         lastConfirmedDefaultUID = clock
@@ -2361,6 +2477,13 @@ final class AudioEngine {
         Task { @MainActor [weak self] in self?.refreshFollowDefaultVolumes() }
     }
 
+    /// On launch with no group on: a group at the top of the priority order turns on.
+    private func activateTopPriorityGroup() {
+        guard settingsManager.activeOutputGroupID == nil,
+              case .group(let group)? = resolveOutputTarget() else { return }
+        activateOutputGroup(group.id)
+    }
+
     /// On launch, re-engage the group the user left on if its devices are present.
     private func restoreActiveOutputGroup() {
         guard let id = settingsManager.activeOutputGroupID else { return }
@@ -2368,6 +2491,7 @@ final class AudioEngine {
            let clock = resolvedClockUID(for: group), let device = deviceMonitor.device(for: clock) {
             if deviceVolumeMonitor.defaultDeviceUID != clock, deviceVolumeMonitor.setDefaultDevice(device.id) {
                 outputEchoTracker.increment(clock)
+                pendingDefaultOutputUID = clock
             }
             lastConfirmedDefaultUID = clock
             resetGroupVolumeBaseline()
@@ -2433,6 +2557,7 @@ final class AudioEngine {
             if deviceVolumeMonitor.defaultDeviceUID != clock, let device = deviceMonitor.device(for: clock),
                deviceVolumeMonitor.setDefaultDevice(device.id) {
                 outputEchoTracker.increment(clock)
+                pendingDefaultOutputUID = clock
             }
             lastConfirmedDefaultUID = clock
             routeFollowsDefaultApps(to: clock)
@@ -2632,6 +2757,7 @@ final class AudioEngine {
         if deviceVolumeMonitor.defaultDeviceUID != clock, let device = deviceMonitor.device(for: clock),
            deviceVolumeMonitor.setDefaultDevice(device.id) {
             outputEchoTracker.increment(clock)
+            pendingDefaultOutputUID = clock
         }
         lastConfirmedDefaultUID = clock
         routeFollowsDefaultApps(to: clock, sourceDeviceDead: true)
@@ -2643,12 +2769,13 @@ final class AudioEngine {
     }
 
     /// Returns true when an output group took ownership of the default output.
-    private func handleGroupDeviceConnected(_ deviceUID: String, name deviceName: String) -> Bool {
+    private func handleGroupDeviceConnected(_ deviceUID: String, name deviceName: String, target: OutputTarget?) -> Bool {
         if let group = activeOutputGroup {
             guard group.memberUIDs.contains(deviceUID), let clock = resolvedClockUID(for: group) else { return false }
             if deviceVolumeMonitor.defaultDeviceUID != clock, let device = deviceMonitor.device(for: clock),
                deviceVolumeMonitor.setDefaultDevice(device.id) {
                 outputEchoTracker.increment(clock)
+                pendingDefaultOutputUID = clock
             }
             lastConfirmedDefaultUID = clock
             routeFollowsDefaultApps(to: clock)
@@ -2656,10 +2783,9 @@ final class AudioEngine {
             showGroupNotification(title: "Output Group", body: "\"\(deviceName)\" joined \"\(group.name)\"")
             return true
         }
-        // Auto-activate the first complete group that includes the new device (S1: plug in → both play).
-        guard let candidate = settingsManager.outputGroups.first(where: {
-            $0.autoActivate && $0.memberUIDs.contains(deviceUID) && isOutputGroupAvailable($0)
-        }) else { return false }
+        // Priority order decides: when the top entry is a group that the new device completes,
+        // it turns on (S1: plug in → both play). A group with auto-activate off is skipped.
+        guard case .group(let candidate)? = target, candidate.memberUIDs.contains(deviceUID) else { return false }
         return activateOutputGroup(candidate.id)
     }
 

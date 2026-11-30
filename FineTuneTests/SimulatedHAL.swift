@@ -42,6 +42,8 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
         var transport: TransportType
         var alive = true
         var rate: Double
+        var streams: [Int] = [2]
+        var preferred: (left: Int, right: Int) = (0, 1)
     }
 
     struct SimProcess {
@@ -70,15 +72,20 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
         var ticker: SimClock.Ticker?
         var hardwareInputsOff = false
         var callbacks = 0
+        /// Device UID owning each output buffer (non-stacked: one buffer per sub-device stream).
+        var outputOwners: [String] = []
         /// Output peak of the last callback per device UID, and when it happened.
         var lastPeak: [String: (peak: Float, time: TimeInterval)] = [:]
         var input: UnsafeMutablePointer<AudioBufferList>
         var output: UnsafeMutablePointer<AudioBufferList>
         let hardwareBuffers: Int
-        init(id: AudioObjectID, spec: AggregateSpec, frames: Int) {
+        init(id: AudioObjectID, spec: AggregateSpec, frames: Int, streams: [[Int]]) {
             self.id = id
             self.spec = spec
             hardwareBuffers = spec.subDevices.count
+            var flat: [(owner: String, channels: Int)] = []
+            for (i, sub) in spec.subDevices.enumerated() { for ch in streams[i] { flat.append((sub.member.rawValue, ch)) } }
+            outputOwners = flat.map(\.owner)
             let inWrapper = AudioBufferList.allocate(maximumBuffers: hardwareBuffers + spec.taps.count)
             input = inWrapper.unsafeMutablePointer
             input.pointee.mNumberBuffers = UInt32(hardwareBuffers + spec.taps.count)
@@ -87,13 +94,13 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
                 p.initialize(repeating: 0, count: frames * 2)
                 inWrapper[i] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(frames * 8), mData: p)
             }
-            let outWrapper = AudioBufferList.allocate(maximumBuffers: spec.subDevices.count)
+            let outWrapper = AudioBufferList.allocate(maximumBuffers: max(1, flat.count))
             output = outWrapper.unsafeMutablePointer
-            output.pointee.mNumberBuffers = UInt32(spec.subDevices.count)
-            for i in 0..<spec.subDevices.count {
-                let p = UnsafeMutablePointer<Float>.allocate(capacity: frames * 2)
-                p.initialize(repeating: 0, count: frames * 2)
-                outWrapper[i] = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(frames * 8), mData: p)
+            output.pointee.mNumberBuffers = UInt32(flat.count)
+            for (i, entry) in flat.enumerated() {
+                let p = UnsafeMutablePointer<Float>.allocate(capacity: frames * entry.channels)
+                p.initialize(repeating: 0, count: frames * entry.channels)
+                outWrapper[i] = AudioBuffer(mNumberChannels: UInt32(entry.channels), mDataByteSize: UInt32(frames * entry.channels * 4), mData: p)
             }
         }
         deinit {
@@ -149,20 +156,53 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
         let id = fresh()
         devices[uid] = Device(id: id, uid: uid, transport: transport, rate: rate ?? config.sampleRate)
         if defaultUID == nil { defaultUID = uid }
+        fire(.system, kAudioHardwarePropertyDevices)
         return id
     }
 
-    func removeDevice(_ uid: String) { devices[uid]?.alive = false; if defaultUID == uid { defaultUID = devices.values.first { $0.alive }?.uid } }
+    func removeDevice(_ uid: String) {
+        devices[uid]?.alive = false
+        if defaultUID == uid { defaultUID = devices.values.first { $0.alive }?.uid; fire(.system, kAudioHardwarePropertyDefaultOutputDevice) }
+        fire(.system, kAudioHardwarePropertyDevices)
+    }
 
-    func reviveDevice(_ uid: String) { devices[uid]?.alive = true }
+    func reviveDevice(_ uid: String) { devices[uid]?.alive = true; fire(.system, kAudioHardwarePropertyDevices) }
+
+    /// Output stream layout of a device (channel count per stream) and its preferred stereo pair.
+    func setStreams(_ uid: String, _ streams: [Int], preferred: (left: Int, right: Int) = (0, 1)) {
+        devices[uid]?.streams = streams
+        devices[uid]?.preferred = preferred
+    }
+
+    /// The device's callbacks stop for good (a hung aggregate): every aggregate that is
+    /// started, or only the one of bus `bus` generation `generation`.
+    func freeze(bus: String? = nil, generation: Int? = nil) {
+        for a in aggregates.values {
+            if let bus, let g = busGeneration(of: a), g.bus != bus || (generation != nil && g.generation != generation) { continue }
+            a.stalledUntil = .infinity
+        }
+    }
+
+    // MARK: Listeners (fired synchronously, like an inline queue)
+
+    private var listeners: [(token: HALListenerToken, selector: AudioObjectPropertySelector)] = []
+    var listenerCount: Int { listeners.count }
+
+    func fire(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
+        for entry in listeners where entry.token.object == object && entry.selector == selector {
+            var address = entry.token.address
+            entry.token.block(1, &address)
+        }
+    }
 
     /// A rate change silences every running aggregate that has the device (design C).
     func setRate(_ uid: String, _ rate: Double) {
         devices[uid]?.rate = rate
         for a in aggregates.values where a.spec.subDevices.contains(where: { $0.member.rawValue == uid }) { a.silenced = true }
+        if let id = devices[uid]?.id { fire(id, kAudioDevicePropertyNominalSampleRate) }
     }
 
-    func setDefault(_ uid: String) { defaultUID = uid }
+    func setDefault(_ uid: String) { defaultUID = uid; fire(.system, kAudioHardwarePropertyDefaultOutputDevice) }
 
     @discardableResult
     func addProcess(pid: pid_t, bundle: String, device: String, amplitude: Float = 0.2) -> AudioObjectID {
@@ -288,10 +328,12 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     func aggregateSubDeviceUIDs(of device: AudioObjectID) -> [String]? { nil }
     func clockDomain(of device: AudioObjectID) -> UInt32 { 0 }
     func streamCount(of device: AudioObjectID, scope: AudioScope) -> Int {
-        if let a = aggregates[device] { return scope == .input ? a.hardwareBuffers + a.spec.taps.count : a.spec.subDevices.count }
-        return 1
+        if let a = aggregates[device] { return scope == .input ? a.hardwareBuffers + a.spec.taps.count : a.outputOwners.count }
+        return devices.values.first { $0.id == device }?.streams.count ?? 1
     }
     func firstOutputStreamIndex(of device: AudioObjectID) throws -> UInt { 0 }
+    func outputStreamChannelCounts(of device: AudioObjectID) -> [Int] { devices.values.first { $0.id == device }?.streams ?? [] }
+    func preferredStereoChannels(of device: AudioObjectID) -> (left: Int, right: Int) { devices.values.first { $0.id == device }?.preferred ?? (0, 1) }
     func nominalSampleRate(of device: AudioObjectID) throws -> Double {
         guard let d = devices.values.first(where: { $0.id == device }) else { throw HALError(operation: "rate", status: -1) }
         return d.rate
@@ -371,7 +413,8 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     func createAggregate(_ spec: AggregateSpec) throws -> AggregateHandle {
         try call("createAggregate", cost: 0.04)
         guard spec.makeDescription() != nil else { throw HALError(operation: "createAggregate", status: -2) }
-        let a = Aggregate(id: fresh(), spec: spec, frames: config.cycleFrames)
+        let a = Aggregate(id: fresh(), spec: spec, frames: config.cycleFrames,
+                          streams: spec.subDevices.map { devices[$0.member.rawValue]?.streams ?? [2] })
         aggregates[a.id] = a
         for entry in spec.taps { taps.values.first { $0.spec.uuid == entry.uuid }?.aggregate = a.id }
         return AggregateHandle(id: a.id)
@@ -414,9 +457,14 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     }
 
     func addPropertyListener(object: AudioObjectID, address: AudioObjectPropertyAddress, queue: DispatchQueue, handler: @escaping AudioObjectPropertyListenerBlock) throws -> HALListenerToken {
-        HALListenerToken(object: object, address: address, queue: queue, block: handler)
+        try call("addPropertyListener", cost: 0.001)
+        let token = HALListenerToken(object: object, address: address, queue: queue, block: handler)
+        listeners.append((token, address.mSelector))
+        return token
     }
-    func removePropertyListener(_ token: HALListenerToken) throws {}
+    func removePropertyListener(_ token: HALListenerToken) throws {
+        listeners.removeAll { $0.token === token }
+    }
 
     // MARK: Callback
 
@@ -446,16 +494,20 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
             for i in 0..<a.hardwareBuffers { if let d = inBuffers[i].mData { memset(d, 0x3f, frames * 8) } }
         }
         let outBuffers = UnsafeMutableAudioBufferListPointer(a.output)
-        for i in 0..<outBuffers.count { if let d = outBuffers[i].mData { memset(d, 0, frames * 8) } }
+        for i in 0..<outBuffers.count { if let d = outBuffers[i].mData { memset(d, 0, Int(outBuffers[i].mDataByteSize)) } }
         block(timestamp, UnsafePointer(a.input), timestamp, a.output, timestamp)
         a.callbacks += 1
-        for (i, sub) in a.spec.subDevices.enumerated() {
+        var peaks: [String: Float] = [:]
+        for i in 0..<outBuffers.count {
             guard let d = outBuffers[i].mData?.assumingMemoryBound(to: Float.self) else { continue }
-            if a.silenced || devices[sub.member.rawValue]?.alive != true { memset(d, 0, frames * 8) }
-            var peak: Float = 0
+            let owner = a.outputOwners[i]
+            let count = Int(outBuffers[i].mDataByteSize) / 4
+            if a.silenced || devices[owner]?.alive != true { memset(d, 0, count * 4) }
+            var peak = peaks[owner] ?? 0
             var j = 0
-            while j < frames * 2 { peak = max(peak, abs(d[j])); j += 1 }
-            a.lastPeak[sub.member.rawValue] = (peak, time)
+            while j < count { peak = max(peak, abs(d[j])); j += 1 }
+            peaks[owner] = peak
         }
+        for sub in a.spec.subDevices { a.lastPeak[sub.member.rawValue] = (peaks[sub.member.rawValue] ?? 0, time) }
     }
 }

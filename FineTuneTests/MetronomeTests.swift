@@ -123,38 +123,6 @@ struct MetronomeTimingTests {
     }
 }
 
-@Suite("Tap tempo")
-struct TapTempoTests {
-
-    @Test("two taps 0.5 s apart is 120 BPM; one tap gives nothing")
-    func basic() {
-        var tap = TapTempo()
-        #expect(tap.tap(at: 10) == nil)
-        #expect(tap.tap(at: 10.5) == 120)
-    }
-
-    @Test("averages the last four taps")
-    func lastFour() {
-        var tap = TapTempo()
-        _ = tap.tap(at: 0); _ = tap.tap(at: 1.0)      // slow start
-        _ = tap.tap(at: 1.5); _ = tap.tap(at: 2.0)
-        let bpm = tap.tap(at: 2.5)                     // last four: 1.0, 1.5, 2.0, 2.5 -> 0.5 s
-        #expect(bpm == 120)
-        #expect(tap.taps.count == 4)
-    }
-
-    @Test("resets after 2 s and clamps to range")
-    func reset() {
-        var tap = TapTempo()
-        _ = tap.tap(at: 0); _ = tap.tap(at: 0.5)
-        #expect(tap.tap(at: 3.0) == nil)               // gap > 2 s starts over
-        #expect(tap.tap(at: 3.1) == 300)               // 600 BPM clamps to 300
-        var slow = TapTempo()
-        _ = slow.tap(at: 0)
-        #expect(slow.tap(at: 1.9) == 32)
-    }
-}
-
 @Suite("Metronome settings")
 @MainActor
 struct MetronomeSettingsTests {
@@ -172,7 +140,7 @@ struct MetronomeSettingsTests {
         s.metronome.showStrip = true
         let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: JSONEncoder().encode(s))
         #expect(decoded.metronome == s.metronome)
-        #expect(decoded.version == 15)
+        #expect(decoded.version == 16)
     }
 
     @Test("old files without the key get defaults; bad values are clamped")
@@ -197,8 +165,6 @@ struct MetronomeSettingsTests {
         controller.apply(MetronomeURLCommand(power: .off, bpm: 88))
         #expect(manager.metronomeSettings.bpm == 88)
         #expect(!controller.isRunning)
-        controller.tap(at: 1); controller.tap(at: 1.5)
-        #expect(controller.settings.bpm == 120)
     }
 }
 

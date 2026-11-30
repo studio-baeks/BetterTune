@@ -13,6 +13,10 @@ struct EQPanelView: View {
     /// Set for per-app panels: adds balance, leveler and effects below the EQ.
     var effectsLocation: EffectsLocation? = nil
     var effectsOwnerName: String = ""
+    /// False when the host row already carries the on/off switch (Master EQ).
+    var showsToggle = true
+    /// False when the panel sits directly on the popup background (Master EQ).
+    var showsBackground = true
 
     @Environment(\.effectsUI) private var effectsUI
 
@@ -58,17 +62,20 @@ struct EQPanelView: View {
             // Header: Toggle left, save field or spacer in middle, Preset right
             HStack {
                 // EQ toggle on left
-                HStack(spacing: 6) {
-                    Toggle("", isOn: $settings.isEnabled)
-                        .toggleStyle(.switch)
-                        .scaleEffect(0.7)
-                        .labelsHidden()
-                        .onChange(of: settings.isEnabled) { _, _ in
-                            onSettingsChanged(settings)
-                        }
-                    Text("EQ")
-                        .font(DesignTokens.Typography.pickerText)
-                        .foregroundStyle(.primary)
+                if showsToggle {
+                    HStack(spacing: 6) {
+                        Toggle("", isOn: $settings.isEnabled)
+                            .toggleStyle(.switch)
+                            .scaleEffect(0.7)
+                            .labelsHidden()
+                            .onChange(of: settings.isEnabled) { _, _ in
+                                onSettingsChanged(settings)
+                            }
+                        Text("EQ")
+                            .font(DesignTokens.Typography.pickerText)
+                            .foregroundStyle(.primary)
+                    }
+
                 }
 
                 if isRenaming {
@@ -134,8 +141,10 @@ struct EQPanelView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(DesignTokens.Colors.recessedBackground)
+            if showsBackground {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(DesignTokens.Colors.recessedBackground)
+            }
         }
         .padding(.horizontal, 2)
         .padding(.top, DesignTokens.Spacing.xs)

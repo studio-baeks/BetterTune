@@ -39,8 +39,8 @@ nonisolated struct MetronomeSettings: Codable, Equatable, Sendable {
     var accentEnabled: Bool = true
     var subdivision: MetronomeSubdivision = .none
     var sound: MetronomeSound = .click
-    var volume: Double = 0.7
-    /// nil = "System Output" (follows the macOS default, so it goes through the active group).
+    var volume: Double = 1.0
+    /// nil = "BetterTune Output" (follows the macOS default, so it goes through the active group).
     var outputDeviceUID: String? = nil
     /// Whether the popup shows the metronome strip.
     var showStrip: Bool = false

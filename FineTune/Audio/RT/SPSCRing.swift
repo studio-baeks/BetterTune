@@ -83,6 +83,34 @@ nonisolated struct SPSCRing<T: BitwiseCopyable>: @unchecked Sendable {
         return true
     }
 
+    /// Appends up to `count` elements and returns how many were stored. The elements that do
+    /// not fit are rejected (newest dropped) and counted in `droppedCount`. Producer only.
+    @inline(__always)
+    @discardableResult
+    func pushBulk(_ source: UnsafePointer<T>, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        let write = ctl.atomic64(at: Self.writeOff)
+        let w = write.pointee.load(ordering: .relaxed)
+        let cachedRead = ctl.plainUInt64(at: Self.cachedReadOff)
+        var free = capacity - Int(w &- cachedRead.pointee)
+        if free < count {
+            cachedRead.pointee = ctl.atomic64(at: Self.readOff).pointee.load(ordering: .acquiring)
+            free = capacity - Int(w &- cachedRead.pointee)
+        }
+        let n = min(count, free)
+        if n < count {
+            let dropped = ctl.atomic64(at: Self.droppedOff)
+            dropped.pointee.store(dropped.pointee.load(ordering: .relaxed) &+ UInt64(count - n), ordering: .relaxed)
+        }
+        guard n > 0 else { return 0 }
+        let start = Int(w & mask)
+        let first = min(n, capacity - start)
+        (buffer + start).initialize(from: source, count: first)
+        if n > first { buffer.initialize(from: source + first, count: n - first) }
+        write.pointee.store(w &+ UInt64(n), ordering: .releasing)
+        return n
+    }
+
     /// Number of elements rejected because the ring was full. Readable from any thread.
     var droppedCount: UInt64 {
         ctl.atomic64(at: Self.droppedOff).pointee.load(ordering: .relaxed)
@@ -103,6 +131,28 @@ nonisolated struct SPSCRing<T: BitwiseCopyable>: @unchecked Sendable {
         let value = (buffer + Int(r & mask)).pointee
         read.pointee.store(r &+ 1, ordering: .releasing)
         return value
+    }
+
+    /// Moves up to `maxCount` elements into `destination` and returns how many. Consumer only.
+    @inline(__always)
+    func popBulk(into destination: UnsafeMutablePointer<T>, maxCount: Int) -> Int {
+        guard maxCount > 0 else { return 0 }
+        let read = ctl.atomic64(at: Self.readOff)
+        let r = read.pointee.load(ordering: .relaxed)
+        let cachedWrite = ctl.plainUInt64(at: Self.cachedWriteOff)
+        var available = Int(cachedWrite.pointee &- r)
+        if available < maxCount {
+            cachedWrite.pointee = ctl.atomic64(at: Self.writeOff).pointee.load(ordering: .acquiring)
+            available = Int(cachedWrite.pointee &- r)
+        }
+        let n = min(maxCount, available)
+        guard n > 0 else { return 0 }
+        let start = Int(r & mask)
+        let first = min(n, capacity - start)
+        destination.update(from: buffer + start, count: first)
+        if n > first { (destination + first).update(from: buffer, count: n - first) }
+        read.pointee.store(r &+ UInt64(n), ordering: .releasing)
+        return n
     }
 
     /// Pops up to `limit` elements, passing each to `body`. Returns how many were handled.

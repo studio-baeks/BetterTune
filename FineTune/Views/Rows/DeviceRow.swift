@@ -43,6 +43,8 @@ struct DeviceRow: View {
     let onAutoEQPreampToggle: (() -> Void)?
     let isFocused: Bool
     let iconOverrideSymbol: String?
+    /// Plays as a member of the active output group: the badge gets a light accent tint.
+    let isGroupMember: Bool
 
     @State private var sliderValue: Double
     @State private var isEditing = false
@@ -94,8 +96,10 @@ struct DeviceRow: View {
         autoEQPreampEnabled: Bool = true,
         onAutoEQPreampToggle: (() -> Void)? = nil,
         isFocused: Bool = false,
-        iconOverrideSymbol: String? = nil
+        iconOverrideSymbol: String? = nil,
+        isGroupMember: Bool = false
     ) {
+        self.isGroupMember = isGroupMember
         self.device = device
         self.isDefault = isDefault
         self.volume = volume
@@ -145,7 +149,7 @@ struct DeviceRow: View {
             // Selection is now signalled by accent-colored gradient on the
             // badge plus bold device name; the row-level gesture in `body`
             // handles tap-to-set-default.
-            DeviceBadge(icon: displayIcon, isSelected: isDefault)
+            DeviceBadge(icon: displayIcon, isSelected: isDefault, isGroupMember: isGroupMember)
 
             // Device name + optional AutoEQ profile subtitle
             VStack(alignment: .leading, spacing: 1) {

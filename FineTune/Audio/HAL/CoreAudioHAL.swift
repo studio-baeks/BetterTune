@@ -63,6 +63,8 @@ nonisolated final class CoreAudioHAL: AudioHAL, @unchecked Sendable {
     }
 
     func firstOutputStreamIndex(of device: AudioObjectID) throws -> UInt { try device.firstOutputStreamIndex() }
+    func outputStreamChannelCounts(of device: AudioObjectID) -> [Int] { device.outputStreamChannelCounts() }
+    func preferredStereoChannels(of device: AudioObjectID) -> (left: Int, right: Int) { device.preferredStereoChannelIndices() }
     func nominalSampleRate(of device: AudioObjectID) throws -> Double { try device.readNominalSampleRate() }
 
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32 {

@@ -40,8 +40,8 @@ struct GroupEditorHost: View {
 
 struct OutputGroupRows: View {
     let audioEngine: AudioEngine
-    /// The popup is in device edit mode: rows become compact with an edit affordance.
-    let isEditing: Bool
+    /// Renders only this group (the popup interleaves groups with devices); nil shows all.
+    var onlyGroupID: UUID?
     /// The group row that has keyboard focus, if any.
     var focusedGroupID: UUID?
     /// Group that starts expanded (used by the snapshot harness).
@@ -52,26 +52,20 @@ struct OutputGroupRows: View {
     var autoEQImportError: String?
     /// Starts an AutoEQ profile import for a member device.
     var onAutoEQImport: (String) -> Void = { _ in }
-    /// The inline editor that is open (new group or an existing one). Owned by the popup so
-    /// Escape can close it before leaving edit mode.
-    @Binding var editorTarget: GroupEditorTarget?
-
     @State private var expandedGroupID: UUID?
     @State private var latencyByUID: [String: DeviceLatencyReport] = [:]
     @State private var ioMsByGroup: [UUID: Double] = [:]
 
-    private var groups: [OutputGroup] { audioEngine.outputGroups }
+    private var groups: [OutputGroup] {
+        audioEngine.outputGroups.filter { onlyGroupID == nil || $0.id == onlyGroupID }
+    }
 
     var body: some View {
         // A container (not `Group`) so the lifecycle modifiers below fire even while empty.
         VStack(alignment: .leading, spacing: 0) {
             ForEach(groups) { group in
-                if isEditing {
-                    editRow(group)
-                } else {
-                    groupRow(group)
-                        .id(PopupKeyboardNavModel.RowID.group(id: group.id))
-                }
+                groupRow(group)
+                    .id(PopupKeyboardNavModel.RowID.group(id: group.id))
             }
         }
         .onAppear {
@@ -85,34 +79,10 @@ struct OutputGroupRows: View {
         }
         .onChange(of: audioEngine.settingsManager.appSettings.ioBufferFrames) { _, _ in refreshLatency() }
         .onChange(of: expandedGroupID) { _, _ in refreshLatency() }
-        .onChange(of: isEditing) { _, editing in
-            if !editing { editorTarget = nil }
-        }
         .onChange(of: groups.flatMap(\.memberUIDs)) { _, _ in refreshLatency() }
         .onChange(of: groups.map(\.id)) { _, ids in
             if let expanded = expandedGroupID, !ids.contains(expanded) { expandedGroupID = nil }
         }
-    }
-
-    // MARK: Edit row
-
-    @ViewBuilder
-    private func editRow(_ group: OutputGroup) -> some View {
-        GroupEditRow(
-            group: group,
-            summary: summary(for: group),
-            isExpanded: editorTarget == .existing(group.id),
-            onToggleEdit: {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    editorTarget = editorTarget == .existing(group.id) ? nil : .existing(group.id)
-                }
-            },
-            expandedContent: {
-                if editorTarget == .existing(group.id) {
-                    GroupEditorHost(draft: GroupDraft(editing: group), audioEngine: audioEngine, editorTarget: $editorTarget)
-                }
-            }
-        )
     }
 
     // MARK: Group row
@@ -417,53 +387,6 @@ struct OutputGroupRow<Expanded: View, AutoEQ: View>: View {
     }
 }
 
-// MARK: - Edit-mode row
-
-/// Compact group row for the popup's edit mode; the pencil expands the inline editor.
-struct GroupEditRow<Expanded: View>: View {
-    let group: OutputGroup
-    let summary: String
-    let isExpanded: Bool
-    let onToggleEdit: () -> Void
-    @ViewBuilder let expandedContent: () -> Expanded
-
-    @State private var isHovered = false
-
-    var body: some View {
-        ExpandableGlassRow(isExpanded: isExpanded) {
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(group.name)
-                        .font(DesignTokens.Typography.rowName)
-                        .lineLimit(1)
-                    Text(summary)
-                        .font(DesignTokens.Typography.rowSubtitle)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button(action: onToggleEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 16, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(isHovered || isExpanded ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
-                .onHover { isHovered = $0 }
-                .help(isExpanded ? "Close editor" : "Edit group")
-                .accessibilityLabel("Edit \(group.name)")
-            }
-            .frame(height: DesignTokens.Dimensions.rowContentHeight)
-        } expandedContent: {
-            expandedContent()
-        }
-    }
-}
-
 // MARK: - New group row and hint
 
 /// Subtle "New Group" row at the end of the output device list in edit mode; the draft
@@ -514,7 +437,7 @@ struct NewGroupRow: View {
         }
         return GroupDraft(
             existingNames: audioEngine.outputGroups.map(\.name),
-            defaultUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
+            defaultUID: audioEngine.displayedDefaultOutputUID,
             orderedUIDs: devices.map(\.uid)
         )
     }

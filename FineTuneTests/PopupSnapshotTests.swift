@@ -56,21 +56,31 @@ private struct SnapshotScene: View {
                 }
             }
             if tab?.isDeviceTab == false {
-                EmptyView()
-            } else if isEditing {
-                ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
-                    DeviceEditRow(
-                        device: device, priorityIndex: index, isDefault: index == 0,
-                        isInputDevice: false, deviceCount: devices.count, isExpanded: false,
-                        isHidden: false, onReorder: { _ in }, onToggleExpand: {}, onToggleHidden: {}
-                    ) { EmptyView() }
-                }
-                OutputGroupRows(
-                    audioEngine: engine, isEditing: true, onOpenSettings: { _ in },
-                    editorTarget: $editorTarget
+                Divider().padding(.vertical, DesignTokens.Spacing.xs)
+                SectionHeader(title: "Apps").padding(.bottom, DesignTokens.Spacing.xs)
+                AppRow(
+                    app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
+                    selectedDeviceUID: devices[0].uid, onVolumeChange: { _ in },
+                    onMuteChange: { _ in }, onDeviceSelected: { _ in }
                 )
+            } else if isEditing {
+                let entries = [AudioDevice.groupPlaceholder(group)] + devices
+                ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
+                    if OutputGroup.id(fromPriorityEntry: entry.uid) != nil {
+                        OutputGroupEditEntry(audioEngine: engine, group: group, index: index, count: entries.count,
+                                             editorTarget: $editorTarget, onReorder: { _ in })
+                    } else {
+                        DeviceEditRow(
+                            device: entry, priorityIndex: index, isDefault: false,
+                            isInputDevice: false, deviceCount: entries.count, isExpanded: false,
+                            isHidden: index == 2, onReorder: { _ in }, onToggleExpand: {}, onToggleHidden: {}
+                        ) { EmptyView() }
+                    }
+                }
+                NewGroupRow(audioEngine: engine, editorTarget: $editorTarget)
+                UnavailableGroupsSection(audioEngine: engine, editorTarget: $editorTarget)
                 AppEditRow(icon: app.icon, name: app.name, isIgnored: false, isPinned: true,
-                           onToggleVisibility: {}, onTogglePin: {})
+                           persistenceID: app.persistenceIdentifier, onMove: {}, onTogglePin: {})
             } else {
                 ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
                     DeviceRow(
@@ -79,8 +89,8 @@ private struct SnapshotScene: View {
                     )
                 }
                 OutputGroupRows(
-                    audioEngine: engine, isEditing: false, initiallyExpandedGroupID: group.id,
-                    onOpenSettings: { _ in }, editorTarget: $editorTarget
+                    audioEngine: engine, initiallyExpandedGroupID: group.id,
+                    onOpenSettings: { _ in }
                 )
                 AppRow(
                     app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
@@ -143,6 +153,9 @@ struct PopupSnapshotTests {
             GroupMember(deviceUID: "hp", delayMs: 23.4),
         ])
         engine.saveOutputGroup(group)
+        engine.saveOutputGroup(OutputGroup(name: "Studio", members: [
+            GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "usb", deviceName: "USB DAC"),
+        ]))
 
         let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
         for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome")] {

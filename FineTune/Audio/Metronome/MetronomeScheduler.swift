@@ -127,23 +127,3 @@ nonisolated struct MetronomeVoice: Sendable {
         return Float(s)
     }
 }
-
-/// Tap tempo: average of the last 4 taps, history cleared after a 2 s pause.
-nonisolated struct TapTempo: Sendable {
-    static let maxTaps = 4
-    static let resetInterval: TimeInterval = 2
-
-    private(set) var taps: [TimeInterval] = []
-
-    /// Registers a tap at `time` (seconds, monotonic). Returns the BPM once at least two taps exist.
-    mutating func tap(at time: TimeInterval) -> Int? {
-        if let last = taps.last, time - last > Self.resetInterval { taps.removeAll() }
-        taps.append(time)
-        if taps.count > Self.maxTaps { taps.removeFirst(taps.count - Self.maxTaps) }
-        guard taps.count >= 2, let first = taps.first, let last = taps.last, last > first else { return nil }
-        let interval = (last - first) / Double(taps.count - 1)
-        return MetronomeSettings.clampBPM(Int((60 / interval).rounded()))
-    }
-
-    mutating func reset() { taps.removeAll() }
-}

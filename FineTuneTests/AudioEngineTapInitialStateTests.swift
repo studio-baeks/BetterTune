@@ -98,6 +98,7 @@ final class RecordingProcessTapController: ProcessTapControlling {
 
     func updateDevices(to newDeviceUIDs: [String], preferredTapSourceDeviceUID: String?, sourceDeviceDead: Bool) async throws {
         currentDeviceUIDs = newDeviceUIDs
+        tapSourceDeviceUID = preferredTapSourceDeviceUID
     }
 
     func hasRecentAudioCallback(within seconds: Double) -> Bool { false }

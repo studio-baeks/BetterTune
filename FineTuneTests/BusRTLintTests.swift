@@ -11,6 +11,7 @@ struct BusRTLintTests {
         "Audio/Bus/BusIO.swift",
         "Audio/Bus/Core/AppStrip.swift",
         "Audio/Bus/Core/BusEQ.swift",
+        "Audio/Bus/Core/BusInternalSource.swift",
         "Audio/Bus/Core/BusLeveler.swift",
         "Audio/Bus/Core/BusLoadMeter.swift",
         "Audio/Bus/Core/BusMath.swift",

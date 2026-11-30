@@ -1,21 +1,27 @@
 // FineTune/Views/Rows/AppEditRow.swift
 import SwiftUI
 
-/// Simplified app row shown in edit mode — icon, name, and visibility toggle.
+/// Simplified app row shown in edit mode: drag handle, icon, name, pin. Drag it to the other
+/// section (or use the context menu) to move it between Apps and Direct.
 /// Matches the glass row styling used by DeviceEditRow for visual consistency.
 struct AppEditRow: View {
     let icon: NSImage
     let name: String
     let isIgnored: Bool
     let isPinned: Bool
-    let onToggleVisibility: () -> Void
+    let persistenceID: String
+    let onMove: () -> Void
     let onTogglePin: () -> Void
 
-    @State private var isEyeHovered = false
     @State private var isPinHovered = false
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .frame(width: 16)
+
             // App icon
             Image(nsImage: icon)
                 .resizable()
@@ -51,29 +57,19 @@ struct AppEditRow: View {
                 .help(isPinned ? "Unpin app" : "Pin app")
                 .animation(DesignTokens.Animation.quick, value: isPinHovered)
             }
-
-            // Eye toggle
-            Button {
-                onToggleVisibility()
-            } label: {
-                Image(systemName: isIgnored ? "eye.slash" : "eye")
-                    .font(.system(size: 13))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(eyeColor)
-                    .frame(
-                        minWidth: DesignTokens.Dimensions.minTouchTarget,
-                        minHeight: DesignTokens.Dimensions.minTouchTarget
-                    )
-                    .contentShape(Rectangle())
-                    .scaleEffect(isEyeHovered ? 1.1 : 1.0)
-            }
-            .buttonStyle(.plain)
-            .onHover { isEyeHovered = $0 }
-            .help(isIgnored ? "Stop ignoring" : "Ignore app")
-            .animation(DesignTokens.Animation.quick, value: isEyeHovered)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()
+        .contentShape(Rectangle())
+        .draggable(AppSectionDrop.payload(for: persistenceID)) {
+            Text(name)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .contextMenu {
+            Button(isIgnored ? "Move to Apps" : "Move to Direct", action: onMove)
+        }
     }
 
     private var pinColor: Color {
@@ -81,14 +77,6 @@ struct AppEditRow: View {
             return isPinHovered ? DesignTokens.Colors.accentPrimary.opacity(0.8) : DesignTokens.Colors.accentPrimary
         } else {
             return isPinHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault
-        }
-    }
-
-    private var eyeColor: Color {
-        if isIgnored {
-            return isEyeHovered ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textSecondary
-        } else {
-            return isEyeHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault
         }
     }
 }

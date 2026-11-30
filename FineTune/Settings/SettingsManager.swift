@@ -105,7 +105,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 15
+        var version: Int = 16
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -226,6 +226,12 @@ final class SettingsManager {
             activeOutputGroupID = try c.decodeIfPresent(UUID.self, forKey: .activeOutputGroupID)
             if let active = activeOutputGroupID, !outputGroups.contains(where: { $0.id == active }) {
                 activeOutputGroupID = nil
+            }
+            // v16: groups sit in the output priority order as "group:<UUID>" entries. Groups
+            // without an entry (older settings) go to the top in their current order.
+            outputDevicePriority = SettingsManager.reconcileGroupEntries(outputDevicePriority, groups: outputGroups)
+            hiddenOutputDeviceUIDs = hiddenOutputDeviceUIDs.filter { uid in
+                OutputGroup.id(fromPriorityEntry: uid).map { id in outputGroups.contains { $0.id == id } } ?? true
             }
             let decodedMaster = try c.decodeIfPresent(Float.self, forKey: .masterVolume) ?? 1.0
             masterVolume = decodedMaster.isFinite ? min(max(decodedMaster, 0), 1) : 1.0
@@ -549,6 +555,20 @@ final class SettingsManager {
     func setDevicePriorityOrder(_ uids: [String]) {
         settings.outputDevicePriority = uids
         scheduleSave()
+    }
+
+    /// Drops entries of groups that no longer exist and puts groups without an entry at the top
+    /// (in `groups` order). Device entries keep their relative order.
+    nonisolated static func reconcileGroupEntries(_ order: [String], groups: [OutputGroup]) -> [String] {
+        let known = Set(groups.map(\.priorityEntry))
+        var seen = Set<String>()
+        var kept: [String] = []
+        for entry in order {
+            if OutputGroup.id(fromPriorityEntry: entry) != nil, !known.contains(entry) { continue }
+            if seen.insert(entry).inserted { kept.append(entry) }
+        }
+        let missing = groups.map(\.priorityEntry).filter { !seen.contains($0) }
+        return missing + kept
     }
 
     func ensureDeviceInPriority(_ uid: String) {
@@ -876,12 +896,18 @@ final class SettingsManager {
             settings.outputGroups[index] = group
         } else {
             settings.outputGroups.append(group)
+            // A new group starts at the top of the output priority order.
+            settings.outputDevicePriority.removeAll { $0 == group.priorityEntry }
+            settings.outputDevicePriority.insert(group.priorityEntry, at: 0)
         }
         scheduleSave()
     }
 
     func deleteOutputGroup(id: UUID) {
         settings.outputGroups.removeAll { $0.id == id }
+        let entry = OutputGroup.priorityEntry(for: id)
+        settings.outputDevicePriority.removeAll { $0 == entry }
+        settings.hiddenOutputDeviceUIDs.remove(entry)
         if settings.activeOutputGroupID == id { settings.activeOutputGroupID = nil }
         scheduleSave()
     }
@@ -903,6 +929,14 @@ final class SettingsManager {
               let m = settings.outputGroups[g].members.firstIndex(where: { $0.deviceUID == member.deviceUID }) else { return }
         settings.outputGroups[g].members[m] = member
         scheduleSave()
+    }
+
+    func isOutputGroupHidden(_ id: UUID) -> Bool {
+        settings.hiddenOutputDeviceUIDs.contains(OutputGroup.priorityEntry(for: id))
+    }
+
+    func toggleOutputGroupHidden(_ id: UUID) {
+        toggleOutputDeviceHidden(uid: OutputGroup.priorityEntry(for: id))
     }
 
     var activeOutputGroupID: UUID? { settings.activeOutputGroupID }

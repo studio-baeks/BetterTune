@@ -19,6 +19,8 @@ struct DeviceBadge: View {
     /// output devices; input device rows pass `"mic"` so the fallback matches
     /// the row's domain.
     var fallbackSymbol: String = "speaker.wave.2.fill"
+    /// BetterTune: the device plays as a member of the active output group (light accent tint).
+    var isGroupMember: Bool = false
 
     private static let badgeSize: CGFloat = 28
     private static let glyphSize: CGFloat = 20
@@ -38,6 +40,9 @@ struct DeviceBadge: View {
                             endPoint: .bottomTrailing
                         )
                     )
+            } else if isGroupMember {
+                Circle()
+                    .fill(Color.accentColor.opacity(0.22))
             } else {
                 Circle()
                     .fill(DesignTokens.Colors.deviceBadgeMonoFill)
@@ -62,9 +67,9 @@ struct DeviceBadge: View {
     }
 
     private var glyphForeground: Color {
-        isSelected
-            ? Color.white
-            : DesignTokens.Colors.deviceBadgeMonoForeground
+        if isSelected { return Color.white }
+        if isGroupMember { return Color.accentColor }
+        return DesignTokens.Colors.deviceBadgeMonoForeground
     }
 }
 

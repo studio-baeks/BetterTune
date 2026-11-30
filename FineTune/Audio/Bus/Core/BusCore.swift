@@ -34,9 +34,13 @@ nonisolated final class BusCore: @unchecked Sendable {
         var slotMap: SlotMap
         var layout: LaneLayout
         var maxDelayMs = GroupMember.maxDelayMs
+        /// Stream of BetterTune's own sounds summed into the mix (nil = none). The core reads it
+        /// only while `internalSource.currentOwner == core.internalToken`.
+        var internalSource: BusInternalSource?
 
         init(sampleRate: Double, maxFrames: Int = 4096, slotMap: SlotMap, layout: LaneLayout,
-             maxDelayMs: Double = GroupMember.maxDelayMs) {
+             maxDelayMs: Double = GroupMember.maxDelayMs, internalSource: BusInternalSource? = nil) {
+            self.internalSource = internalSource
             self.sampleRate = sampleRate
             self.maxFrames = maxFrames
             self.slotMap = slotMap
@@ -71,6 +75,18 @@ nonisolated final class BusCore: @unchecked Sendable {
     private let restTapIndex: Int
     private let mix: UnsafeMutablePointer<Float>
 
+    /// Internal source (design: BetterTune's own sounds). `internalScratch` holds one block.
+    let internalSource: BusInternalSource?
+    private let internalRef: Unmanaged<BusInternalSource>?
+    private let internalScratch: UnsafeMutablePointer<BusStereoFrame>
+    /// Identity under which this core may read the internal source.
+    let internalToken: UInt64 = BusCore.nextToken()
+    /// One bit per lane: the device is gone, the lane is skipped (output stays zero).
+    private let deadLanes = Atomic<UInt32>(0)
+
+    private static let tokenCounter = Atomic<UInt64>(0)
+    private static func nextToken() -> UInt64 { tokenCounter.add(1, ordering: .relaxed).newValue }
+
     /// Transplant plan, filled on the main thread: for each strip of this core the index of
     /// the strip of the old core to take state from (-1 none); same for lanes; rest strip.
     private let stripSource: UnsafeMutablePointer<Int>
@@ -78,7 +94,7 @@ nonisolated final class BusCore: @unchecked Sendable {
     private var restPaired = false
     private var plannedOld: ObjectIdentifier?
 
-    private let stripIndex: [BusAppIdentity: Int]
+    private var stripIndex: [BusAppIdentity: Int]
     private let laneIndex: [String: Int]
 
     @MainActor
@@ -145,6 +161,11 @@ nonisolated final class BusCore: @unchecked Sendable {
         mix = .allocate(capacity: frames * 2)
         mix.initialize(repeating: 0, count: frames * 2)
 
+        internalSource = config.internalSource
+        internalRef = config.internalSource.map { Unmanaged.passUnretained($0) }
+        internalScratch = .allocate(capacity: config.internalSource == nil ? 1 : frames)
+        internalScratch.initialize(repeating: BusStereoFrame(left: 0, right: 0), count: config.internalSource == nil ? 1 : frames)
+
         store.attach(self)
     }
 
@@ -156,6 +177,7 @@ nonisolated final class BusCore: @unchecked Sendable {
         laneRoutes.deallocate()
         laneSource.deallocate()
         mix.deallocate()
+        internalScratch.deallocate()
         mailbox.destroy()
     }
 
@@ -182,6 +204,30 @@ nonisolated final class BusCore: @unchecked Sendable {
     /// Peak since the last call for an app strip (or the rest strip), linear.
     func consumePeak(for identity: BusAppIdentity) -> Float { strip(for: identity)?.consumePeak() ?? 0 }
 
+    /// Gates one lane to silence (its device is gone) or opens it again. Safe while rendering:
+    /// one atomic bit, read once per block.
+    func setLaneDead(_ deviceUID: String, _ dead: Bool) {
+        guard let i = laneIndex[deviceUID] else { return }
+        let bit = UInt32(1) << UInt32(i)
+        if dead { deadLanes.bitwiseOr(bit, ordering: .relaxed) } else { deadLanes.bitwiseAnd(~bit, ordering: .relaxed) }
+    }
+
+    func isLaneDead(_ deviceUID: String) -> Bool {
+        guard let i = laneIndex[deviceUID] else { return false }
+        return deadLanes.load(ordering: .relaxed) & (UInt32(1) << UInt32(i)) != 0
+    }
+
+    /// Frames of audio the AU chains of this core still need after their input went silent
+    /// (plugin tails plus latencies): the longest of the strips, the master and the lanes.
+    /// Main thread.
+    func auTailFrames() -> Int {
+        func total(_ chain: AUChain?) -> Int { chain?.slots.reduce(0) { $0 + $1.tailFrames + $1.latencyFrames } ?? 0 }
+        var worst = max(total(master.auChain), total(restStrip?.auChain))
+        for strip in strips { worst = max(worst, total(strip.auChain)) }
+        for lane in lanes { worst = max(worst, total(lane.processor.auChain)) }
+        return worst
+    }
+
     /// Generation gate for the whole bus (0 warm-up silent, 1 live), ramped in the master.
     func setGate(_ gate: Float) { master.setGate(gate) }
 
@@ -207,6 +253,34 @@ nonisolated final class BusCore: @unchecked Sendable {
         return BusLatencyReport(
             masterFrames: master.latencyFrames, laneChainFrames: chainFrames,
             laneCompensationFrames: compensation, totalFrames: total)
+    }
+
+    // MARK: - Main thread: relabel (slot-map-only change)
+
+    /// True when `map` only renames which app sits in which existing tap position: same tap
+    /// count, same rest tap, same tap positions, unique identities. Then `relabel` replaces a
+    /// rebuild.
+    func canRelabel(to map: SlotMap) -> Bool {
+        guard map.tapCount == tapCount, map.restTapIndex == config.slotMap.restTapIndex,
+              map.entries.count == stripCount, Set(map.entries.map(\.identity)).count == map.entries.count else { return false }
+        return Set(map.entries.map(\.tapIndex)) == Set((0..<stripCount).map { stripTapIndex[$0] })
+    }
+
+    /// Rebinds the strips to the identities of `map` and publishes each identity's stored
+    /// parameters (ramped on the audio thread). Call only when `canRelabel(to:)` held.
+    @MainActor
+    func relabel(to map: SlotMap, store: BusParamStore) {
+        guard canRelabel(to: map) else { return }
+        var index: [BusAppIdentity: Int] = [:]
+        for entry in map.entries {
+            guard let i = (0..<stripCount).first(where: { stripTapIndex[$0] == entry.tapIndex }) else { continue }
+            if strips[i].identity != entry.identity {
+                strips[i].setIdentity(entry.identity)
+                strips[i].apply(store.app(entry.identity))
+            }
+            index[entry.identity] = i
+        }
+        stripIndex = index
     }
 
     // MARK: - Main thread: state transplant (design 7.4)
@@ -302,6 +376,16 @@ nonisolated final class BusCore: @unchecked Sendable {
             let n = min(maxFrames, frames - offset)
             memset(mix, 0, n * 2 * MemoryLayout<Float>.size)
 
+            // Internal source: BetterTune's own sounds, before the master chain.
+            if let internalRef {
+                let got = internalRef._withUnsafeGuaranteedRef { $0.pull(token: internalToken, into: internalScratch, frames: n) }
+                if got >= 0 {
+                    internalScratch.withMemoryRebound(to: Float.self, capacity: n * 2) { scratch in
+                        vDSP_vadd(mix, 1, scratch, 1, mix, 1, vDSP_Length(n * 2))
+                    }
+                }
+            }
+
             var k = 0
             while k < stripCount {
                 let tap = stripTapIndex[k]
@@ -318,9 +402,10 @@ nonisolated final class BusCore: @unchecked Sendable {
 
             if let outList {
                 var l = 0
+                let dead = deadLanes.load(ordering: .relaxed)
                 while l < laneCount {
                     let route = laneRoutes[l]
-                    if route.bufferIndex >= 0 && route.bufferIndex < outList.count {
+                    if dead & (UInt32(1) << UInt32(l)) == 0 && route.bufferIndex >= 0 && route.bufferIndex < outList.count {
                         let buffer = outList[route.bufferIndex]
                         let channels = Int(buffer.mNumberChannels)
                         if let data = buffer.mData, channels > 0,

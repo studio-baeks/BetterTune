@@ -63,6 +63,8 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     func clockDomain(of device: AudioObjectID) -> UInt32 { 0 }
     func streamCount(of device: AudioObjectID, scope: AudioScope) -> Int { 1 }
     func firstOutputStreamIndex(of device: AudioObjectID) throws -> UInt { 0 }
+    func outputStreamChannelCounts(of device: AudioObjectID) -> [Int] { [2] }
+    func preferredStereoChannels(of device: AudioObjectID) -> (left: Int, right: Int) { (0, 1) }
     func nominalSampleRate(of device: AudioObjectID) throws -> Double { 48_000 }
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32 { 512 }
     func latencyFrames(of device: AudioObjectID, scope: AudioScope) -> UInt32 { 0 }

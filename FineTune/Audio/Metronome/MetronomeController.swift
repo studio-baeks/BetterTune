@@ -32,7 +32,6 @@ final class MetronomeController {
     @ObservationIgnored private var engine: MetronomeEngine?
     @ObservationIgnored private var pollTimer: Timer?
     @ObservationIgnored private var lastSerial = 0
-    @ObservationIgnored private var tapTempo = TapTempo()
 
     init(settingsManager: SettingsManager) {
         self.settingsManager = settingsManager
@@ -86,11 +85,6 @@ final class MetronomeController {
     func setBPM(_ bpm: Int) { settings.bpm = MetronomeSettings.clampBPM(bpm) }
 
     func adjustBPM(by delta: Int) { setBPM(settings.bpm + delta) }
-
-    /// Registers a tap; sets the BPM once two taps are in.
-    func tap(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        if let bpm = tapTempo.tap(at: time) { setBPM(bpm) }
-    }
 
     // MARK: URL
 

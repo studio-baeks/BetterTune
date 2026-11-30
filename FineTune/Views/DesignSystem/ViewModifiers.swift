@@ -25,6 +25,25 @@ struct HoverableRowModifier: ViewModifier {
     }
 }
 
+/// Hover surface on one control (a menu or button inside a row) rather than the whole row.
+struct HoverableControlModifier: ViewModifier {
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
+                    .fill(isHovered ? DesignTokens.Colors.hoverSurface : Color.clear)
+                    .allowsHitTesting(false)
+            )
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .animation(DesignTokens.Animation.hover, value: isHovered)
+    }
+}
+
 // MARK: - Section Header Style Modifier
 
 struct SectionHeaderStyleModifier: ViewModifier {
@@ -145,6 +164,11 @@ extension View {
     /// Applies hoverable row styling (forwards to floatingGlassRow)
     func hoverableRow(isFocused: Bool = false) -> some View {
         modifier(HoverableRowModifier(isFocused: isFocused))
+    }
+
+    /// Hover surface on a single control inside a row.
+    func hoverableControl() -> some View {
+        modifier(HoverableControlModifier())
     }
 
     /// Applies section header text styling (uppercase, spaced, tertiary color)

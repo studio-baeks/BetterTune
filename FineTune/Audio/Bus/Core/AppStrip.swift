@@ -20,7 +20,8 @@ nonisolated final class AppStrip: @unchecked Sendable {
     /// Gain and balance ramp, `1 - exp(-1 / (rate * 0.030))` as in the legacy per-app tap.
     static let rampSeconds: Float = 0.030
 
-    let identity: BusAppIdentity
+    /// Main-thread only; the audio thread never reads it (`BusCore.relabel` may change it).
+    private(set) var identity: BusAppIdentity
     let sampleRate: Double
     let maxFrames: Int
 
@@ -107,6 +108,8 @@ nonisolated final class AppStrip: @unchecked Sendable {
     }
 
     var auChain: AUChain? { chainOwner }
+
+    func setIdentity(_ identity: BusAppIdentity) { self.identity = identity }
 
     /// Recomputes how long the chain needs after the input went silent. Call after plugin
     /// latency or tail changes. Main thread only.

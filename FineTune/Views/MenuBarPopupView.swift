@@ -67,6 +67,8 @@ struct MenuBarPopupView: View {
 
     /// Whether edit mode is active (affects both device priority and app visibility)
     @State private var isEditingDevicePriority = false
+    /// Section currently highlighted as an app drop target (edit mode drag between Apps and Direct).
+    @State private var appDropTarget: AppSection?
     @State private var groupEditorTarget: GroupEditorTarget?
 
     /// Tracks which tab was active when edit mode started (for correct save on exit)
@@ -121,7 +123,6 @@ struct MenuBarPopupView: View {
                     defaultDevicesStatus
                 }
                 Spacer()
-                performanceModeButton
                 editPriorityButton
                     .opacity(selectedTab.isDeviceTab ? 1 : 0)
                     .disabled(!selectedTab.isDeviceTab)
@@ -165,7 +166,7 @@ struct MenuBarPopupView: View {
         }
         .onChange(of: audioEngine.outputDevices) { _, _ in
             if isEditingDevicePriority && !wasEditingInputDevices {
-                mergeDeviceChanges(from: audioEngine.outputDevices)
+                mergeDeviceChanges(from: audioEngine.prioritySortedOutputEntries)
             }
             updateSortedDevices()
             syncNavOrder()
@@ -188,9 +189,13 @@ struct MenuBarPopupView: View {
             syncNavOrder()
         }
         .onChange(of: audioEngine.outputGroups) { _, _ in
+            if isEditingDevicePriority && !wasEditingInputDevices {
+                mergeDeviceChanges(from: audioEngine.prioritySortedOutputEntries)
+            }
             syncNavOrder()
         }
         .onChange(of: isEditingDevicePriority) { _, editing in
+            if !editing { groupEditorTarget = nil }
             if editing {
                 selectedRow = nil
                 hasKeyboardEngaged = false
@@ -287,30 +292,6 @@ struct MenuBarPopupView: View {
         .help(isEditingDevicePriority ? "Done reordering" : "Reorder devices")
     }
 
-    // MARK: - Performance Mode Button
-
-    /// BetterTune PS-5: one click stops all processing so instruments and DAWs play untouched.
-    private var performanceModeButton: some View {
-        let active = audioEngine.isPerformanceModeActive
-        return Button(active ? "Turn off performance mode" : "Turn on performance mode",
-                      systemImage: active ? "guitars.fill" : "guitars") {
-            audioEngine.togglePerformanceMode()
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: active ? .bold : .regular))
-        .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(active ? Color.accentColor : DesignTokens.Colors.interactiveDefault)
-        .frame(
-            minWidth: DesignTokens.Dimensions.minTouchTarget,
-            minHeight: DesignTokens.Dimensions.minTouchTarget
-        )
-        .contentShape(Rectangle())
-        .help(active
-              ? "Performance mode is on: BetterTune is not processing any audio"
-              : "Performance mode: stop all processing so instruments and DAWs play untouched")
-    }
-
     // MARK: - Settings Button
 
     private var settingsButton: some View {
@@ -377,33 +358,31 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private func mainContent(scrollProxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            if selectedTab == .eq {
-                MasterEQPanel(audioEngine: audioEngine)
-            } else if selectedTab == .metronome {
-                MetronomeTabView(audioEngine: audioEngine)
-            }
-
-            // Devices section (tabbed: Output / Input)
-            if selectedTab.isDeviceTab {
-                devicesSection
+            // Top section swaps per tab; Apps and Direct below stay on every tab.
+            switch selectedTab {
+            case .eq: MasterEQPanel(audioEngine: audioEngine)
+            case .metronome: MetronomeTabView(audioEngine: audioEngine)
+            case .output, .input: devicesSection
             }
 
             // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
-            if selectedTab.isDeviceTab && (isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible) {
+            if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
                 Divider()
                     .padding(.vertical, DesignTokens.Spacing.xs)
 
                 appsSection(scrollProxy: scrollProxy)
+                    .appDropTarget(.apps, active: $appDropTarget, enabled: isEditingDevicePriority, handler: handleAppDrop)
                     .opacity(isEditingDevicePriority && !audioEngine.settingsManager.isAppsSectionVisible ? 0.5 : 1)
             }
 
             // Direct apps (never tapped)
-            if selectedTab.isDeviceTab && (isEditingDevicePriority
-                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty)) {
+            if isEditingDevicePriority
+                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
                 Divider()
                     .padding(.vertical, DesignTokens.Spacing.xs)
 
                 directSection
+                    .appDropTarget(.direct, active: $appDropTarget, enabled: isEditingDevicePriority, handler: handleAppDrop)
             }
 
             Divider()
@@ -514,31 +493,24 @@ struct MenuBarPopupView: View {
 
     private var devicesContent: some View {
         VStack(spacing: 0) {
-            // BetterTune: output groups are devices; their rows lead the output device list.
-            if !showingInputDevices {
-                OutputGroupRows(
-                    audioEngine: audioEngine,
-                    isEditing: isEditingDevicePriority,
-                    focusedGroupID: focusedGroupID,
-                    onOpenSettings: { openSettingsWindow(groupID: $0) },
-                    autoEQImportError: autoEQImportError,
-                    onAutoEQImport: { importAutoEQFile(for: $0) },
-                    editorTarget: $groupEditorTarget
-                )
-            }
-
             if isEditingDevicePriority {
                 // Edit mode: drag-and-drop reordering (works for both output and input)
                 let defaultDeviceID = showingInputDevices
                     ? deviceVolumeMonitor.defaultInputDeviceID
                     : deviceVolumeMonitor.defaultDeviceID
                 ForEach(Array(editableDeviceOrder.enumerated()), id: \.element.uid) { index, device in
-                    editableDeviceRow(device: device, index: index, defaultDeviceID: defaultDeviceID)
+                    if let group = editableGroup(for: device) {
+                        editableGroupRow(group: group, device: device, index: index)
+                    } else {
+                        editableDeviceRow(device: device, index: index, defaultDeviceID: defaultDeviceID)
+                    }
                 }
 
                 // Paired Bluetooth devices (output tab only)
                 if !showingInputDevices {
                     NewGroupRow(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
+
+                    UnavailableGroupsSection(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
 
                     if !isBluetoothOn {
                         Text("Turn on Bluetooth to connect devices")
@@ -595,7 +567,18 @@ struct MenuBarPopupView: View {
                 // technically the macOS default, but showing it as selected would hide that
                 // clicking it turns the group off and plays on that device alone (GR-2).
                 let isGroupEngaged = audioEngine.isOutputGroupEngaged
-                ForEach(sortedDevices) { device in
+                ForEach(outputListRows) { row in
+                  switch row {
+                  case .group(let group):
+                    OutputGroupRows(
+                        audioEngine: audioEngine,
+                        onlyGroupID: group.id,
+                        focusedGroupID: focusedGroupID,
+                        onOpenSettings: { openSettingsWindow(groupID: $0) },
+                        autoEQImportError: autoEQImportError,
+                        onAutoEQImport: { importAutoEQFile(for: $0) }
+                    )
+                  case .device(let device):
                     let selection = audioEngine.getAutoEQSelection(for: device.uid)
                     let profileName: String? = {
                         guard let sel = selection else { return nil }
@@ -605,7 +588,7 @@ struct MenuBarPopupView: View {
 
                     DeviceRow(
                         device: device,
-                        isDefault: device.id == deviceVolumeMonitor.defaultDeviceID && !isGroupEngaged,
+                        isDefault: device.uid == audioEngine.displayedDefaultOutputUID && !isGroupEngaged,
                         volume: deviceVolumeMonitor.volumes[device.id] ?? 1.0,
                         isMuted: deviceVolumeMonitor.muteStates[device.id] ?? false,
                         volumeBackend: audioEngine.outputVolumeBackend(for: device.id),
@@ -646,15 +629,70 @@ struct MenuBarPopupView: View {
                             audioEngine.setAutoEQPreampEnabled(!audioEngine.autoEQPreampEnabled)
                         },
                         isFocused: hasKeyboardEngaged && selectedRow == .device(uid: device.uid),
-                        iconOverrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid)
+                        iconOverrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
+                        isGroupMember: isGroupEngaged && (audioEngine.activeOutputGroup?.memberUIDs.contains(device.uid) ?? false)
                     )
                     .id(PopupKeyboardNavModel.RowID.device(uid: device.uid))
+                  }
                 }
 
                 if sortedDevices.count >= 2 && audioEngine.outputGroups.isEmpty {
                     GroupsHint()
                 }
             }
+        }
+    }
+
+    /// Normal-mode output rows: devices and visible groups in the merged priority order.
+    /// Hidden groups stay out unless one is on; unavailable groups never show here.
+    private var outputListRows: [OutputListRow] {
+        let settings = audioEngine.settingsManager
+        let groups = audioEngine.listedOutputGroups.filter {
+            !settings.isOutputGroupHidden($0.id) || settings.activeOutputGroupID == $0.id
+        }
+        return OutputListRow.merge(devices: sortedDevices, groups: groups, priorityOrder: settings.devicePriorityOrder)
+    }
+
+    private func editableGroup(for device: AudioDevice) -> OutputGroup? {
+        guard !showingInputDevices, let id = OutputGroup.id(fromPriorityEntry: device.uid) else { return nil }
+        return audioEngine.outputGroups.first { $0.id == id }
+    }
+
+    /// Group row of the priority-edit list: same row and reorder behavior as a device.
+    @ViewBuilder
+    private func editableGroupRow(group: OutputGroup, device: AudioDevice, index: Int) -> some View {
+        OutputGroupEditEntry(
+            audioEngine: audioEngine,
+            group: group,
+            index: index,
+            count: editableDeviceOrder.count,
+            editorTarget: $groupEditorTarget,
+            onReorder: { newIndex in
+                guard let fromIndex = editableDeviceOrder.firstIndex(where: { $0.uid == device.uid }) else { return }
+                guard newIndex != fromIndex, newIndex >= 0, newIndex < editableDeviceOrder.count else { return }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    editableDeviceOrder.move(
+                        fromOffsets: IndexSet(integer: fromIndex),
+                        toOffset: newIndex > fromIndex ? newIndex + 1 : newIndex
+                    )
+                }
+            }
+        )
+        .draggable(device.uid) {
+            Text(device.name)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .dropDestination(for: String.self) { droppedUIDs, _ in
+            guard let droppedUID = droppedUIDs.first,
+                  let fromIndex = editableDeviceOrder.firstIndex(where: { $0.uid == droppedUID }),
+                  let toIndex = editableDeviceOrder.firstIndex(where: { $0.uid == device.uid }),
+                  fromIndex != toIndex else { return false }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                editableDeviceOrder.move(fromOffsets: IndexSet(integer: fromIndex), toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex)
+            }
+            return true
         }
     }
 
@@ -680,7 +718,7 @@ struct MenuBarPopupView: View {
             device: device,
             iconOverrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
             priorityIndex: index,
-            isDefault: device.id == defaultDeviceID,
+            isDefault: device.id == defaultDeviceID && (showingInputDevices || !audioEngine.isOutputGroupEngaged),
             isInputDevice: showingInputDevices,
             deviceCount: editableDeviceOrder.count,
             isExpanded: expandedDeviceUID == device.uid,
@@ -811,7 +849,8 @@ struct MenuBarPopupView: View {
                             name: app.name,
                             isIgnored: false,
                             isPinned: audioEngine.isPinned(app),
-                            onToggleVisibility: { audioEngine.ignoreApp(app) },
+                            persistenceID: app.persistenceIdentifier,
+                            onMove: { audioEngine.ignoreApp(app) },
                             onTogglePin: {
                                 if audioEngine.isPinned(app) {
                                     audioEngine.unpinApp(app.persistenceIdentifier)
@@ -826,14 +865,8 @@ struct MenuBarPopupView: View {
                             name: info.displayName,
                             isIgnored: false,
                             isPinned: true,
-                            onToggleVisibility: {
-                                let hiddenInfo = IgnoredAppInfo(
-                                    persistenceIdentifier: info.persistenceIdentifier,
-                                    displayName: info.displayName,
-                                    bundleID: info.bundleID
-                                )
-                                audioEngine.settingsManager.ignoreApp(info.persistenceIdentifier, info: hiddenInfo)
-                            },
+                            persistenceID: info.persistenceIdentifier,
+                            onMove: { moveToDirect(id: info.persistenceIdentifier) },
                             onTogglePin: {
                                 audioEngine.unpinApp(info.persistenceIdentifier)
                             }
@@ -879,7 +912,8 @@ struct MenuBarPopupView: View {
                         name: info.displayName,
                         isIgnored: true,
                         isPinned: false,
-                        onToggleVisibility: { audioEngine.unignoreApp(info.persistenceIdentifier) },
+                        persistenceID: info.persistenceIdentifier,
+                        onMove: { audioEngine.unignoreApp(info.persistenceIdentifier) },
                         onTogglePin: {}
                     )
                 } else {
@@ -893,6 +927,39 @@ struct MenuBarPopupView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(isEditingDevicePriority && !isShown ? 0.5 : 1)
+    }
+
+    private func moveToDirect(id: String) {
+        for displayable in audioEngine.displayableApps {
+            switch displayable {
+            case .active(let app) where app.persistenceIdentifier == id:
+                audioEngine.ignoreApp(app)
+                return
+            case .pinnedInactive(let info) where info.persistenceIdentifier == id:
+                let hiddenInfo = IgnoredAppInfo(
+                    persistenceIdentifier: info.persistenceIdentifier,
+                    displayName: info.displayName,
+                    bundleID: info.bundleID
+                )
+                audioEngine.settingsManager.ignoreApp(id, info: hiddenInfo)
+                return
+            default:
+                continue
+            }
+        }
+    }
+
+    private func handleAppDrop(_ payloads: [String], target: AppSection) -> Bool {
+        let directIDs = Set(audioEngine.settingsManager.getIgnoredAppInfo().map(\.persistenceIdentifier))
+        guard let payload = payloads.first,
+              let action = AppSectionDrop.resolve(payload: payload, target: target, directIDs: directIDs) else { return false }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            switch action {
+            case .moveToDirect(let id): moveToDirect(id: id)
+            case .moveToApps(let id): audioEngine.unignoreApp(id)
+            }
+        }
+        return true
     }
 
     private func directActivity(for info: IgnoredAppInfo) -> String? {
@@ -1101,7 +1168,7 @@ struct MenuBarPopupView: View {
             wasEditingInputDevices = showingInputDevices
             editableDeviceOrder = showingInputDevices
                 ? audioEngine.prioritySortedInputDevices
-                : audioEngine.prioritySortedOutputDevices
+                : audioEngine.prioritySortedOutputEntries
             isEditingDevicePriority = true
         }
     }
@@ -1262,11 +1329,13 @@ struct MenuBarPopupView: View {
         // EQ and Metronome tabs have no navigable rows.
         let onDeviceTab = selectedTab.isDeviceTab
         let activeDevices = !onDeviceTab ? [] : (showingInputDevices ? sortedInputDevices : sortedDevices)
-        let navigableGroupIDs: [UUID] = (showingInputDevices || !onDeviceTab) ? [] : audioEngine.outputGroups
-            .filter { audioEngine.isOutputGroupAvailable($0) || audioEngine.activeOutputGroup?.id == $0.id }
-            .map(\.id)
+        let navigableGroupIDs: [UUID] = (showingInputDevices || !onDeviceTab) ? [] : outputListRows.compactMap {
+            if case .group(let group) = $0 { return group.id }
+            return nil
+        }
         navModel.syncOrder(
             groupIDs: navigableGroupIDs,
+            priorityOrder: audioEngine.settingsManager.devicePriorityOrder,
             activeDevices: activeDevices,
             appPersistenceIDs: onDeviceTab ? audioEngine.displayableApps.map(\.id) : [],
             isEditingPriority: isEditingDevicePriority
@@ -1623,5 +1692,35 @@ struct MenuBarPopupView: View {
             .foregroundStyle(DesignTokens.Colors.textTertiary)
             .font(DesignTokens.Typography.caption)
         }
+    }
+}
+
+// MARK: - App drop target
+
+private extension View {
+    /// Edit-mode drop target for app rows with an accent outline while a drag hovers.
+    func appDropTarget(
+        _ section: AppSection,
+        active: Binding<AppSection?>,
+        enabled: Bool,
+        handler: @escaping ([String], AppSection) -> Bool
+    ) -> some View {
+        self
+            .padding(DesignTokens.Spacing.xs)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
+                    .fill(DesignTokens.Colors.accentPrimary.opacity(enabled && active.wrappedValue == section ? 0.10 : 0))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
+                            .strokeBorder(DesignTokens.Colors.accentPrimary.opacity(enabled && active.wrappedValue == section ? 0.7 : 0), lineWidth: 1.5)
+                    )
+            )
+            .animation(DesignTokens.Animation.quick, value: active.wrappedValue)
+            .dropDestination(for: String.self) { items, _ in
+                active.wrappedValue = nil
+                return enabled && handler(items, section)
+            } isTargeted: { targeted in
+                if targeted { active.wrappedValue = section } else if active.wrappedValue == section { active.wrappedValue = nil }
+            }
     }
 }

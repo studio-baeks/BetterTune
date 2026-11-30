@@ -32,6 +32,11 @@ nonisolated protocol AudioHAL: Sendable {
 
     func streamCount(of device: AudioObjectID, scope: AudioScope) -> Int
     func firstOutputStreamIndex(of device: AudioObjectID) throws -> UInt
+    /// Channel count of each output stream, in stream order (a non-stacked aggregate presents
+    /// one IO buffer per entry, so this drives `LaneLayout`). Empty when the device has none.
+    func outputStreamChannelCounts(of device: AudioObjectID) -> [Int]
+    /// Preferred stereo pair, device-global and 0-based across all output streams.
+    func preferredStereoChannels(of device: AudioObjectID) -> (left: Int, right: Int)
     func nominalSampleRate(of device: AudioObjectID) throws -> Double
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32
     /// Device plus stream latency and safety offset in frames, for the given scope.

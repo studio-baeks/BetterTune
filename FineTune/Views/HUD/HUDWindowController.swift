@@ -26,6 +26,8 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
     var hideDelayOverride: Duration?
     var frameProvider: () -> NSRect? = { NSScreen.main?.visibleFrame ?? NSScreen.screens.first?.visibleFrame }
+    /// Tests replace it: the real check reads whatever app is in front on this Mac.
+    var isFullscreenProvider: (() -> Bool)?
     private(set) var showCallCount: Int = 0
     private(set) var showDidUpdatePanel: Bool = false
 
@@ -74,7 +76,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         showCallCount += 1
         showDidUpdatePanel = false
 
-        guard !isForegroundAppFullscreen() else {
+        guard !(isFullscreenProvider?() ?? isForegroundAppFullscreen()) else {
             logger.debug("Skipping HUD show: foreground app is fullscreen")
             return
         }

@@ -19,6 +19,10 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     let onToggleExpand: () -> Void
     let onToggleHidden: () -> Void
     var onIconSelect: ((String?) -> Void)? = nil
+    /// Output group rows reuse this row: the group's SF Symbol replaces the device glyph (no
+    /// picker), `caption` lists the members, and the info slot holds a pencil for the editor.
+    var groupSymbol: String? = nil
+    var caption: String? = nil
     @ViewBuilder let expandedContent: () -> ExpandedContent
 
     @State private var isInfoButtonHovered = false
@@ -69,10 +73,7 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             iconButton
 
             HStack(spacing: DesignTokens.Spacing.sm) {
-                Text(device.name)
-                    .font(DesignTokens.Typography.rowName)
-                    .lineLimit(1)
-                    .help(device.uid)
+                nameBlock
 
                 if isDefault {
                     Text("DEFAULT")
@@ -100,7 +101,39 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
     }
 
+    @ViewBuilder
+    private var nameBlock: some View {
+        if let caption {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(device.name)
+                    .font(DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                Text(caption)
+                    .font(DesignTokens.Typography.rowSubtitle)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .lineLimit(1)
+            }
+        } else {
+            Text(device.name)
+                .font(DesignTokens.Typography.rowName)
+                .lineLimit(1)
+                .help(device.uid)
+        }
+    }
+
+    @ViewBuilder
     private var iconButton: some View {
+        if let groupSymbol {
+            Image(systemName: groupSymbol)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.secondary)
+                .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
+        } else {
+            deviceIconButton
+        }
+    }
+
+    private var deviceIconButton: some View {
         Button {
             showingIconPicker = true
         } label: {
@@ -164,7 +197,7 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         .buttonStyle(.plain)
         .disabled(isDefault)
         .help(isDefault
-            ? "Cannot hide the default device"
+            ? (groupSymbol != nil ? "Cannot hide the group in use" : "Cannot hide the default device")
             : (isHidden ? "Show in main view" : "Hide from main view")
         )
         .accessibilityLabel(isHidden ? "Show in main view" : "Hide from main view")
@@ -175,7 +208,7 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             onToggleExpand()
         } label: {
             ZStack {
-                Image(systemName: "info.circle")
+                Image(systemName: groupSymbol == nil ? "info.circle" : "pencil")
                     .opacity(isExpanded ? 0 : 1)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
 
@@ -194,8 +227,12 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         }
         .buttonStyle(.plain)
         .onHover { isInfoButtonHovered = $0 }
-        .help(isExpanded ? "Close device inspector" : "Device inspector")
-        .accessibilityLabel(isExpanded ? "Close device inspector" : "Open device inspector")
+        .help(groupSymbol != nil
+            ? (isExpanded ? "Close editor" : "Edit group")
+            : (isExpanded ? "Close device inspector" : "Device inspector"))
+        .accessibilityLabel(groupSymbol != nil
+            ? (isExpanded ? "Close group editor" : "Edit group")
+            : (isExpanded ? "Close device inspector" : "Open device inspector"))
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isExpanded)
         .animation(DesignTokens.Animation.hover, value: isInfoButtonHovered)
     }

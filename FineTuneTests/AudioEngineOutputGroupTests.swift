@@ -346,6 +346,48 @@ struct AudioEngineOutputGroupTests {
         #expect(delays["c"] == nil)
     }
 
+    @Test("turning a group on taps the clock even while macOS still reports the old default")
+    func groupTapsClockBeforeDefaultListenerCatchesUp() async {
+        let fix = GroupFixture()
+        fix.volume.tracksDefaultChanges = false   // default listener lags: still "spk"
+        fix.engine.applyPersistedSettings()
+        let group = OutputGroup(name: "Desk", members: [GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], clockDeviceUID: "hp")
+        fix.engine.saveOutputGroup(group)
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["hp", "spk"] })
+        #expect(fix.tap?.tapSourceDeviceUID == "hp")
+    }
+
+    @Test("the clock stops where a member would leave 0…1, and offsets survive")
+    func volumeKeysKeepOffsetsWithinRange() async {
+        let fix = GroupFixture()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.5
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.8
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        // Headphones sit 0.3 above the clock, so the clock may only reach 0.7.
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.9
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.9)
+        #expect(abs((fix.volume.volumes[GroupFixture.speakers.id] ?? 0) - 0.7) < 1e-5)
+        #expect(abs((fix.volume.volumes[GroupFixture.headphones.id] ?? 0) - 1.0) < 1e-5)
+
+        // Back down: the 0.3 difference is still there.
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.2
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.2)
+        #expect(abs((fix.volume.volumes[GroupFixture.headphones.id] ?? 0) - 0.5) < 1e-5)
+    }
+
+    @Test("clock volume range from member offsets")
+    func clockVolumeRangeMath() {
+        #expect(AudioEngine.groupClockVolumeRange(offsets: [0.3]) == 0...0.7)
+        #expect(AudioEngine.groupClockVolumeRange(offsets: [-0.2, 0.1]) == 0.2...0.9)
+        #expect(AudioEngine.groupClockVolumeRange(offsets: []) == 0...1)
+        #expect(AudioEngine.groupClockVolumeRange(offsets: [-0.7, 0.6]) == nil)
+    }
+
     @Test("macOS volume keys on the clock device move every member by the same amount")
     func volumeKeysMoveWholeGroup() async {
         let fix = GroupFixture()
@@ -382,5 +424,95 @@ struct AudioEngineOutputGroupTests {
         fix.engine.deleteOutputGroup(group.id)
         #expect(fix.engine.outputGroups.isEmpty)
         #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk"] })
+    }
+
+    // MARK: Groups in the priority order
+
+    @Test("a new group enters the priority order at the top, deleting it removes the entry")
+    func priorityEntryLifecycle() {
+        let fix = GroupFixture()
+        fix.engine.registerNewDevicesInPriority()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        #expect(fix.settings.devicePriorityOrder.first == group.priorityEntry)
+        fix.engine.deleteOutputGroup(group.id)
+        #expect(!fix.settings.devicePriorityOrder.contains(group.priorityEntry))
+    }
+
+    @Test("a group above a device auto-activates when its members connect")
+    func groupAboveDeviceActivates() {
+        let fix = GroupFixture(connected: [GroupFixture.speakers])
+        fix.engine.applyPersistedSettings()
+        fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        #expect(fix.engine.activeOutputGroup == nil)
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.engine.activeOutputGroup != nil)
+    }
+
+    @Test("a device above the group wins when the members connect")
+    func deviceAboveGroupWins() {
+        let fix = GroupFixture(connected: [GroupFixture.speakers])
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.settings.setDevicePriorityOrder(["spk", group.priorityEntry, "hp"])
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.engine.activeOutputGroup == nil)
+        #expect(fix.volume.defaultDeviceUID == "spk")
+    }
+
+    @Test("a group with auto-activate off is skipped; manual selection still works")
+    func autoActivateOffSkipped() {
+        let fix = GroupFixture(connected: [GroupFixture.speakers])
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], autoActivate: false)
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.engine.activeOutputGroup == nil)
+        #expect(fix.engine.selectOutputGroup(group.id))
+    }
+
+    @Test("an unavailable group keeps its entry but is skipped by resolution and listing")
+    func unavailableGroupSkipped() {
+        let fix = GroupFixture(connected: [GroupFixture.speakers])
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp", deviceName: "Headphone Jack")])
+        #expect(fix.settings.devicePriorityOrder.contains(group.priorityEntry))
+        if case .device(let d)? = fix.engine.resolveOutputTarget() { #expect(d.uid == "spk") } else { Issue.record("expected a device") }
+        #expect(fix.engine.listedOutputGroups.isEmpty)
+        #expect(fix.engine.unavailableOutputGroups.map(\.id) == [group.id])
+        #expect(fix.engine.groupUnavailableReason(group) == "Headphone Jack not connected")
+        #expect(!fix.engine.prioritySortedOutputEntries.contains { $0.uid == group.priorityEntry })
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.engine.prioritySortedOutputEntries.first?.uid == group.priorityEntry)
+    }
+
+    @Test("reordering groups and devices together persists")
+    func reorderPersists() {
+        let fix = GroupFixture()
+        fix.engine.registerNewDevicesInPriority()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        let entries = fix.engine.prioritySortedOutputEntries.map(\.uid)
+        #expect(entries.first == group.priorityEntry)
+        let reordered = [entries[1], group.priorityEntry] + entries.dropFirst(2)
+        fix.settings.mergeDevicePriorityOrder(oldPriority: fix.settings.devicePriorityOrder, connectedOrder: reordered)
+        #expect(fix.engine.prioritySortedOutputEntries.map(\.uid) == reordered)
+    }
+
+    @Test("settings migration inserts groups without an entry at the top")
+    func migrationInsertsGroups() {
+        let a = OutputGroup(name: "A", members: [])
+        let b = OutputGroup(name: "B", members: [])
+        let stale = OutputGroup.priorityEntry(for: UUID())
+        let merged = SettingsManager.reconcileGroupEntries(["spk", stale, "hp"], groups: [a, b])
+        #expect(merged == [a.priorityEntry, b.priorityEntry, "spk", "hp"])
+        #expect(SettingsManager.reconcileGroupEntries([b.priorityEntry, "spk", a.priorityEntry], groups: [a, b]) == [b.priorityEntry, "spk", a.priorityEntry])
+    }
+
+    @Test("normal list interleaves groups with devices by priority")
+    func listRowsInterleave() {
+        let group = OutputGroup(name: "Desk", members: [])
+        let rows = OutputListRow.merge(
+            devices: [GroupFixture.speakers, GroupFixture.headphones],
+            groups: [group],
+            priorityOrder: ["spk", group.priorityEntry, "hp"]
+        )
+        #expect(rows.map(\.id) == ["spk", group.priorityEntry, "hp"])
     }
 }

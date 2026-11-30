@@ -131,6 +131,16 @@ nonisolated struct OutputGroup: Codable, Equatable, Hashable, Identifiable, Send
 
     static let defaultIconSymbol = "hifispeaker.2.fill"
 
+    /// How a group appears in the output priority order (next to device UIDs).
+    static let priorityEntryPrefix = "group:"
+    static func priorityEntry(for id: UUID) -> String { priorityEntryPrefix + id.uuidString }
+    var priorityEntry: String { Self.priorityEntry(for: id) }
+    /// The group id behind a priority entry, nil for a device UID.
+    static func id(fromPriorityEntry entry: String) -> UUID? {
+        guard entry.hasPrefix(priorityEntryPrefix) else { return nil }
+        return UUID(uuidString: String(entry.dropFirst(priorityEntryPrefix.count)))
+    }
+
     init(
         id: UUID = UUID(),
         name: String,

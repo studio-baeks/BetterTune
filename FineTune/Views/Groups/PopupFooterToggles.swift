@@ -1,9 +1,9 @@
 // FineTune/Views/Groups/PopupFooterToggles.swift
-// BetterTune: the two quick switches at the left of the popup footer.
+// BetterTune: the quick switches at the left of the popup footer.
 import SwiftUI
 
-/// "Loudness" (equal-loudness compensation) and "Leveler" (loudness equalization).
-/// Each persists its own setting and tells the engine.
+/// "Loudness" (equal-loudness compensation), "Leveler" (loudness equalization) and
+/// "Performance" (PS-5: stop all processing so instruments and DAWs play untouched).
 struct PopupFooterToggles: View {
     let audioEngine: AudioEngine
 
@@ -33,6 +33,18 @@ struct PopupFooterToggles: View {
                 audioEngine.settingsManager.appSettings = updated
                 audioEngine.setLoudnessEqualizationEnabled(enabled)
             }
+
+            let performance = audioEngine.isPerformanceModeActive
+            FooterToggleChip(
+                title: "Performance",
+                help: performance
+                    ? "Performance mode is on: BetterTune is not processing any audio"
+                    : "Performance mode: stop all processing so instruments and DAWs play untouched",
+                systemImage: performance ? "guitars.fill" : "guitars",
+                isOn: performance
+            ) { _ in
+                audioEngine.togglePerformanceMode()
+            }
         }
     }
 }
@@ -41,6 +53,8 @@ struct PopupFooterToggles: View {
 struct FooterToggleChip: View {
     let title: String
     let help: String
+    /// Shown in place of the status dot (accent-coloured while on).
+    var systemImage: String? = nil
     let isOn: Bool
     let onToggle: (Bool) -> Void
 
@@ -51,9 +65,15 @@ struct FooterToggleChip: View {
             onToggle(!isOn)
         } label: {
             HStack(spacing: 5) {
-                Circle()
-                    .fill(isOn ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textQuaternary)
-                    .frame(width: 6, height: 6)
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isOn ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary)
+                } else {
+                    Circle()
+                        .fill(isOn ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textQuaternary)
+                        .frame(width: 6, height: 6)
+                }
                 Text(title)
             }
             .font(DesignTokens.Typography.caption)
