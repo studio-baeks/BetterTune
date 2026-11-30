@@ -43,6 +43,12 @@ enum VolumeMapping {
         return Double(sqrt(min(gain, 1.0)))
     }
 
+    /// True when a locally held slider override no longer matches the gain the model reports,
+    /// i.e. the gain was changed from somewhere else (keys, hotkeys, URL commands, resets).
+    static func isOverrideStale(override: Double, gain: Float) -> Bool {
+        abs(sliderToGain(override) - gain) > 1e-4
+    }
+
     /// `.software` is linear PCM; `.hardware` / `.ddc` scalars are already audio-tapered
     /// by the driver/firmware (see the top-level docstring on this enum).
     static func sliderFraction(forSystemGain gain: Float, tier: VolumeControlTier) -> Double {

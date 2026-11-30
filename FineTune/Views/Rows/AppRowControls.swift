@@ -26,6 +26,7 @@ struct AppRowControls: View {
     var isRowFocused: Bool = false
 
     @State private var dragOverrideValue: Double?
+    @State private var isDraggingSlider = false
     @State private var isEQButtonHovered = false
 
     private var sliderValue: Double {
@@ -84,6 +85,7 @@ struct AppRowControls: View {
                 value: sliderBinding,
                 showUnityMarker: false,
                 onEditingChanged: { editing in
+                    isDraggingSlider = editing
                     if !editing {
                         dragOverrideValue = nil
                     }
@@ -92,6 +94,14 @@ struct AppRowControls: View {
             .frame(width: DesignTokens.Dimensions.sliderWidth)
             .opacity(showMutedIcon ? 0.5 : 1.0)
             .scrollWheelStep(sliderBinding, in: 0.0...1.0)
+            .onChange(of: volume) { _, newVolume in
+                // Scroll-wheel changes never end an editing session, so drop an override
+                // that an outside change (keys, hotkeys, URL) has made stale.
+                if !isDraggingSlider, let override = dragOverrideValue,
+                   VolumeMapping.isOverrideStale(override: override, gain: newVolume) {
+                    dragOverrideValue = nil
+                }
+            }
 
             // Editable volume percentage (shows slider position, not raw gain)
             EditablePercentage(

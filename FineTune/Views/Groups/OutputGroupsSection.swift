@@ -271,6 +271,7 @@ struct OutputGroupRow<Expanded: View>: View {
     @ViewBuilder let expandedContent: () -> Expanded
 
     @State private var dragOverrideValue: Double?
+    @State private var isDraggingSlider = false
 
     private var sliderValue: Double {
         dragOverrideValue ?? VolumeMapping.gainToSlider(masterVolume)
@@ -344,12 +345,19 @@ struct OutputGroupRow<Expanded: View>: View {
                     value: sliderBinding,
                     showUnityMarker: false,
                     onEditingChanged: { editing in
+                        isDraggingSlider = editing
                         if !editing { dragOverrideValue = nil }
                     }
                 )
                 .frame(width: DesignTokens.Dimensions.sliderWidth)
                 .opacity(showMutedIcon ? 0.5 : 1)
                 .scrollWheelStep(sliderBinding, in: 0.0...1.0)
+                .onChange(of: masterVolume) { _, newVolume in
+                    if !isDraggingSlider, let override = dragOverrideValue,
+                       VolumeMapping.isOverrideStale(override: override, gain: newVolume) {
+                        dragOverrideValue = nil
+                    }
+                }
 
                 EditablePercentage(
                     percentage: Binding(
