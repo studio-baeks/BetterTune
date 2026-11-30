@@ -271,8 +271,9 @@ struct FineTuneApp: App {
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
-        ) { [settings, monitor, accessibilityService, hud, coordinator] _ in
+        ) { [settings, monitor, accessibilityService, hud, coordinator, engine] _ in
             MainActor.assumeIsolated {
+                engine.shutdown()
                 coordinator.stop()
                 monitor.stop()
                 accessibilityService.stop()

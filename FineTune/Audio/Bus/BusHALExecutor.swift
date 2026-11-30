@@ -12,6 +12,12 @@ import os
 /// deterministic state machine) or a manual executor that releases jobs one at a time.
 nonisolated protocol BusHALExecutor: AnyObject, Sendable {
     func run<T: Sendable>(_ work: @escaping @Sendable () -> T, completion: @escaping @MainActor (T) -> Void)
+    /// Blocks until every job submitted so far has run (app quit); a no-op for inline executors.
+    func drain()
+}
+
+extension BusHALExecutor {
+    func drain() {}
 }
 
 /// Runs the work and the completion immediately, on the caller (main actor).
@@ -30,6 +36,8 @@ nonisolated final class QueueBusHALExecutor: BusHALExecutor {
     init(label: String = "bus-hal") {
         queue = DispatchQueue(label: label, qos: .utility)
     }
+
+    func drain() { queue.sync {} }
 
     func run<T: Sendable>(_ work: @escaping @Sendable () -> T, completion: @escaping @MainActor (T) -> Void) {
         queue.async {

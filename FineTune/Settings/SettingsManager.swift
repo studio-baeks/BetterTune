@@ -105,7 +105,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 16
+        var version: Int = 17
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -174,6 +174,8 @@ final class SettingsManager {
         var effectChains: [String: [AUSlotState]] = [:] // EffectsLocation.key → slots in order
         var effectsBypassed: Bool = false              // global A/B: bypass every AU chain
         var metronome: MetronomeSettings = MetronomeSettings()
+        /// App persistence id -> output group the app plays on (mix-bus engine; legacy ignores it).
+        var appGroupRoutes: [String: UUID] = [:]
 
         init() {}
 
@@ -253,6 +255,7 @@ final class SettingsManager {
             effectChains = rawChains.filter { EffectsLocation(key: $0.key) != nil }
             effectsBypassed = try c.decodeIfPresent(Bool.self, forKey: .effectsBypassed) ?? false
             metronome = (try? c.decodeIfPresent(MetronomeSettings.self, forKey: .metronome)) ?? MetronomeSettings()
+            appGroupRoutes = (try? c.decodeIfPresent([String: UUID].self, forKey: .appGroupRoutes)) ?? [:]
         }
     }
 
@@ -909,6 +912,7 @@ final class SettingsManager {
         settings.outputDevicePriority.removeAll { $0 == entry }
         settings.hiddenOutputDeviceUIDs.remove(entry)
         if settings.activeOutputGroupID == id { settings.activeOutputGroupID = nil }
+        settings.appGroupRoutes = settings.appGroupRoutes.filter { $0.value != id }
         scheduleSave()
     }
 
@@ -1000,6 +1004,7 @@ final class SettingsManager {
         let value = balance.isFinite ? min(max(balance, -1), 1) : 0
         if abs(value) < 0.0001 { settings.appBalance.removeValue(forKey: identifier) } else { settings.appBalance[identifier] = value }
         scheduleSave()
+        onEffectsChanged?()
     }
 
     func deviceBalance(for deviceUID: String) -> Float { settings.deviceBalance[deviceUID] ?? 0 }
@@ -1008,12 +1013,33 @@ final class SettingsManager {
         let value = balance.isFinite ? min(max(balance, -1), 1) : 0
         if abs(value) < 0.0001 { settings.deviceBalance.removeValue(forKey: deviceUID) } else { settings.deviceBalance[deviceUID] = value }
         scheduleSave()
+        onEffectsChanged?()
     }
 
     func isAppLevelerEnabled(for identifier: String) -> Bool { settings.appLevelerEnabled[identifier] ?? false }
 
     func setAppLevelerEnabled(_ enabled: Bool, for identifier: String) {
         if enabled { settings.appLevelerEnabled[identifier] = true } else { settings.appLevelerEnabled.removeValue(forKey: identifier) }
+        scheduleSave()
+        onEffectsChanged?()
+    }
+
+    // MARK: - BetterTune: per-app output group routes
+
+    /// Called after balance and leveler settings change, which only the mix-bus engine renders.
+    @ObservationIgnored var onEffectsChanged: (() -> Void)?
+
+    /// The output group this app is routed to, if that group still exists.
+    func appGroupRoute(for identifier: String) -> UUID? {
+        settings.appGroupRoutes[identifier].flatMap { id in settings.outputGroups.contains { $0.id == id } ? id : nil }
+    }
+
+    var appGroupRoutes: [String: UUID] {
+        settings.appGroupRoutes.filter { entry in settings.outputGroups.contains { $0.id == entry.value } }
+    }
+
+    func setAppGroupRoute(_ groupID: UUID?, for identifier: String) {
+        if let groupID { settings.appGroupRoutes[identifier] = groupID } else { settings.appGroupRoutes.removeValue(forKey: identifier) }
         scheduleSave()
     }
 

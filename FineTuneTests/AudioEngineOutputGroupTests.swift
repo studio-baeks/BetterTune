@@ -358,38 +358,8 @@ struct AudioEngineOutputGroupTests {
         #expect(fix.tap?.tapSourceDeviceUID == "hp")
     }
 
-    @Test("the clock stops where a member would leave 0…1, and offsets survive")
-    func volumeKeysKeepOffsetsWithinRange() async {
-        let fix = GroupFixture()
-        fix.volume.volumes[GroupFixture.speakers.id] = 0.5
-        fix.volume.volumes[GroupFixture.headphones.id] = 0.8
-        fix.engine.applyPersistedSettings()
-        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
-        fix.engine.activateOutputGroup(group.id)
-        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
-
-        // Headphones sit 0.3 above the clock, so the clock may only reach 0.7.
-        fix.volume.volumes[GroupFixture.speakers.id] = 0.9
-        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.9)
-        #expect(abs((fix.volume.volumes[GroupFixture.speakers.id] ?? 0) - 0.7) < 1e-5)
-        #expect(abs((fix.volume.volumes[GroupFixture.headphones.id] ?? 0) - 1.0) < 1e-5)
-
-        // Back down: the 0.3 difference is still there.
-        fix.volume.volumes[GroupFixture.speakers.id] = 0.2
-        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.2)
-        #expect(abs((fix.volume.volumes[GroupFixture.headphones.id] ?? 0) - 0.5) < 1e-5)
-    }
-
-    @Test("clock volume range from member offsets")
-    func clockVolumeRangeMath() {
-        #expect(AudioEngine.groupClockVolumeRange(offsets: [0.3]) == 0...0.7)
-        #expect(AudioEngine.groupClockVolumeRange(offsets: [-0.2, 0.1]) == 0.2...0.9)
-        #expect(AudioEngine.groupClockVolumeRange(offsets: []) == 0...1)
-        #expect(AudioEngine.groupClockVolumeRange(offsets: [-0.7, 0.6]) == nil)
-    }
-
-    @Test("macOS volume keys on the clock device move every member by the same amount")
-    func volumeKeysMoveWholeGroup() async {
+    @Test("members share one volume: turning on aligns them, any member moves all")
+    func groupMembersShareOneVolume() async {
         let fix = GroupFixture()
         fix.volume.volumes[GroupFixture.speakers.id] = 0.5
         fix.volume.volumes[GroupFixture.headphones.id] = 0.3
@@ -397,20 +367,22 @@ struct AudioEngineOutputGroupTests {
         let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
         fix.engine.activateOutputGroup(group.id)
         #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+        // Turning on aligns the members to the clock (speakers).
+        #expect(fix.volume.volumes[GroupFixture.headphones.id] == 0.5)
 
+        // The volume keys move the clock: every member follows to the same value.
         fix.volume.volumes[GroupFixture.speakers.id] = 0.6
         fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.6)
-        let call = fix.volume.setVolumeCalls.last
-        #expect(call?.deviceID == GroupFixture.headphones.id)
-        #expect(abs((call?.volume ?? 0) - 0.4) < 1e-5)
+        #expect(fix.volume.volumes[GroupFixture.headphones.id] == 0.6)
 
-        // A member's own change is not mirrored back.
-        let before = fix.volume.setVolumeCalls.count
+        // Moving another member moves the clock too.
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.2
         fix.volume.onVolumeChanged?(GroupFixture.headphones.id, 0.2)
-        #expect(fix.volume.setVolumeCalls.count == before)
+        #expect(fix.volume.volumes[GroupFixture.speakers.id] == 0.2)
 
-        fix.volume.onMuteChanged?(GroupFixture.speakers.id, true)
-        #expect(fix.volume.setMuteCalls.last?.deviceID == GroupFixture.headphones.id)
+        // Mute from any member mutes every member.
+        fix.volume.onMuteChanged?(GroupFixture.headphones.id, true)
+        #expect(fix.volume.setMuteCalls.last?.deviceID == GroupFixture.speakers.id)
         #expect(fix.volume.setMuteCalls.last?.muted == true)
     }
 

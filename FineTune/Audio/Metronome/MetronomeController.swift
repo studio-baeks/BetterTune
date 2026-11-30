@@ -9,6 +9,17 @@ protocol MetronomeProviding: AnyObject {
     var metronome: MetronomeController { get }
 }
 
+/// The mix-bus engine's way to play the metronome: through the system bus, so groups, lane
+/// delays and mutes apply (design 12 S8).
+@MainActor
+protocol BusMetronomeOutput: AnyObject {
+    /// Feeds `render` into the system bus. False when no live bus can carry it.
+    func startBusInternal(_ render: @escaping BusInternalFeeder.Render) -> Bool
+    func stopBusInternal()
+    /// The bus is still carrying the sound that was started.
+    var busInternalIsLive: Bool { get }
+}
+
 @Observable
 @MainActor
 final class MetronomeController {
@@ -22,7 +33,7 @@ final class MetronomeController {
         didSet {
             guard settings != oldValue else { return }
             settingsManager.metronomeSettings = settings
-            engine?.state.apply(settings)
+            renderState.apply(settings)
             if settings.outputDeviceUID != oldValue.outputDeviceUID, isRunning { restart() }
         }
     }
@@ -32,6 +43,11 @@ final class MetronomeController {
     @ObservationIgnored private var engine: MetronomeEngine?
     @ObservationIgnored private var pollTimer: Timer?
     @ObservationIgnored private var lastSerial = 0
+    @ObservationIgnored private let renderState = MetronomeRenderState()
+    @ObservationIgnored private lazy var busRenderer = MetronomeBusRenderer(state: renderState)
+    @ObservationIgnored private var playsOnBus = false
+    /// Set while the mix-bus engine runs: the metronome plays through the system bus.
+    @ObservationIgnored weak var busOutput: (any BusMetronomeOutput)?
 
     init(settingsManager: SettingsManager) {
         self.settingsManager = settingsManager
@@ -42,9 +58,7 @@ final class MetronomeController {
 
     func start() {
         guard !isRunning else { return }
-        let engine = self.engine ?? makeEngine()
-        self.engine = engine
-        guard engine.start(deviceUID: settings.outputDeviceUID, settings: settings) else { return }
+        guard startOutput() else { return }
         isRunning = true
         lastSerial = 0
         beginPolling()
@@ -53,7 +67,7 @@ final class MetronomeController {
     func stop() {
         guard isRunning else { return }
         endPolling()
-        engine?.stop()
+        stopOutput()
         isRunning = false
         currentBeat = nil
     }
@@ -63,16 +77,46 @@ final class MetronomeController {
     func setRunning(_ on: Bool) { on ? start() : stop() }
 
     private func restart() {
-        engine?.stop()
-        guard let engine, engine.start(deviceUID: settings.outputDeviceUID, settings: settings) else {
+        guard startOutput() else {
             endPolling(); isRunning = false; currentBeat = nil
             return
         }
         lastSerial = 0
     }
 
+    /// Bus first (default output, bus live), else the metronome's own AVAudioEngine (a specific
+    /// device, legacy mode, or no live bus).
+    private func startOutput() -> Bool {
+        stopOutput()
+        if settings.outputDeviceUID == nil, let busOutput {
+            renderState.apply(settings)
+            let renderer = busRenderer
+            if busOutput.startBusInternal({ mono, frames, rate in
+                renderer.render(mono: mono, frames: frames, sampleRate: rate)
+            }) {
+                playsOnBus = true
+                return true
+            }
+        }
+        let engine = self.engine ?? makeEngine()
+        self.engine = engine
+        return engine.start(deviceUID: settings.outputDeviceUID, settings: settings)
+    }
+
+    private func stopOutput() {
+        if playsOnBus { busOutput?.stopBusInternal(); playsOnBus = false }
+        engine?.stop()
+    }
+
+    /// The bus engine appeared, went away, or its system bus changed: re-pick the output.
+    func busRouteChanged() {
+        guard isRunning else { return }
+        if playsOnBus, busOutput?.busInternalIsLive == true { return }
+        restart()
+    }
+
     private func makeEngine() -> MetronomeEngine {
-        let engine = MetronomeEngine()
+        let engine = MetronomeEngine(state: renderState)
         engine.onConfigurationChange = { [weak self] in
             guard let self, self.isRunning else { return }
             self.restart()
@@ -117,7 +161,7 @@ final class MetronomeController {
     }
 
     private func pollBeat() {
-        guard let state = engine?.state else { return }
+        let state = renderState
         let serial = state.beatSerial.load(ordering: .acquiring)
         guard serial != lastSerial else { return }
         lastSerial = serial

@@ -1,0 +1,366 @@
+// FineTune/Audio/Engine/AudioEngine+Bus.swift
+// BetterTune: runs AudioEngine on the mix-bus engine (design 8, 12 S8/S9, 13).
+//
+// In bus mode the engine only produces desired state: `busSync()` turns devices, default
+// output, active group, apps, direct apps, performance mode and routes into a `BusPlannerInput`
+// and the DSP parameters of every app, device lane and the master into a `BusEngineState`.
+// No tap is created here; the `BusController` owns every tap and aggregate.
+import AudioToolbox
+import Foundation
+import os
+
+extension AudioEngine {
+    // MARK: Mode
+
+    var isBusMode: Bool { busHost != nil && !busDraining }
+
+    /// The mode the settings ask for, after the availability flag and `--legacy-engine`.
+    var desiredEngineMode: EngineMode {
+        busAvailability() ? settingsManager.appSettings.engineMode : .legacy
+    }
+
+    /// Legacy taps exist when the bus engine is off, and for apps whose bus fell back to L4.
+    func legacyTapsAllowed(for pid: pid_t) -> Bool {
+        guard busHost != nil else { return true }
+        return busFallback.values.contains { $0.contains(pid) }
+    }
+
+    /// The Settings picker (or `start()`) changed the engine mode.
+    func engineModeChanged() { applyEngineMode() }
+
+    func applyEngineMode() {
+        guard !busDraining else { return }  // re-checked when the drain finishes
+        let wantsBus = desiredEngineMode == .bus
+        if wantsBus && busHost == nil {
+            enterBusMode()
+        } else if !wantsBus && busHost != nil {
+            leaveBusMode()
+        }
+    }
+
+    private func enterBusMode() {
+        logger.info("Engine mode: mix bus")
+        // Invariant I6: the legacy engine is gone before the bus builds anything.
+        stopHealthMonitor()
+        for tap in taps.values { tap.invalidate() }
+        taps.removeAll()
+        appliedPIDs.removeAll()
+        let host = busHostFactory()
+        host.onFallbackToLegacy = { [weak self] key in self?.busFellBack(key) }
+        host.onDirect = { [weak self] key in self?.busWentDirect(key) }
+        host.onDefaultOutputChange = { [weak self] _ in self?.busSync() }
+        host.onInternalRouteChanged = { [weak self] in self?.metronome.busRouteChanged() }
+        busHost = host
+        metronome.busOutput = self
+        applyPersistedSettings()
+        metronome.busRouteChanged()
+    }
+
+    /// Fades the buses out (an empty plan), waits until every HAL object is gone, then builds
+    /// the legacy engine (I6: one engine at a time).
+    private func leaveBusMode() {
+        guard let host = busHost else { return }
+        logger.info("Engine mode: leaving mix bus")
+        busDraining = true
+        host.stopInternal()
+        host.apply(BusEngineState())
+        drainBus(host, waited: 0, shutDown: false)
+    }
+
+    private func drainBus(_ host: BusEngineHost, waited: Double, shutDown: Bool) {
+        let step = 0.05
+        _ = scheduler.schedule(after: step) { [weak self] in
+            guard let self, self.busHost === host else { return }
+            let gone = !host.hasLivePlans && host.isQuiescent
+            if !shutDown {
+                if gone || waited >= 3 {
+                    host.shutdown()
+                    self.drainBus(host, waited: 0, shutDown: true)
+                } else {
+                    self.drainBus(host, waited: waited + step, shutDown: false)
+                }
+            } else if host.isQuiescent || waited >= 3 {
+                self.finishLeavingBus()
+            } else {
+                self.drainBus(host, waited: waited + step, shutDown: true)
+            }
+        }
+    }
+
+    private func finishLeavingBus() {
+        busHost = nil
+        busDraining = false
+        busFallback.removeAll()
+        metronome.busOutput = nil
+        metronome.busRouteChanged()
+        applyEngineMode()  // the setting may have flipped again while draining
+        if busHost == nil {
+            applyPersistedSettings()
+            if permission.status == .authorized, !performanceState.isActive { startHealthMonitor() }
+        }
+    }
+
+    /// Destroys the bus engine at once (engine stop, app quit).
+    func tearDownBusImmediately() {
+        guard let host = busHost else { return }
+        host.shutdown(blocking: true)
+        busHost = nil
+        busDraining = false
+        busFallback.removeAll()
+        metronome.busOutput = nil
+        metronome.busRouteChanged()
+    }
+
+    // MARK: Ladder callbacks
+
+    /// L4: the bus is torn down; its apps get legacy taps (I6 holds because the controller
+    /// reports after teardown).
+    private func busFellBack(_ key: BusKey) {
+        guard let host = busHost, !busDraining else { return }
+        let result = host.controller.lastResult
+        var pids: Set<pid_t> = []
+        for app in apps {
+            switch result.dispositions[BusAppIdentity(app.persistenceIdentifier)] {
+            case .slot(let k)?, .rest(let k)?, .overflow(let k)?:
+                if k == key { pids.insert(app.id) }
+            default: break
+            }
+        }
+        busFallback[key] = pids
+        appliedPIDs.subtract(pids)
+        applyPersistedSettings()
+        let tapped = pids.filter { taps[$0] != nil }
+        if tapped.isEmpty { host.controller.reportLegacyFailed(key) }
+        logger.warning("Bus \(key.description, privacy: .public) fell back to legacy taps for \(tapped.count) app(s)")
+    }
+
+    /// L5: leave the bus's apps untapped (audio plays raw).
+    private func busWentDirect(_ key: BusKey) {
+        releaseFallback(key)
+        logger.error("Bus \(key.description, privacy: .public) is direct: apps play untapped")
+    }
+
+    private func releaseFallback(_ key: BusKey) {
+        for pid in busFallback.removeValue(forKey: key) ?? [] {
+            taps.removeValue(forKey: pid)?.invalidate()
+            appliedPIDs.remove(pid)
+        }
+    }
+
+    // MARK: Sync
+
+    /// Recomputes desired state and hands it to the bus engine. Cheap; the controller debounces.
+    func busSync() {
+        guard let host = busHost, !busDraining else { return }
+        for key in busFallback.keys where host.controller.statuses.first(where: { $0.key == key })?.level != .legacy {
+            releaseFallback(key)
+        }
+        host.apply(makeBusState())
+    }
+
+    // MARK: State
+
+    func busTransport(of device: AudioDevice) -> BusTransport {
+        switch device.id.readTransportType() {
+        case .builtIn: return .builtIn
+        case .usb, .thunderbolt, .hdmi, .displayPort: return .wired
+        case .airPlay: return .airPlay
+        case .bluetooth, .bluetoothLE: return .bluetooth
+        default: return .other
+        }
+    }
+
+    /// The group whose member settings apply to devices of the system bus.
+    private func busActiveGroupInput() -> BusGroupInput? {
+        guard activeOutputGroup != nil, let defaultUID = deviceVolumeMonitor.defaultDeviceUID else { return nil }
+        let uids = followDefaultOutputUIDs(defaultUID: defaultUID)
+        guard uids.count > 1 else { return nil }
+        return BusGroupInput(memberUIDs: uids, clockUID: uids[0])
+    }
+
+    /// Connected members of a group, clock first.
+    func busConnectedMembers(of group: OutputGroup) -> [String] {
+        group.resolvedOutputUIDs(isConnected: isDeviceConnected, isBuiltIn: isBuiltInDevice, isBluetooth: isBluetoothDevice)
+    }
+
+    /// Process ids of an app: its own pid plus the pids of its helper process objects.
+    private func busProcessIDs(of app: AudioApp) -> [BusProcessID] {
+        var pids: Set<BusProcessID> = [BusProcessID(app.id)]
+        for object in app.processObjectIDs {
+            if let pid = try? object.readProcessPID() { pids.insert(BusProcessID(pid)) }
+        }
+        return pids.sorted()
+    }
+
+    private func busRoute(for app: AudioApp) -> BusAppRoute {
+        if let groupID = settingsManager.appGroupRoute(for: app.persistenceIdentifier),
+           let group = settingsManager.outputGroup(id: groupID) {
+            let uids = busConnectedMembers(of: group)
+            if !uids.isEmpty { return .deviceSet(Set(uids)) }
+        }
+        if getDeviceSelectionMode(for: app) == .multi {
+            let uids = getSelectedDeviceUIDs(for: app).filter { deviceMonitor.device(for: $0) != nil }
+            if !uids.isEmpty { return .deviceSet(uids) }
+        }
+        if followsDefault.contains(app.id) { return .followDefault }
+        if let uid = appDeviceRouting[app.id] { return .device(uid) }
+        return .followDefault
+    }
+
+    private func busAppIsConfigured(_ app: AudioApp) -> Bool {
+        let id = app.persistenceIdentifier
+        return volumeState.getVolume(for: app.id) != 1 || volumeState.getMute(for: app.id)
+            || volumeState.getBoost(for: app.id) != .x1
+            || settingsManager.getEQSettings(for: id).isEnabled
+            || settingsManager.appBalance(for: id) != 0
+            || settingsManager.isAppLevelerEnabled(for: id)
+            || !(settingsManager.isFollowingDefault(for: id))
+            || settingsManager.appGroupRoute(for: id) != nil
+    }
+
+    static let busSelfIdentity = BusAppIdentity("__self__")
+
+    func makeBusState() -> BusEngineState {
+        var state = BusEngineState()
+        guard permission.status == .authorized else { return state }
+
+        let outputs = outputDevices.filter { isAliveCheck($0.id) }
+        var input = BusPlannerInput()
+        input.devices = outputs.map { BusDeviceInfo(uid: $0.uid, transport: busTransport(of: $0)) }
+        input.defaultOutputUID = deviceVolumeMonitor.defaultDeviceUID
+        input.activeGroup = busActiveGroupInput()
+        input.includeSystemSounds = input.activeGroup != nil ? (activeOutputGroup?.includeSystemSounds ?? true) : true
+        input.performanceMode = performanceState.isActive
+
+        // BetterTune's own process is never tapped (its sounds enter through the internal source).
+        var planned: [BusAppInput] = [BusAppInput(identity: Self.busSelfIdentity, processIDs: [BusProcessID(ownProcessID)])]
+        var direct: Set<BusAppIdentity> = [Self.busSelfIdentity]
+        var autoDirect: Set<BusAppIdentity> = []
+        for app in apps {
+            let identity = BusAppIdentity(app.persistenceIdentifier)
+            planned.append(BusAppInput(
+                identity: identity, processIDs: busProcessIDs(of: app), route: busRoute(for: app),
+                isConfigured: busAppIsConfigured(app), hasRecentAudio: true, isListed: true))
+            if settingsManager.isIgnored(app.persistenceIdentifier) { direct.insert(identity) }
+            if isAutoDirect(app) { autoDirect.insert(identity) }
+            state.apps[identity] = busAppState(app)
+        }
+        input.apps = planned
+        input.directApps = direct
+        input.autoDirectApps = autoDirect
+        state.input = input
+
+        // Master: the group master volume applies only while a group is engaged.
+        var master = MasterDSPState()
+        if input.activeGroup != nil {
+            master.volume = settingsManager.masterVolume
+            master.isMuted = settingsManager.isMasterMuted
+        }
+        master.groupVolume = isDuckedForTestTone ? 0 : 1
+        master.eq = settingsManager.masterEQ
+        master.leveler.enabled = settingsManager.appSettings.loudnessEqualizationEnabled
+        state.master = master
+
+        for device in outputs { state.lanes[device.uid] = busLane(for: device) }
+        return state
+    }
+
+    private func busAppState(_ app: AudioApp) -> AppDSPState {
+        let id = app.persistenceIdentifier
+        var s = AppDSPState()
+        s.volume = volumeState.getVolume(for: app.id)
+        s.boost = volumeState.getBoost(for: app.id).rawValue
+        s.isMuted = volumeState.getMute(for: app.id)
+        s.balance = settingsManager.appBalance(for: id)
+        s.eq = settingsManager.getEQSettings(for: id)
+        s.leveler.enabled = settingsManager.isAppLevelerEnabled(for: id)
+        return s
+    }
+
+    /// The group whose member settings apply to `uid`: the engaged group, else a group an app
+    /// is routed to.
+    private func busGroup(containing uid: String) -> (group: OutputGroup, isActive: Bool)? {
+        if let active = activeOutputGroup, isOutputGroupEngaged, active.memberUIDs.contains(uid) { return (active, true) }
+        for groupID in Set(settingsManager.appGroupRoutes.values) {
+            if let group = settingsManager.outputGroup(id: groupID), group.memberUIDs.contains(uid) { return (group, false) }
+        }
+        return nil
+    }
+
+    private func busLane(for device: AudioDevice) -> LaneDSPState {
+        let uid = device.uid
+        let found = busGroup(containing: uid)
+        let member = found?.group.member(for: uid)
+        var lane = LaneSettings()
+        lane.delayMs = member?.delayMs ?? 0
+        lane.channelMode = member?.channelMode ?? .stereo
+        lane.invertPolarity = member?.invertPolarity ?? false
+        var gain = member?.trimGain ?? 1
+        if member?.isMuted == true { gain = 0 }
+        if found?.isActive == true, let solo = soloedDeviceUID, solo != uid,
+           found?.group.memberUIDs.contains(solo) == true { gain = 0 }
+        let deviceVolume = deviceVolumeMonitor.volumes[device.id] ?? 1
+        if outputVolumeBackend(for: device.id) == .software {
+            gain *= deviceVolumeMonitor.outputProcessingGain(for: device.id)
+        }
+        lane.gain = gain
+        lane.deviceEQ = settingsManager.deviceEQ(for: uid)
+        lane.autoEQProfile = autoEQProfileForActivation(deviceUID: uid)
+        lane.autoEQPreampEnabled = settingsManager.autoEQPreampEnabled
+        lane.loudnessCompensationEnabled = settingsManager.appSettings.loudnessCompensationEnabled
+        lane.loudnessVolume = deviceVolume * (found?.isActive == true ? groupMasterGain : 1)
+        var state = LaneDSPState()
+        state.settings = lane
+        state.balance = settingsManager.deviceBalance(for: uid)
+        return state
+    }
+
+    // MARK: Group routes (per-app route to an output group)
+
+    /// Routes `app` to an output group (nil = back to System Audio). Works in both engines'
+    /// settings; only the bus engine plays it (legacy ignores the route).
+    func setGroupRoute(for app: AudioApp, groupID: UUID?) {
+        settingsManager.setAppGroupRoute(groupID, for: app.persistenceIdentifier)
+        busSync()
+    }
+
+    func groupRoute(for app: AudioApp) -> UUID? {
+        settingsManager.appGroupRoute(for: app.persistenceIdentifier)
+    }
+
+    /// Devices for an app row's output menu: in bus mode the available output groups come first.
+    func appRouteChoices(devices: [AudioDevice]) -> [AudioDevice] {
+        guard isBusMode else { return devices }
+        let groups = outputGroups.filter { isOutputGroupAvailable($0) }.map(AudioDevice.groupPlaceholder)
+        return groups + devices
+    }
+
+    /// Help text of the routing subtitle when the app plays on an output group.
+    func routeHelp(for app: AudioApp) -> String? {
+        guard let id = groupRoute(for: app), let group = settingsManager.outputGroup(id: id) else { return nil }
+        guard let ms = groupRouteExtraLatencyMs(group) else { return "Plays on \"\(group.name)\"" }
+        return "Plays on \"\(group.name)\". Adds up to \(Int(ms.rounded())) ms of latency (device alignment)."
+    }
+
+    /// Extra latency the route to `group` adds: the largest member delay (PDC holds every
+    /// other member back to the slowest one), nil when the group has no delays.
+    func groupRouteExtraLatencyMs(_ group: OutputGroup) -> Double? {
+        let delay = group.members.map(\.delayMs).max() ?? 0
+        return delay > 0 ? delay : nil
+    }
+}
+
+// MARK: - Metronome and test signal on the bus
+
+extension AudioEngine: BusMetronomeOutput {
+    /// Feeds `render` into the system bus. False when the bus is not live (the metronome then
+    /// plays through its own AVAudioEngine).
+    func startBusInternal(_ render: @escaping BusInternalFeeder.Render) -> Bool {
+        guard isBusMode, let host = busHost else { return false }
+        return host.startInternal(render)
+    }
+
+    func stopBusInternal() { busHost?.stopInternal() }
+
+    var busInternalIsLive: Bool { busHost?.isInternalActive == true && busHost?.canPlayInternal == true }
+}

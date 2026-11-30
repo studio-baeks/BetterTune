@@ -32,8 +32,8 @@ nonisolated enum EffectsGating {
 
     static func displayName(_ mode: EngineMode) -> String {
         switch mode {
-        case .legacy: "Classic (per-app)"
-        case .bus: "Mix bus"
+        case .legacy: "Legacy"
+        case .bus: BusEngineAvailability.isReady ? "Mix bus" : "Mix bus (beta)"
         }
     }
 

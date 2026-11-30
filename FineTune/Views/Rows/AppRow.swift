@@ -13,6 +13,8 @@ struct AppRow: View {
     let selectedDeviceUIDs: Set<String>  // For multi mode
     let isFollowingDefault: Bool
     let defaultDeviceUID: String?
+    /// Help text of the routing subtitle (the extra latency of a route to an output group).
+    let routeHelp: String?
     let deviceSelectionMode: DeviceSelectionMode
     let isMutedExternal: Bool  // Mute state from AudioEngine
     let boost: BoostLevel
@@ -50,6 +52,7 @@ struct AppRow: View {
         selectedDeviceUIDs: Set<String> = [],
         isFollowingDefault: Bool = true,
         defaultDeviceUID: String? = nil,
+        routeHelp: String? = nil,
         deviceSelectionMode: DeviceSelectionMode = .single,
         isMuted: Bool = false,
         boost: BoostLevel = .x1,
@@ -82,6 +85,7 @@ struct AppRow: View {
         self.selectedDeviceUIDs = selectedDeviceUIDs
         self.isFollowingDefault = isFollowingDefault
         self.defaultDeviceUID = defaultDeviceUID
+        self.routeHelp = routeHelp
         self.deviceSelectionMode = deviceSelectionMode
         self.isMutedExternal = isMuted
         self.boost = boost
@@ -160,6 +164,7 @@ struct AppRow: View {
                             .font(.system(size: 9))
                             .foregroundStyle(DesignTokens.Colors.textTertiary)
                             .lineLimit(1)
+                            .help(routeHelp ?? "")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

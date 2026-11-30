@@ -43,6 +43,16 @@ nonisolated final class MetronomeRenderState: @unchecked Sendable {
     func render(frames: Int, list: UnsafeMutablePointer<AudioBufferList>) {
         let buffers = UnsafeMutableAudioBufferListPointer(list)
         guard let first = buffers.first, let base = first.mData?.assumingMemoryBound(to: Float.self) else { return }
+        renderMono(frames: frames, into: base)
+
+        // Same signal on every other channel.
+        for i in 1..<max(buffers.count, 1) where i < buffers.count {
+            if let dst = buffers[i].mData { memcpy(dst, base, frames * MemoryLayout<Float>.size) }
+        }
+    }
+
+    /// Renders `frames` mono frames (the mix-bus internal source feeds this).
+    func renderMono(frames: Int, into base: UnsafeMutablePointer<Float>) {
         let params = MetronomeParams(
             bpm: bpm.load(ordering: .relaxed),
             beatsPerBar: beatsPerBar.load(ordering: .relaxed),
@@ -72,23 +82,20 @@ nonisolated final class MetronomeRenderState: @unchecked Sendable {
         fill(upTo: frames)
         scheduler = sched
         self.voice = voice
-
-        // Same signal on every other channel.
-        for i in 1..<max(buffers.count, 1) where i < buffers.count {
-            if let dst = buffers[i].mData { memcpy(dst, base, frames * MemoryLayout<Float>.size) }
-        }
     }
 }
 
 @MainActor
 final class MetronomeEngine {
-    let state = MetronomeRenderState()
+    let state: MetronomeRenderState
     var onConfigurationChange: (() -> Void)?
 
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
     private var configObserver: NSObjectProtocol?
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "Metronome")
+
+    init(state: MetronomeRenderState = MetronomeRenderState()) { self.state = state }
 
     var isRunning: Bool { engine != nil }
 
@@ -156,5 +163,21 @@ final class MetronomeEngine {
                 UInt32(MemoryLayout<CFString>.size), qualifier, &size, &deviceID)
         }
         return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
+    }
+}
+
+/// Renders the metronome into the mix-bus internal source. Feeder thread only after `start`.
+nonisolated final class MetronomeBusRenderer: @unchecked Sendable {
+    let state: MetronomeRenderState
+    private var preparedRate: Double = 0
+
+    init(state: MetronomeRenderState) { self.state = state }
+
+    func render(mono: UnsafeMutablePointer<Float>, frames: Int, sampleRate: Double) {
+        if sampleRate != preparedRate {
+            state.prepare(sampleRate: sampleRate)
+            preparedRate = sampleRate
+        }
+        state.renderMono(frames: frames, into: mono)
     }
 }

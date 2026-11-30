@@ -33,6 +33,7 @@ struct AudioTab: View {
             masterEQ = audioEngine.masterEQ
         }
         .onChange(of: audioEngine.outputDevices) { _, _ in updateSortedDevices() }
+        .onChange(of: settings.appSettings.engineMode) { _, _ in audioEngine.engineModeChanged() }
         .onChange(of: settings.appSettings.lockInputDevice) { oldValue, newValue in
             if !oldValue && newValue {
                 audioEngine.handleInputLockEnabled()
@@ -137,7 +138,7 @@ struct AudioTab: View {
     private var engineSection: some View {
         SettingsSection("Engine") {
             SettingsRow(
-                "Audio Engine",
+                "Engine",
                 description: EffectsGating.summary(settings.appSettings.engineMode)
             ) {
                 HStack(spacing: 6) {
@@ -147,7 +148,9 @@ struct AudioTab: View {
                 }
             }
             if !BusEngineAvailability.isReady {
-                Text("Mix bus: \(EffectsGating.busUnavailableNote)")
+                Text(BusEngineAvailability.allowsBusEngine
+                     ? "Mix bus is in beta. Switching takes effect at once. Launch with --legacy-engine to force Legacy."
+                     : "Mix bus: \(EffectsGating.busUnavailableNote)")
                     .font(.system(size: 11))
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .padding(.horizontal, 16)
@@ -157,12 +160,12 @@ struct AudioTab: View {
     }
 
     private func engineChoice(_ mode: EngineMode) -> some View {
-        let selectable = EffectsGating.isSelectable(mode, busReady: BusEngineAvailability.isReady)
+        let selectable = EffectsGating.isSelectable(mode, busReady: BusEngineAvailability.allowsBusEngine)
         let effective = EffectsGating.effectiveMode(requested: settings.appSettings.engineMode,
-                                                    busReady: BusEngineAvailability.isReady)
+                                                    busReady: BusEngineAvailability.allowsBusEngine)
         let selected = effective == mode
         return Button {
-            if let next = EffectsGating.selection(mode, busReady: BusEngineAvailability.isReady) {
+            if let next = EffectsGating.selection(mode, busReady: BusEngineAvailability.allowsBusEngine) {
                 settings.appSettings.engineMode = next
             }
         } label: {

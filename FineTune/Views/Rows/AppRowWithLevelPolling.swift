@@ -12,6 +12,8 @@ struct AppRowWithLevelPolling: View {
     let selectedDeviceUIDs: Set<String>
     let isFollowingDefault: Bool
     let defaultDeviceUID: String?
+    /// Help text of the routing subtitle (the extra latency of a route to an output group).
+    let routeHelp: String?
     let deviceSelectionMode: DeviceSelectionMode
     let boost: BoostLevel
     let onBoostChange: (BoostLevel) -> Void
@@ -49,6 +51,7 @@ struct AppRowWithLevelPolling: View {
         selectedDeviceUIDs: Set<String> = [],
         isFollowingDefault: Bool = true,
         defaultDeviceUID: String? = nil,
+        routeHelp: String? = nil,
         deviceSelectionMode: DeviceSelectionMode = .single,
         boost: BoostLevel = .x1,
         onBoostChange: @escaping (BoostLevel) -> Void = { _ in },
@@ -82,6 +85,7 @@ struct AppRowWithLevelPolling: View {
         self.selectedDeviceUIDs = selectedDeviceUIDs
         self.isFollowingDefault = isFollowingDefault
         self.defaultDeviceUID = defaultDeviceUID
+        self.routeHelp = routeHelp
         self.deviceSelectionMode = deviceSelectionMode
         self.boost = boost
         self.onBoostChange = onBoostChange
@@ -118,6 +122,7 @@ struct AppRowWithLevelPolling: View {
             selectedDeviceUIDs: selectedDeviceUIDs,
             isFollowingDefault: isFollowingDefault,
             defaultDeviceUID: defaultDeviceUID,
+            routeHelp: routeHelp,
             deviceSelectionMode: deviceSelectionMode,
             isMuted: isMuted,
             boost: boost,

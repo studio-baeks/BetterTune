@@ -310,6 +310,32 @@ nonisolated final class TestSignalRenderer: @unchecked Sendable {
     }
 }
 
+// MARK: - Bus renderer
+
+/// Renders click train / pink noise into the mix-bus internal source (mono; the bus puts it on
+/// every lane, so lane delay, trim, mute and EQ apply). Alternating clicks need one signal per
+/// member and keep the aggregate path.
+nonisolated final class BusTestSignalRenderer: @unchecked Sendable {
+    private let kind: TestSignalKind
+    private var generator: TestSignalGenerator?
+    private var rate: Double = 0
+    private let stopFlag = Atomic<Bool>(false)
+
+    init(kind: TestSignalKind) { self.kind = kind }
+
+    func requestStop() { stopFlag.store(true, ordering: .relaxed) }
+
+    /// Feeder thread.
+    func render(mono: UnsafeMutablePointer<Float>, frames: Int, sampleRate: Double) {
+        if generator == nil || sampleRate != rate {
+            generator = TestSignalGenerator(kind: kind, memberCount: 1, sampleRate: sampleRate)
+            rate = sampleRate
+        }
+        if stopFlag.load(ordering: .relaxed) { generator?.requestStop() }
+        generator?.render(frames: frames, into: mono)
+    }
+}
+
 // MARK: - Player
 
 /// One running test: the aggregate, its IO proc and the renderer it keeps alive.
@@ -354,6 +380,8 @@ final class TestSignalPlayer {
     @ObservationIgnored private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "TestSignalPlayer")
     @ObservationIgnored private weak var engine: AudioEngine?
     @ObservationIgnored private var session: TestSignalSession?
+    @ObservationIgnored private var busRenderer: BusTestSignalRenderer?
+    @ObservationIgnored private var busStartedAt: Date?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var lastLaneMap: [String: LaneSettings] = [:]
     @ObservationIgnored private var mutedMasterByUs = false
@@ -379,6 +407,25 @@ final class TestSignalPlayer {
             lastError = "Alternating clicks need at least two connected devices."
             restoreMaster()
             return
+        }
+
+        // Mix-bus engine: click train and noise play through the group bus itself.
+        if engine.isBusMode, kind != .alternatingClicks, engine.isOutputGroupEngaged,
+           group.id == engine.activeOutputGroup?.id {
+            let renderer = BusTestSignalRenderer(kind: kind)
+            if engine.startBusInternal({ mono, frames, rate in
+                renderer.render(mono: mono, frames: frames, sampleRate: rate)
+            }) {
+                busRenderer = renderer
+                busStartedAt = Date()
+                installTerminationObserver()
+                activeKind = kind
+                activeGroupID = group.id
+                secondsRemaining = Int(Self.maxDuration)
+                startTicking(groupID: group.id)
+                logger.info("Test signal \(kind.rawValue, privacy: .public) on the group bus")
+                return
+            }
         }
 
         do {
@@ -417,6 +464,15 @@ final class TestSignalPlayer {
         secondsRemaining = 0
         lastLaneMap = [:]
 
+        if let renderer = busRenderer {
+            busRenderer = nil
+            busStartedAt = nil
+            renderer.requestStop()
+            // Let the 10 ms fade-out reach the lanes before the source stops.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak engine] in
+                MainActor.assumeIsolated { engine?.stopBusInternal() }
+            }
+        }
         if let session {
             self.session = nil
             session.renderer.generator.requestStop()
@@ -465,6 +521,19 @@ final class TestSignalPlayer {
     }
 
     private func tick(groupID: UUID) {
+        if let startedAt = busStartedAt, let engine {
+            let elapsed = Date().timeIntervalSince(startedAt)
+            if elapsed >= Self.maxDuration || !engine.isBusMode || !engine.busInternalIsLive {
+                stop()
+                return
+            }
+            secondsRemaining = max(0, Int((Self.maxDuration - elapsed).rounded(.up)))
+            if !engine.outputGroups.contains(where: { $0.id == groupID }) {
+                lastError = "The group was removed."
+                stop()
+            }
+            return
+        }
         guard let session, let engine else { return }
         let elapsed = Date().timeIntervalSince(session.startedAt)
         if elapsed >= Self.maxDuration {

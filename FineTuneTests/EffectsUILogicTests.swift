@@ -32,8 +32,8 @@ struct EffectsGatingTests {
 
     @Test("names and notes use the agreed wording")
     func wording() {
-        #expect(EffectsGating.displayName(.legacy) == "Classic (per-app)")
-        #expect(EffectsGating.displayName(.bus) == "Mix bus")
+        #expect(EffectsGating.displayName(.legacy) == "Legacy")
+        #expect(EffectsGating.displayName(.bus) == "Mix bus (beta)")
         #expect(EffectsGating.requiresBusNote == "Requires the Mix bus engine")
         #expect(EffectsGating.busUnavailableNote == "Available after hardware validation")
         for mode in EngineMode.allCases { #expect(!EffectsGating.summary(mode).isEmpty) }

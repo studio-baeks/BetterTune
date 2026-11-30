@@ -22,13 +22,13 @@ final class AudioEngine {
     let ddcController: DDCController
     #endif
 
-    private var taps: [pid_t: any ProcessTapControlling] = [:]
+    var taps: [pid_t: any ProcessTapControlling] = [:]
 
     /// Factory for creating tap controllers. Overridable for testing.
     private let tapFactory: @MainActor (AudioApp, [String], String?) throws -> any ProcessTapControlling
 
     /// Closure to check if a device is alive. Overridable for testing.
-    private let isAliveCheck: (AudioDeviceID) -> Bool
+    let isAliveCheck: (AudioDeviceID) -> Bool
 
     /// One-shot HAL listeners for devices that were present but not alive during priority resolution.
     /// Keyed by AudioDeviceID. Each entry holds the device UID, listener block, and a timeout task.
@@ -37,9 +37,9 @@ final class AudioEngine {
     /// Number of pending alive watchers (exposed for testing).
     var pendingAliveWatcherCount: Int { aliveWatchers.count }
 
-    private var appliedPIDs: Set<pid_t> = []
-    private var appDeviceRouting: [pid_t: String] = [:]  // pid → deviceUID (always explicit)
-    private var followsDefault: Set<pid_t> = []  // Apps that follow system default
+    var appliedPIDs: Set<pid_t> = []
+    var appDeviceRouting: [pid_t: String] = [:]  // pid → deviceUID (always explicit)
+    var followsDefault: Set<pid_t> = []  // Apps that follow system default
     /// The last output default confirmed by FineTune (user change or programmatic switch).
     /// Used to restore after macOS auto-switches to a lower-priority device.
     private var lastConfirmedDefaultUID: String?
@@ -52,7 +52,7 @@ final class AudioEngine {
     private var tapRecoveryCooldownUntil: [pid_t: Date] = [:]  // Prevents tap recreation thrashing
     /// BetterTune: member soloed in the active output group (alignment checks; not persisted).
     private(set) var soloedDeviceUID: String?
-    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "AudioEngine")
+    let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "AudioEngine")
 
     // BetterTune: performance safety state (logic lives in "MARK: - BetterTune: Performance safety").
     /// Performance mode (PS-5): active = manual OR any auto condition. Observable for UI.
@@ -77,6 +77,18 @@ final class AudioEngine {
     @ObservationIgnored private var lastInputPIDs: Set<pid_t> = []
     @ObservationIgnored private var rateRecreationInFlight: Set<pid_t> = []
     @ObservationIgnored private var rateRecreationPending: Set<pid_t> = []
+
+    // MARK: Mix-bus engine (AudioEngine+Bus.swift)
+
+    /// The running bus engine, nil in legacy mode. Non-nil while the bus drains at a mode switch.
+    @ObservationIgnored var busHost: BusEngineHost?
+    @ObservationIgnored var busDraining = false
+    /// Apps that run on legacy taps because their bus reached ladder level L4.
+    @ObservationIgnored var busFallback: [BusKey: Set<pid_t>] = [:]
+    /// Builds the bus engine (production: `CoreAudioHAL`; tests: `SimulatedHAL`).
+    @ObservationIgnored var busHostFactory: @MainActor () -> BusEngineHost = { BusEngineHost(.production()) }
+    /// Whether a `.bus` setting may take effect (tests override it; the flag stays false).
+    @ObservationIgnored var busAvailability: () -> Bool = { BusEngineAvailability.allowsBusEngine }
 
     // MARK: - Priority State Machine
 
@@ -335,6 +347,7 @@ final class AudioEngine {
 
         // Wire callbacks — needed for both test and production mode
         wireCallbacks()
+        manager.onEffectsChanged = { [weak self] in self?.busSync() }
 
         if startMonitorsAutomatically {
             Task { @MainActor in
@@ -355,6 +368,7 @@ final class AudioEngine {
                 // Start device volume monitor AFTER deviceMonitor.start() populates devices
                 self.deviceVolumeMonitor.start()
 
+                self.applyEngineMode()
                 self.applyPersistedSettings()
                 self.startPerformanceSafety()
                 self.registerNewDevicesInPriority()
@@ -556,6 +570,7 @@ final class AudioEngine {
     /// Hide an active app so FineTune ignores it entirely. Persists the ignore,
     /// then tears down the live tap so audio returns to natural volume.
     func ignoreApp(_ app: AudioApp) {
+        defer { busSync() }
         appListCoordinator.recordIgnore(app)
 
         if let tap = taps.removeValue(forKey: app.id) {
@@ -571,6 +586,7 @@ final class AudioEngine {
     func unignoreApp(_ identifier: String) {
         appListCoordinator.clearIgnore(identifier)
         applyPersistedSettings()
+        busSync()
     }
 
     /// Check if an identifier is hidden.
@@ -663,9 +679,10 @@ final class AudioEngine {
         deviceMonitor.start()
         restoreActiveOutputGroup()
         activateTopPriorityGroup()
+        applyEngineMode()
         applyPersistedSettings()
         startPerformanceSafety()
-        if permission.status == .authorized, !performanceState.isActive {
+        if permission.status == .authorized, !performanceState.isActive, busHost == nil {
             startHealthMonitor()
         }
 
@@ -686,6 +703,7 @@ final class AudioEngine {
             tap.invalidate()
         }
         taps.removeAll()
+        tearDownBusImmediately()
         logger.info("AudioEngine stopped")
     }
 
@@ -693,7 +711,7 @@ final class AudioEngine {
     /// Call from applicationWillTerminate or equivalent lifecycle hook.
     /// Note: For menu bar apps, process exit cleans up resources anyway, so this is optional.
     func shutdown() {
-        stop()
+        stop()  // also destroys the bus engine's taps and aggregates
         deviceVolumeMonitor.stop()
         logger.info("AudioEngine shutdown complete")
     }
@@ -729,6 +747,7 @@ final class AudioEngine {
         }
 
         // 6. Re-apply from clean settings (re-establishes routing to system default)
+        applyEngineMode()
         applyPersistedSettings()
 
         logger.info("Settings reset: engine state synchronized")
@@ -736,6 +755,7 @@ final class AudioEngine {
 
     func setVolume(for app: AudioApp, to volume: Float) {
         volumeState.setVolume(for: app.id, to: volume, identifier: app.persistenceIdentifier)
+        defer { busSync() }
         if let deviceUID = appDeviceRouting[app.id] {
             ensureTapExists(for: app, deviceUID: deviceUID)
         }
@@ -761,6 +781,7 @@ final class AudioEngine {
 
     func setBoost(for app: AudioApp, to boost: BoostLevel) {
         volumeState.setBoost(for: app.id, to: boost, identifier: app.persistenceIdentifier)
+        defer { busSync() }
         if let tap = taps[app.id] {
             tap.volume = effectiveVolume(for: app.id, deviceUIDs: tap.currentDeviceUIDs)
         }
@@ -849,6 +870,7 @@ final class AudioEngine {
     func setMute(for app: AudioApp, to muted: Bool) {
         volumeState.setMute(for: app.id, to: muted, identifier: app.persistenceIdentifier)
         taps[app.id]?.isMuted = muted
+        busSync()
     }
 
     func getMute(for app: AudioApp) -> Bool {
@@ -857,7 +879,13 @@ final class AudioEngine {
 
     /// Update EQ settings for an app
     func setEQSettings(_ settings: EQSettings, for app: AudioApp) {
-        guard let tap = taps[app.id] else { return }
+        guard let tap = taps[app.id] else {
+            if busHost != nil {
+                settingsManager.setEQSettings(settings, for: app.persistenceIdentifier)
+                busSync()
+            }
+            return
+        }
         tap.updateEQSettings(settings)
         settingsManager.setEQSettings(settings, for: app.persistenceIdentifier)
     }
@@ -921,6 +949,7 @@ final class AudioEngine {
         for tap in taps.values {
             tap.updateLoudnessEqualization(settings)
         }
+        busSync()
     }
 
     /// Apply AutoEQ profile to all taps currently routed to the given device.
@@ -932,7 +961,7 @@ final class AudioEngine {
     }
 
     /// Synchronous in-memory AutoEQ profile lookup. nil = not yet cached.
-    private func autoEQProfileForActivation(deviceUID: String) -> AutoEQProfile? {
+    func autoEQProfileForActivation(deviceUID: String) -> AutoEQProfile? {
         guard let device = deviceMonitor.device(for: deviceUID), device.allowsAutoEQ else { return nil }
         guard let selection = settingsManager.getAutoEQSelection(for: deviceUID), selection.isEnabled else { return nil }
         return autoEQProfileManager.profile(for: selection.profileID)
@@ -1028,6 +1057,9 @@ final class AudioEngine {
     ///   - app: The app to route
     ///   - deviceUID: The device UID to route to, or nil to follow system default
     func setDevice(for app: AudioApp, deviceUID: String?) {
+        defer { busSync() }
+        // A device or System Audio choice replaces a route to an output group.
+        settingsManager.setAppGroupRoute(nil, for: app.persistenceIdentifier)
         if let deviceUID = deviceUID {
             // Explicit device selection - stop following default
             followsDefault.remove(app.id)
@@ -1109,6 +1141,7 @@ final class AudioEngine {
     func setDeviceSelectionMode(for app: AudioApp, to mode: DeviceSelectionMode) {
         let previousMode = volumeState.getDeviceSelectionMode(for: app.id)
         volumeState.setDeviceSelectionMode(for: app.id, to: mode, identifier: app.persistenceIdentifier)
+        defer { busSync() }
 
         guard previousMode != mode else { return }
 
@@ -1127,6 +1160,7 @@ final class AudioEngine {
     func setSelectedDeviceUIDs(for app: AudioApp, to uids: Set<String>) {
         let previousUIDs = volumeState.getSelectedDeviceUIDs(for: app.id)
         volumeState.setSelectedDeviceUIDs(for: app.id, to: uids, identifier: app.persistenceIdentifier)
+        defer { busSync() }
 
         guard previousUIDs != uids,
               getDeviceSelectionMode(for: app) == .multi else { return }
@@ -1214,6 +1248,7 @@ final class AudioEngine {
     }
 
     func applyPersistedSettings() {
+        defer { busSync() }
         guard permission.status == .authorized else { return }
 
         // BetterTune: default direct list (PS-3) and performance mode (PS-5) come first — neither
@@ -1262,8 +1297,8 @@ final class AudioEngine {
                         logger.debug("Restoring multi-device mode for \(app.name) with \(availableUIDs.count) device(s)")
                         ensureTapWithDevices(for: app, deviceUIDs: availableUIDs)
 
-                        // Mark as applied if tap created successfully
-                        guard taps[app.id] != nil else { continue }
+                        // Mark as applied if tap created successfully (the bus engine has no tap to wait for)
+                        guard taps[app.id] != nil || busHost != nil else { continue }
                         // Set primary device routing so the UI row renders
                         appDeviceRouting[app.id] = availableUIDs[0]
                         appliedPIDs.insert(app.id)
@@ -1354,7 +1389,7 @@ final class AudioEngine {
         }
     }
 
-    private func ensureTapExists(for app: AudioApp, deviceUID: String) {
+    func ensureTapExists(for app: AudioApp, deviceUID: String) {
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
         guard canTap(app) else { return }
@@ -1467,6 +1502,7 @@ final class AudioEngine {
     /// Routes all followsDefault apps to the given device UID and switches their taps.
     /// Early-exits if all apps are already routed to the target (avoids unnecessary tap switches).
     private func routeFollowsDefaultApps(to targetUID: String, sourceDeviceDead: Bool = false) {
+        defer { busSync() }
         // BetterTune: following anything other than the active group's clock device means the
         // user (or macOS, or priority fallback) moved away from the group — turn it off. This is
         // the single place that enforces GR-2/GR-8, so every default change path agrees.
@@ -1510,6 +1546,7 @@ final class AudioEngine {
     /// Called when device disappears - updates routing and switches taps immediately
     private func handleDeviceDisconnected(_ deviceUID: String, name deviceName: String) {
         defer { refreshPerformanceWatchers() }
+        defer { busSync() }
         // Clean up alive watcher — use UID lookup since device is already removed from monitor
         removeAliveWatcher(forUID: deviceUID)
 
@@ -1623,6 +1660,7 @@ final class AudioEngine {
     /// Called when a device appears - switches pinned apps back to their preferred device
     private func handleDeviceConnected(_ deviceUID: String, name deviceName: String) {
         defer { refreshPerformanceWatchers() }
+        defer { busSync() }
         // Register newly connected device in priority list
         settingsManager.ensureDeviceInPriority(deviceUID)
 
@@ -1879,6 +1917,7 @@ final class AudioEngine {
 
     /// Called when system default output device changes - switches apps that follow default
     private func handleDefaultDeviceChanged(_ newDefaultUID: String) {
+        defer { busSync() }
         pendingDefaultOutputUID = nil
         // State machine: if we're waiting for macOS to auto-switch after a device connect,
         // check whether this change is the expected auto-switch or user intent.
@@ -2088,7 +2127,7 @@ final class AudioEngine {
 
     /// Starts a periodic health check that recreates unresponsive taps.
     /// Checks every 2 seconds; after 3 consecutive misses (~6s), the tap is presumed dead.
-    private func startHealthMonitor() {
+    func startHealthMonitor() {
         guard healthMonitorTask == nil else { return }
         healthMonitorTask = Task { @MainActor [weak self] in
             var consecutiveMisses: [pid_t: Int] = [:]
@@ -2141,7 +2180,7 @@ final class AudioEngine {
         }
     }
 
-    private func stopHealthMonitor() {
+    func stopHealthMonitor() {
         healthMonitorTask?.cancel()
         healthMonitorTask = nil
     }
@@ -2274,16 +2313,16 @@ final class AudioEngine {
         return nil
     }
 
-    private func isDeviceConnected(_ uid: String) -> Bool {
+    func isDeviceConnected(_ uid: String) -> Bool {
         guard let device = deviceMonitor.device(for: uid) else { return false }
         return isAliveCheck(device.id)
     }
 
-    private func isBuiltInDevice(_ uid: String) -> Bool {
+    func isBuiltInDevice(_ uid: String) -> Bool {
         deviceMonitor.device(for: uid)?.id.readTransportType() == .builtIn
     }
 
-    private func isBluetoothDevice(_ uid: String) -> Bool {
+    func isBluetoothDevice(_ uid: String) -> Bool {
         let transport = deviceMonitor.device(for: uid)?.id.readTransportType()
         return transport == .bluetooth || transport == .bluetoothLE
     }
@@ -2316,44 +2355,47 @@ final class AudioEngine {
         return uids.sorted { (rank($0), $0) < (rank($1), $1) }
     }
 
-    // MARK: Group volume follows the macOS volume keys
+    // MARK: Group members share one volume
 
-    /// The engaged group's clock device and its last seen volume. macOS volume keys only
-    /// change the default (clock) device; the other members follow at a fixed offset.
-    private var groupClockVolumeBaseline: (uid: String, volume: Float)?
-    /// Each other member's volume minus the clock's. Offsets are kept rather than re-read
-    /// after every move, so a member never loses its level difference at 0 % or 100 %.
-    private var groupVolumeOffsets: [String: Float] = [:]
+    /// The engaged group's clock while member volumes are linked; nil when no group is on.
+    /// Every member's hardware volume (and mute) is kept equal: moving any member, or the
+    /// clock through the macOS volume keys, moves all of them. Level differences between
+    /// devices are the members' trims.
+    private var groupVolumeAnchorUID: String?
     /// Volumes BetterTune just wrote, so their listener echoes are not taken as user moves.
     private var pendingGroupVolumeEchoes: [String: Float] = [:]
     private var isMirroringGroupVolume = false
 
+    /// Called when a group turns on or its members change: links the members and aligns
+    /// them to the clock's current volume.
     private func resetGroupVolumeBaseline() {
-        groupVolumeOffsets = [:]
         pendingGroupVolumeEchoes = [:]
-        guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group),
-              let clockDevice = deviceMonitor.device(for: clock),
-              let clockVolume = deviceVolumeMonitor.volumes[clockDevice.id] else {
-            groupClockVolumeBaseline = nil
+        guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else {
+            groupVolumeAnchorUID = nil
             return
         }
-        groupClockVolumeBaseline = (clock, clockVolume)
-        for uid in followDefaultOutputUIDs(defaultUID: clock) where uid != clock {
-            guard let device = deviceMonitor.device(for: uid), let volume = deviceVolumeMonitor.volumes[device.id] else { continue }
-            groupVolumeOffsets[uid] = volume - clockVolume
+        groupVolumeAnchorUID = clock
+        if let clockDevice = deviceMonitor.device(for: clock), let volume = deviceVolumeMonitor.volumes[clockDevice.id] {
+            syncGroupVolume(to: volume, except: clock)
         }
     }
 
-    /// Range the clock volume may take so every member stays inside 0…1 at its offset.
-    /// nil when the offsets span more than the whole range; members then saturate.
-    nonisolated static func groupClockVolumeRange(offsets: [Float]) -> ClosedRange<Float>? {
-        let low = max(0, offsets.map { -$0 }.max() ?? 0)
-        let high = min(1, offsets.map { 1 - $0 }.min() ?? 1)
-        return low <= high ? low...high : nil
+    private func groupMemberUIDs() -> [String] {
+        guard let anchor = groupVolumeAnchorUID else { return [] }
+        return followDefaultOutputUIDs(defaultUID: anchor)
     }
 
-    /// Clock moved (volume keys or its slider): keep it inside the computed range and move
-    /// every other member to clock + offset. A member moved on its own gets a new offset.
+    private func syncGroupVolume(to volume: Float, except source: String) {
+        isMirroringGroupVolume = true
+        defer { isMirroringGroupVolume = false }
+        for uid in groupMemberUIDs() where uid != source {
+            guard let device = deviceMonitor.device(for: uid) else { continue }
+            guard abs((deviceVolumeMonitor.volumes[device.id] ?? -1) - volume) > 0.0005 else { continue }
+            pendingGroupVolumeEchoes[uid] = volume
+            deviceVolumeMonitor.setVolume(for: device.id, to: volume)
+        }
+    }
+
     private func handleGroupVolumeChange(deviceUID: String, newVolume: Float) {
         if isMirroringGroupVolume {
             // Synchronous echo of a volume BetterTune is writing right now.
@@ -2362,42 +2404,16 @@ final class AudioEngine {
         }
         guard isOutputGroupEngaged else { return }
         if let echo = pendingGroupVolumeEchoes.removeValue(forKey: deviceUID), abs(echo - newVolume) < 0.02 { return }
-        guard let baseline = groupClockVolumeBaseline else {
-            resetGroupVolumeBaseline()
-            return
-        }
-        guard baseline.uid == deviceUID else {
-            if groupVolumeOffsets[deviceUID] != nil {
-                groupVolumeOffsets[deviceUID] = newVolume - baseline.volume
-            }
-            return
-        }
-        guard abs(newVolume - baseline.volume) > 0.0001 else { return }
-
-        isMirroringGroupVolume = true
-        defer { isMirroringGroupVolume = false }
-        var clockVolume = newVolume
-        if let range = Self.groupClockVolumeRange(offsets: Array(groupVolumeOffsets.values)), !range.contains(clockVolume) {
-            clockVolume = min(max(clockVolume, range.lowerBound), range.upperBound)
-            if let clockDevice = deviceMonitor.device(for: deviceUID) {
-                pendingGroupVolumeEchoes[deviceUID] = clockVolume
-                deviceVolumeMonitor.setVolume(for: clockDevice.id, to: clockVolume)
-            }
-        }
-        groupClockVolumeBaseline = (deviceUID, clockVolume)
-        for (uid, offset) in groupVolumeOffsets {
-            guard let device = deviceMonitor.device(for: uid) else { continue }
-            let target = min(1, max(0, clockVolume + offset))
-            pendingGroupVolumeEchoes[uid] = target
-            deviceVolumeMonitor.setVolume(for: device.id, to: target)
-        }
+        if groupVolumeAnchorUID == nil, let group = activeOutputGroup { groupVolumeAnchorUID = resolvedClockUID(for: group) }
+        guard groupMemberUIDs().contains(deviceUID) else { return }
+        syncGroupVolume(to: newVolume, except: deviceUID)
     }
 
     private func mirrorGroupMuteChange(deviceUID: String, isMuted: Bool) {
-        guard !isMirroringGroupVolume, groupClockVolumeBaseline?.uid == deviceUID, isOutputGroupEngaged else { return }
+        guard !isMirroringGroupVolume, isOutputGroupEngaged, groupMemberUIDs().contains(deviceUID) else { return }
         isMirroringGroupVolume = true
         defer { isMirroringGroupVolume = false }
-        for uid in followDefaultOutputUIDs(defaultUID: deviceUID) where uid != deviceUID {
+        for uid in groupMemberUIDs() where uid != deviceUID {
             guard let device = deviceMonitor.device(for: uid) else { continue }
             if (deviceVolumeMonitor.muteStates[device.id] ?? false) != isMuted {
                 deviceVolumeMonitor.setMute(for: device.id, to: isMuted)
@@ -2408,6 +2424,7 @@ final class AudioEngine {
     /// Turns a group on: the clock becomes the macOS default and follow-default apps fan out.
     @discardableResult
     func activateOutputGroup(_ id: UUID) -> Bool {
+        defer { busSync() }
         guard let group = settingsManager.outputGroup(id: id),
               isOutputGroupAvailable(group),
               let clock = resolvedClockUID(for: group),
@@ -2434,6 +2451,7 @@ final class AudioEngine {
 
     /// Turns the active group off; follow-default apps return to the current default only.
     func deactivateOutputGroup() {
+        defer { busSync() }
         guard activeOutputGroup != nil else { return }
         clearActiveGroup(reason: .userTurnedOff)
         if let current = deviceVolumeMonitor.defaultDeviceUID {
@@ -2460,10 +2478,11 @@ final class AudioEngine {
 
     /// State-only deactivation (no rerouting). Callers decide where apps go next.
     private func clearActiveGroup(reason: GroupDeactivationReason) {
+        defer { busSync() }
         guard let group = activeOutputGroup else { return }
         settingsManager.setActiveOutputGroupID(nil)
         soloedDeviceUID = nil
-        groupClockVolumeBaseline = nil
+        groupVolumeAnchorUID = nil
         logger.info("Output group off: \(group.name, privacy: .public) (\(String(describing: reason)))")
         switch reason {
         case .userTurnedOff, .userChoseDevice, .deleted:
@@ -2569,6 +2588,7 @@ final class AudioEngine {
     }
 
     func deleteOutputGroup(_ id: UUID) {
+        defer { busSync() }
         let wasActive = settingsManager.activeOutputGroupID == id
         if wasActive { clearActiveGroup(reason: .deleted) }
         settingsManager.deleteOutputGroup(id: id)
@@ -2608,6 +2628,7 @@ final class AudioEngine {
     func setMasterEQ(_ eq: EQSettings) {
         settingsManager.setMasterEQ(eq)
         for tap in taps.values { tap.updateMasterEQ(eq) }
+        busSync()
     }
 
     // MARK: Device EQ
@@ -2622,6 +2643,7 @@ final class AudioEngine {
             tap.updateDeviceEQ(eq)
         }
         refreshLaneSettings(containing: deviceUID)
+        busSync()
     }
 
     func setIOBufferFrames(_ frames: Int) {
@@ -2690,12 +2712,14 @@ final class AudioEngine {
     }
 
     func refreshAllLaneSettings() {
+        defer { busSync() }
         for (pid, tap) in taps where tap.currentDeviceUIDs.count > 1 {
             tap.updateLaneSettings(laneSettingsMap(for: pid, deviceUIDs: tap.currentDeviceUIDs))
         }
     }
 
     private func refreshLaneSettings(containing deviceUID: String) {
+        defer { busSync() }
         for (pid, tap) in taps where tap.currentDeviceUIDs.count > 1 && tap.currentDeviceUIDs.contains(deviceUID) {
             tap.updateLaneSettings(laneSettingsMap(for: pid, deviceUIDs: tap.currentDeviceUIDs))
         }
@@ -2713,7 +2737,8 @@ final class AudioEngine {
     }
 
     /// Re-applies volume (master gain) and lane levels to follow-default taps.
-    private func refreshFollowDefaultVolumes() {
+    func refreshFollowDefaultVolumes() {
+        defer { busSync() }
         for (pid, tap) in taps where followsDefault.contains(pid) {
             tap.volume = effectiveVolume(for: pid, deviceUIDs: tap.currentDeviceUIDs)
             if tap.currentDeviceUIDs.count > 1 {
@@ -3023,7 +3048,7 @@ extension AudioEngine {
 
     /// True when BetterTune may create a tap for `app` right now.
     fileprivate func canTap(_ app: AudioApp) -> Bool {
-        !performanceState.isActive && !isAutoDirect(app)
+        !performanceState.isActive && !isAutoDirect(app) && legacyTapsAllowed(for: app.id)
     }
 
     // MARK: Direct list (PS-3)
@@ -3083,6 +3108,7 @@ extension AudioEngine {
 
     /// Input started: drop the tap immediately. Input stopped: tap again after a short debounce.
     fileprivate func handleInputActivityChanged(_ pids: Set<pid_t>) {
+        defer { busSync() }
         let change = AutoDirectPolicy.diff(old: lastInputPIDs, new: pids)
         lastInputPIDs = pids
         guard settingsManager.appSettings.autoDirectInputApps else { return }
@@ -3111,6 +3137,7 @@ extension AudioEngine {
     /// Call after `appSettings.autoDirectInputApps` changes. On: apps already capturing input lose
     /// their tap now. Off: debounces are dropped and every app is tapped again.
     func autoDirectInputAppsChanged() {
+        defer { busSync() }
         if settingsManager.appSettings.autoDirectInputApps {
             lastInputPIDs = inputActivity?.inputRunningPIDs ?? []
             for pid in lastInputPIDs where pid != ownProcessID {
@@ -3180,7 +3207,7 @@ extension AudioEngine {
             isRunningSomewhere: { [performanceSource, deviceMonitor] uid in
                 deviceMonitor.device(for: uid).map { performanceSource.isRunningSomewhere(deviceID: $0.id) } ?? false
             },
-            usedByOwnTaps: ownDevices
+            usedByOwnTaps: ownDevices.union(busHost?.liveDeviceUIDs ?? [])
         )
         let bundles = PerformanceModeState.runningConfiguredBundles(
             configured: configured.performanceModeAutoBundleIDs,
@@ -3229,6 +3256,7 @@ extension AudioEngine {
         }
         taps.removeAll()
         appliedPIDs.removeAll()
+        busSync()
         notifyPerformanceMode(entered: true)
     }
 

@@ -4,6 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MenuBarPopupView: View {
+    /// BetterTune: macOS alert volume, shown as the first row of the Apps section.
+    @State private var alertVolume = AlertVolumeController()
     @Bindable var audioEngine: AudioEngine
     @Bindable var deviceVolumeMonitor: DeviceVolumeMonitor
     @ObservedObject var updateManager: UpdateManager
@@ -819,6 +821,8 @@ struct MenuBarPopupView: View {
         }
         .padding(.bottom, DesignTokens.Spacing.xs)
 
+        AlertVolumeRow(controller: alertVolume)
+
         if permission.status != .authorized {
             PermissionBannerView(permission: permission)
         } else if isEditingDevicePriority {
@@ -993,12 +997,13 @@ struct MenuBarPopupView: View {
                 app: app,
                 volume: audioEngine.getVolume(for: app),
                 isMuted: audioEngine.getMute(for: app),
-                devices: sortedDevices,
+                devices: audioEngine.appRouteChoices(devices: sortedDevices),
                 deviceIconOverrides: audioEngine.settingsManager.deviceIconOverrides,
-                selectedDeviceUID: deviceUID,
+                selectedDeviceUID: audioEngine.groupRoute(for: app).flatMap { audioEngine.settingsManager.outputGroup(id: $0)?.priorityEntry } ?? deviceUID,
                 selectedDeviceUIDs: audioEngine.getSelectedDeviceUIDs(for: app),
-                isFollowingDefault: audioEngine.isFollowingDefault(for: app),
+                isFollowingDefault: audioEngine.groupRoute(for: app) == nil && audioEngine.isFollowingDefault(for: app),
                 defaultDeviceUID: deviceVolumeMonitor.defaultDeviceUID,
+                routeHelp: audioEngine.routeHelp(for: app),
                 deviceSelectionMode: audioEngine.getDeviceSelectionMode(for: app),
                 boost: audioEngine.getBoost(for: app),
                 onBoostChange: { boost in
@@ -1013,7 +1018,11 @@ struct MenuBarPopupView: View {
                     audioEngine.setMute(for: app, to: muted)
                 },
                 onDeviceSelected: { newDeviceUID in
-                    audioEngine.setDevice(for: app, deviceUID: newDeviceUID)
+                    if let groupID = OutputGroup.id(fromPriorityEntry: newDeviceUID) {
+                        audioEngine.setGroupRoute(for: app, groupID: groupID)
+                    } else {
+                        audioEngine.setDevice(for: app, deviceUID: newDeviceUID)
+                    }
                 },
                 onDevicesSelected: { uids in
                     audioEngine.setSelectedDeviceUIDs(for: app, to: uids)
