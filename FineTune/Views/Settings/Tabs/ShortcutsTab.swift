@@ -116,6 +116,7 @@ struct ShortcutsTab: View {
         case .targetAppMuteToggle: "Mute or unmute the app playing audio"
         case .toggleOutputGroup: "Turn the last used output group on or off"
         case .nextOutputGroup: "Cycle through output groups, then a single device"
+        case .togglePerformanceMode: "Stop or resume all processing for instruments and DAWs"
         }
     }
 }

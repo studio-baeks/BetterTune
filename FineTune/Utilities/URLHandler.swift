@@ -112,6 +112,8 @@ final class URLHandler {
             handleSetMasterVolume(queryItems: queryItems)
         case "toggle-group":
             handleToggleGroup(queryItems: queryItems)
+        case "performance-mode":
+            handlePerformanceMode(queryItems: queryItems)
         default:
             logger.warning("Unknown URL action: \(host ?? "nil")")
         }
@@ -450,6 +452,27 @@ final class URLHandler {
         }
         audioEngine.toggleOutputGroup(group.id)
         logger.info("Toggled group \(group.name) \(isOn ? "off" : "on")")
+    }
+
+    /// bettertune://performance-mode?on=true|false|toggle (no parameter = toggle)
+    private func handlePerformanceMode(queryItems: [URLQueryItem]) {
+        guard let controller = audioEngine as? any PerformanceModeControlling else {
+            logger.error("performance-mode: engine does not support performance mode")
+            return
+        }
+        let raw = value(of: "on", in: queryItems)?.lowercased() ?? "toggle"
+        switch raw {
+        case "toggle":
+            controller.togglePerformanceMode()
+        case "true", "1", "yes":
+            controller.setPerformanceMode(true)
+        case "false", "0", "no":
+            controller.setPerformanceMode(false)
+        default:
+            logger.error("performance-mode: invalid on=\(raw)")
+            return
+        }
+        logger.info("Performance mode \(controller.isPerformanceModeActive ? "on" : "off")")
     }
 
     // MARK: - Helpers

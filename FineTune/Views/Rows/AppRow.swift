@@ -34,6 +34,8 @@ struct AppRow: View {
     let isEQExpanded: Bool
     let onEQToggle: () -> Void
     let isFocused: Bool
+    /// BetterTune: performance mode, auto-direct or interface-latency notice.
+    let statusNote: AppStatusNote?
 
     @State private var isIconHovered = false
     @State private var localEQSettings: EQSettings
@@ -68,7 +70,8 @@ struct AppRow: View {
         onRenameUserPreset: @escaping (UUID, String) -> Void = { _, _ in },
         isEQExpanded: Bool = false,
         onEQToggle: @escaping () -> Void = {},
-        isFocused: Bool = false
+        isFocused: Bool = false,
+        statusNote: AppStatusNote? = nil
     ) {
         self.app = app
         self.volume = volume
@@ -100,6 +103,7 @@ struct AppRow: View {
         self.isEQExpanded = isEQExpanded
         self.onEQToggle = onEQToggle
         self.isFocused = isFocused
+        self.statusNote = statusNote
         // Initialize local EQ state for reactive UI updates
         self._localEQSettings = State(initialValue: eqSettings)
     }
@@ -139,7 +143,13 @@ struct AppRow: View {
                         .lineLimit(1)
                         .help(app.name)
 
-                    if let subtitle = DevicePicker.routingSubtitle(
+                    if let statusNote {
+                        Text(statusNote.text)
+                            .font(.system(size: 9))
+                            .foregroundStyle(statusNote.isWarning ? Color.orange : DesignTokens.Colors.textTertiary)
+                            .lineLimit(1)
+                            .help(statusNote.text)
+                    } else if let subtitle = DevicePicker.routingSubtitle(
                         devices: devices,
                         selectedDeviceUID: selectedDeviceUID,
                         selectedDeviceUIDs: selectedDeviceUIDs,
@@ -177,6 +187,8 @@ struct AppRow: View {
                     onEQToggle: onEQToggle,
                     isRowFocused: isFocused
                 )
+                .disabled(statusNote?.disablesControls == true)
+                .opacity(statusNote?.disablesControls == true ? 0.45 : 1)
             }
             .frame(height: DesignTokens.Dimensions.rowContentHeight)
         } expandedContent: {

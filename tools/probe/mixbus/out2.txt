@@ -1,0 +1,16 @@
+afplay pid 71070 procObj 156
+empty tap create err 0 158
+tap settable Description: true
+tap settable Format: false
+tap settable UID: false
+agg 0 159
+start 0
+empty slot: calls 52 peak 0.0 inBufs 1 frames 512 gap 11.715416666666666
+get desc err 0 true
+desc: slot0 19AFDFEA-EDDE-4C82-BF35-D7A95C45BF0C [] true false 0
+unchanged unmanaged ptr err 560492391
+unchanged object ref err 560492391
+changed unmanaged ptr err 560492391
+changed object ref err 560492391
+peak 0.0 maxGap 11.733583333333334
+done

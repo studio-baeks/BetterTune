@@ -96,7 +96,7 @@ struct OutputGroupEditor: View {
     }
 
     private func name(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
     }
 
     // MARK: - General

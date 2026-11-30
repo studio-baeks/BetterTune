@@ -54,6 +54,8 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
     var channelMode: LaneChannelMode = .stereo
     var invertPolarity: Bool = false
     var isMuted: Bool = false
+    /// Last known device name, shown while the device is disconnected.
+    var deviceName: String?
 
     var id: String { deviceUID }
 
@@ -64,9 +66,11 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         trimDB: Float = 0,
         channelMode: LaneChannelMode = .stereo,
         invertPolarity: Bool = false,
-        isMuted: Bool = false
+        isMuted: Bool = false,
+        deviceName: String? = nil
     ) {
         self.deviceUID = deviceUID
+        self.deviceName = deviceName
         self.isRequired = isRequired
         self.delayMs = Self.clampDelay(delayMs)
         self.trimDB = Self.clampTrim(trimDB)
@@ -84,6 +88,7 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         channelMode = (try? c.decodeIfPresent(LaneChannelMode.self, forKey: .channelMode)) ?? .stereo
         invertPolarity = try c.decodeIfPresent(Bool.self, forKey: .invertPolarity) ?? false
         isMuted = try c.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
+        deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName)
     }
 
     static func clampDelay(_ ms: Double) -> Double {

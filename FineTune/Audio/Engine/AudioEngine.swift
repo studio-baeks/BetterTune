@@ -2174,7 +2174,26 @@ final class AudioEngine {
     }
 
     var groupMasterGain: Float {
-        settingsManager.isMasterMuted ? 0 : settingsManager.masterVolume
+        (settingsManager.isMasterMuted || isDuckedForTestTone) ? 0 : settingsManager.masterVolume
+    }
+
+    /// Transient silence of the group while alignment test tones play. Never persisted, so a
+    /// crash mid-test cannot leave the group muted.
+    private(set) var isDuckedForTestTone = false
+
+    func setDuckedForTestTone(_ ducked: Bool) {
+        guard ducked != isDuckedForTestTone else { return }
+        isDuckedForTestTone = ducked
+        refreshFollowDefaultVolumes()
+    }
+
+    /// Display name for a device UID: live name, else the name stored with a group member.
+    func deviceDisplayName(for uid: String) -> String? {
+        if let device = deviceMonitor.device(for: uid) { return device.name }
+        for group in settingsManager.outputGroups {
+            if let name = group.member(for: uid)?.deviceName, !name.isEmpty { return name }
+        }
+        return nil
     }
 
     private func isDeviceConnected(_ uid: String) -> Bool {
@@ -2296,6 +2315,13 @@ final class AudioEngine {
 
     /// Creates or replaces a group. If it is the active group, its devices are re-routed.
     func saveOutputGroup(_ group: OutputGroup) {
+        var group = group
+        // Remember member names so a disconnected device still shows its name.
+        for index in group.members.indices {
+            if let name = deviceMonitor.device(for: group.members[index].deviceUID)?.name {
+                group.members[index].deviceName = name
+            }
+        }
         settingsManager.upsertOutputGroup(group)
         guard settingsManager.activeOutputGroupID == group.id else {
             refreshAllLaneSettings()

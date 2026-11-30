@@ -1,0 +1,20 @@
+tap1 create err=0 id=157
+tap2 create err=0 id=158
+tap3 create err=0 id=159
+create agg err= 0 160
+settable TapList: true
+settable SubTapList: false
+settable FullSubDeviceList: true
+settable Composition: true
+settable Main: true
+settable Clock: true
+input streams before: 1
+tapList: ["A228220E-0CC6-4ED9-96AF-2B11719B4E13"]
+ioproc err= 0
+start err= 0
+calls 43 inBuffers 1 maxGap ms 11.720125
+add tap2: set err=0 setTime=23.4ms inBuffers=2 streams=2 tapList=2 callsIn60ms=2 maxGap=110.3ms totalCalls=93
+add tap3: set err=0 setTime=36.2ms inBuffers=3 streams=3 tapList=3 callsIn60ms=4 maxGap=86.8ms totalCalls=148
+remove tap2: set err=0 setTime=13.6ms inBuffers=2 streams=2 tapList=2 callsIn60ms=1 maxGap=87.0ms totalCalls=200
+remove all but tap3: set err=0 setTime=16.6ms inBuffers=1 streams=1 tapList=1 callsIn60ms=1 maxGap=92.7ms totalCalls=252
+done

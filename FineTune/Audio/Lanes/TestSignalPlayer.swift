@@ -391,8 +391,8 @@ final class TestSignalPlayer {
             return
         }
 
-        if engine.isOutputGroupEngaged, !engine.isMasterMuted {
-            engine.setMasterMuted(true)
+        if engine.isOutputGroupEngaged {
+            engine.setDuckedForTestTone(true)
             mutedMasterByUs = true
         }
         installTerminationObserver()
@@ -434,8 +434,7 @@ final class TestSignalPlayer {
     private func restoreMaster() {
         guard mutedMasterByUs else { return }
         mutedMasterByUs = false
-        // Leave it alone if the user unmuted by hand during the test.
-        if let engine, engine.isMasterMuted { engine.setMasterMuted(false) }
+        engine?.setDuckedForTestTone(false)
     }
 
     private func installTerminationObserver() {

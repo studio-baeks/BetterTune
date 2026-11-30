@@ -145,7 +145,7 @@ struct OutputGroupsSection: View {
                 let report = latencyByUID[member.deviceUID]
                 GroupMemberRow(
                     member: member,
-                    name: device?.name ?? GroupDeviceNames.name(for: member.deviceUID) ?? "Disconnected device",
+                    name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? "Disconnected device",
                     icon: device.flatMap { d in
                         DeviceIconResolver.displayIcon(
                             overrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: d.uid),
@@ -192,7 +192,7 @@ struct OutputGroupsSection: View {
     // MARK: Text
 
     private func displayName(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
     }
 
     private func summary(for group: OutputGroup) -> String {

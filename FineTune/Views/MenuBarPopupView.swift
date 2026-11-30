@@ -115,6 +115,7 @@ struct MenuBarPopupView: View {
                     defaultDevicesStatus
                 }
                 Spacer()
+                performanceModeButton
                 editPriorityButton
                 settingsButton
             }
@@ -272,6 +273,30 @@ struct MenuBarPopupView: View {
         .contentShape(Rectangle())
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isEditingDevicePriority)
         .help(isEditingDevicePriority ? "Done reordering" : "Reorder devices")
+    }
+
+    // MARK: - Performance Mode Button
+
+    /// BetterTune PS-5: one click stops all processing so instruments and DAWs play untouched.
+    private var performanceModeButton: some View {
+        let active = audioEngine.isPerformanceModeActive
+        return Button(active ? "Turn off performance mode" : "Turn on performance mode",
+                      systemImage: active ? "guitars.fill" : "guitars") {
+            audioEngine.togglePerformanceMode()
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .font(.system(size: 12, weight: active ? .bold : .regular))
+        .symbolRenderingMode(.hierarchical)
+        .foregroundStyle(active ? Color.accentColor : DesignTokens.Colors.interactiveDefault)
+        .frame(
+            minWidth: DesignTokens.Dimensions.minTouchTarget,
+            minHeight: DesignTokens.Dimensions.minTouchTarget
+        )
+        .contentShape(Rectangle())
+        .help(active
+              ? "Performance mode is on: BetterTune is not processing any audio"
+              : "Performance mode: stop all processing so instruments and DAWs play untouched")
     }
 
     // MARK: - Settings Button
@@ -873,7 +898,9 @@ struct MenuBarPopupView: View {
     /// Row for an active app (currently producing audio)
     @ViewBuilder
     private func activeAppRow(app: AudioApp, displayableApp: DisplayableApp, userPresets: [UserEQPreset], scrollProxy: ScrollViewProxy) -> some View {
-        if let deviceUID = audioEngine.getDeviceUID(for: app) {
+        // BetterTune: apps held direct (capturing input) were never routed; still list them.
+        if let deviceUID = audioEngine.getDeviceUID(for: app)
+            ?? (audioEngine.isAutoDirect(app) ? deviceVolumeMonitor.defaultDeviceUID : nil) {
             AppRowWithLevelPolling(
                 app: app,
                 volume: audioEngine.getVolume(for: app),
@@ -936,7 +963,8 @@ struct MenuBarPopupView: View {
                 onEQToggle: {
                     toggleEQ(for: displayableApp.id, scrollProxy: scrollProxy)
                 },
-                isFocused: hasKeyboardEngaged && selectedRow == .app(persistenceID: displayableApp.id)
+                isFocused: hasKeyboardEngaged && selectedRow == .app(persistenceID: displayableApp.id),
+                statusNote: AppStatusNote.resolve(for: app, engine: audioEngine)
             )
             .id(PopupKeyboardNavModel.RowID.app(persistenceID: displayableApp.id))
         }

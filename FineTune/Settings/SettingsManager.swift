@@ -65,11 +65,6 @@ nonisolated struct AppSettings: Codable, Equatable {
 
     init() {}
 
-    mutating func setUnifiedLoudnessEnabled(_ enabled: Bool) {
-        loudnessCompensationEnabled = enabled
-        loudnessEqualizationEnabled = enabled
-    }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false

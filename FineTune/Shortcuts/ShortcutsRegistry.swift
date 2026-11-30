@@ -106,6 +106,8 @@ final class ShortcutsRegistry {
             toggleOutputGroup()
         case .nextOutputGroup:
             nextOutputGroup()
+        case .togglePerformanceMode:
+            (audioEngine as? any PerformanceModeControlling)?.togglePerformanceMode()
         }
     }
 
@@ -285,6 +287,7 @@ final class ShortcutsRegistry {
         case .targetAppMuteToggle: "frontmost-app-mute-toggle"
         case .toggleOutputGroup: "toggle-output-group"
         case .nextOutputGroup: "next-output-group"
+        case .togglePerformanceMode: "toggle-performance-mode"
         }
     }
 }

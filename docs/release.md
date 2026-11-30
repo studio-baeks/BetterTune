@@ -110,4 +110,3 @@ Keep the whole `~/Personal/BetterTune Keys` folder in a second place (an encrypt
 | `appcast.xml` | Sparkle feed, updated by the script |
 | `ExportOptions.plist` | Unused today; kept for a future Developer ID account |
 | `FineTune/Info.plist` | `SUFeedURL`, `SUPublicEDKey` |
-| `.github/workflows/release.yml` | Inherited from FineTune and not used by this process (it expects Apple credentials) |

@@ -18,6 +18,7 @@ Control BetterTune from Terminal, shell scripts, [Shortcuts](https://support.app
 | Set delay | `bettertune://set-delay?group=NAME_OR_ID&device=DEVICE_UID&ms=MS` | Set a group member's delay (0–1000 ms) |
 | Set master volume | `bettertune://set-master-volume?volume=PERCENT` | Set the output group master volume (0–100) |
 | Toggle group | `bettertune://toggle-group?group=NAME_OR_ID` | Turn an output group on or off |
+| Performance mode | `bettertune://performance-mode?on=true` | Stop all processing so instruments and DAWs play untouched (`on=false` resumes, `on=toggle` or no parameter toggles) |
 
 ## Boost
 
