@@ -19,8 +19,11 @@ final class UpdateManager: NSObject, ObservableObject {
         )
         super.init()
 
-        // Start updater to enable manual checks, but don't trigger auto-check UI
-        try? updaterController.updater.start()
+        // Start updater to enable manual checks, but don't trigger auto-check UI.
+        // BetterTune: never in the unit-test host.
+        if !RuntimeEnvironment.isHostingTests {
+            try? updaterController.updater.start()
+        }
 
         // Observe when updates can be checked
         updaterController.updater.publisher(for: \.canCheckForUpdates)

@@ -127,6 +127,14 @@ final class MockAudioDeviceMonitor: AudioDeviceProviding {
         devicesByID[device.id] = device
     }
 
+    /// BetterTune group tests: simulate a device unplug.
+    func removeOutputDevice(uid: String) {
+        outputDevices.removeAll { $0.uid == uid }
+        if let device = devicesByUID.removeValue(forKey: uid) {
+            devicesByID.removeValue(forKey: device.id)
+        }
+    }
+
     func device(for uid: String) -> AudioDevice? { devicesByUID[uid] }
     func inputDevice(for uid: String) -> AudioDevice? { devicesByUID[uid] }
     func device(for id: AudioDeviceID) -> AudioDevice? { devicesByID[id] }
@@ -183,8 +191,17 @@ final class MockDeviceVolumeProviding: DeviceVolumeProviding {
         self.deviceMonitor = deviceMonitor
     }
 
+    /// When true, setDefaultDevice updates defaultDeviceUID (BetterTune group tests).
+    var tracksDefaultChanges = false
+
     @discardableResult
-    func setDefaultDevice(_ deviceID: AudioDeviceID) -> Bool { true }
+    func setDefaultDevice(_ deviceID: AudioDeviceID) -> Bool {
+        if tracksDefaultChanges, let uid = deviceMonitor.device(for: deviceID)?.uid {
+            defaultDeviceUID = uid
+            defaultDeviceID = deviceID
+        }
+        return true
+    }
 
     @discardableResult
     func setDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool { true }

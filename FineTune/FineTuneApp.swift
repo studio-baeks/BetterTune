@@ -101,16 +101,30 @@ struct FineTuneApp: App {
     }
 
     init() {
-        // Install crash handler to clean up aggregate devices on abnormal exit
-        CrashGuard.install()
-        // Destroy any orphaned aggregate devices from previous crashes
-        OrphanedTapCleanup.destroyOrphanedDevices()
+        // BetterTune: when the binary only hosts unit tests, run inert — no permission prompts,
+        // no taps, no real settings file, no cleanup of a running copy's aggregates.
+        let hostingTests = RuntimeEnvironment.isHostingTests
 
-        let settings = SettingsManager()
+        if !hostingTests {
+            // Install crash handler to clean up aggregate devices on abnormal exit
+            CrashGuard.install()
+            // Destroy any orphaned aggregate devices from previous crashes
+            OrphanedTapCleanup.destroyOrphanedDevices()
+        }
+
+        let settings = hostingTests
+            ? SettingsManager(directory: FileManager.default.temporaryDirectory.appendingPathComponent("BetterTuneTestHost-\(UUID().uuidString)"))
+            : SettingsManager()
         let profileManager = AutoEQProfileManager()
         let permission = AudioRecordingPermission()
-        let engine = AudioEngine(permission: permission, settingsManager: settings, autoEQProfileManager: profileManager)
+        let engine = AudioEngine(
+            permission: permission,
+            settingsManager: settings,
+            autoEQProfileManager: profileManager,
+            startMonitorsAutomatically: !hostingTests
+        )
         _audioEngine = State(initialValue: engine)
+        _showMenuBarExtra = State(initialValue: !hostingTests)
 
         // Media keys / HUD services — instantiated at app scope so the tap
         // and HUD panel outlive popup open/close cycles.
@@ -168,7 +182,9 @@ struct FineTuneApp: App {
         )
         monitor.iconCoordinator = coordinator
         // Defer start() so NSApplication.shared is fully bootstrapped before we walk NSApp.windows.
-        DispatchQueue.main.async { [coordinator] in coordinator.start() }
+        if !hostingTests {
+            DispatchQueue.main.async { [coordinator] in coordinator.start() }
+        }
         _iconCoordinator = State(initialValue: coordinator)
 
         // Render the scene's first frame with the user's chosen style instead of a generic
@@ -199,8 +215,10 @@ struct FineTuneApp: App {
         accessibilityService.onTrustChanged = { [weak monitor] _ in
             monitor?.reconcile()
         }
-        accessibilityService.start()
-        monitor.reconcile()
+        if !hostingTests {
+            accessibilityService.start()
+            monitor.reconcile()
+        }
 
         // Global hotkeys (KeyboardShortcuts SPM, Carbon-backed; no Accessibility
         // permission required for the hotkey itself). Registry start() is deferred
@@ -210,7 +228,9 @@ struct FineTuneApp: App {
         let resolver = TargetAppResolver(
             ownBundleID: Bundle.main.bundleIdentifier ?? "com.studiobaeks.BetterTune"
         )
-        resolver.start()
+        if !hostingTests {
+            resolver.start()
+        }
         let registry = ShortcutsRegistry(
             settings: settings,
             popupController: popupController,
@@ -224,6 +244,10 @@ struct FineTuneApp: App {
 
         // Pass engine to AppDelegate
         _appDelegate.wrappedValue.audioEngine = engine
+
+        if hostingTests {
+            return
+        }
 
         if permission.status == .unknown {
             permission.request()

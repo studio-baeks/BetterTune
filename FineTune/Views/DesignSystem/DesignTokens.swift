@@ -486,12 +486,12 @@ enum DesignTokens {
 
     enum Links {
         /// BetterTune source repository
-        static let repository = URL(string: "https://github.com/bsiku3622/BetterTune")!
+        static let repository = URL(string: "https://github.com/studio-baeks/BetterTune")!
 
         /// Upstream project BetterTune is derived from
         static let upstream = URL(string: "https://github.com/ronitsingh10/FineTune")!
 
         /// Project license on GitHub
-        static let license = URL(string: "https://github.com/bsiku3622/BetterTune/blob/main/LICENSE")!
+        static let license = URL(string: "https://github.com/studio-baeks/BetterTune/blob/main/LICENSE")!
     }
 }
