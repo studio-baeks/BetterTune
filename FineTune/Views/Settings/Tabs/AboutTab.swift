@@ -23,7 +23,7 @@ struct AboutTab: View {
             Spacer()
 
             VStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+                Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 96, height: 96)

@@ -177,6 +177,9 @@ struct FineTuneApp: App {
         // Defer start() so NSApplication.shared is fully bootstrapped before we walk NSApp.windows.
         if !hostingTests {
             DispatchQueue.main.async { [coordinator] in coordinator.start() }
+            // BetterTune: only the Dock tile keeps FineTune's icon. The bundle icon, which
+            // Finder, About, update prompts and System Settings show, is BetterTune's own.
+            DispatchQueue.main.async { NSApp.applicationIconImage = NSImage(named: "DockIcon") }
         }
         _iconCoordinator = State(initialValue: coordinator)
 

@@ -253,6 +253,12 @@ struct OutputGroupEditor: View {
                 .pickerStyle(.menu)
                 .frame(width: 200)
             }
+            Text(group.onMemberLoss.detail)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             SettingsRowDivider()
             SettingsRow(
                 "Include System Sounds",
@@ -286,10 +292,16 @@ struct OutputGroupEditor: View {
 
     private var alignmentSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Device Alignment")
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 4)
-                .padding(.bottom, -6)
+            HStack {
+                Text("Device Alignment")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button("Auto align") { audioEngine.autoAlignOutputGroup(group.id) }
+                    .controlSize(.small)
+                    .help("Set delays from the latency each device reports")
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, -6)
 
             ForEach(group.members) { member in
                 memberCard(member)

@@ -174,10 +174,13 @@ struct MenuBarPopupView: View {
             exitEditModeSaving()
             syncNavOrder()
             if hasKeyboardEngaged {
-                selectedRow = navModel.defaultFocus(defaultOutputUID: currentDefaultDeviceUID())
+                selectedRow = navModel.defaultFocus(defaultOutputUID: currentDefaultDeviceUID(), engagedGroupID: showingInputDevices ? nil : audioEngine.activeOutputGroup?.id)
             }
         }
         .onChange(of: audioEngine.apps) { _, _ in
+            syncNavOrder()
+        }
+        .onChange(of: audioEngine.outputGroups) { _, _ in
             syncNavOrder()
         }
         .onChange(of: isEditingDevicePriority) { _, editing in
@@ -536,14 +539,14 @@ struct MenuBarPopupView: View {
 
     private var devicesContent: some View {
         VStack(spacing: 0) {
-            // BetterTune: output groups sit above the device list on the Output tab.
+            // BetterTune: output groups are devices; their rows lead the output device list.
             if !showingInputDevices {
-                OutputGroupsSection(
+                OutputGroupRows(
                     audioEngine: audioEngine,
                     isEditing: isEditingDevicePriority,
+                    focusedGroupID: focusedGroupID,
                     onOpenSettings: { openSettingsWindow(groupID: $0) },
-                    editorTarget: $groupEditorTarget,
-                    onEnterEditMode: { if !isEditingDevicePriority { toggleDevicePriorityEdit() } }
+                    editorTarget: $groupEditorTarget
                 )
             }
 
@@ -558,6 +561,8 @@ struct MenuBarPopupView: View {
 
                 // Paired Bluetooth devices (output tab only)
                 if !showingInputDevices {
+                    NewGroupRow(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
+
                     if !isBluetoothOn {
                         Text("Turn on Bluetooth to connect devices")
                             .font(.caption)
@@ -669,8 +674,16 @@ struct MenuBarPopupView: View {
                     .id(PopupKeyboardNavModel.RowID.device(uid: device.uid))
                 }
 
+                if sortedDevices.count >= 2 && audioEngine.outputGroups.isEmpty {
+                    GroupsHint()
+                }
             }
         }
+    }
+
+    private var focusedGroupID: UUID? {
+        guard hasKeyboardEngaged, case .group(let id)? = selectedRow else { return nil }
+        return id
     }
 
     /// Builds a single row for the priority-edit list. Extracted from
@@ -1247,7 +1260,11 @@ struct MenuBarPopupView: View {
 
     private func syncNavOrder() {
         let activeDevices = showingInputDevices ? sortedInputDevices : sortedDevices
+        let navigableGroupIDs: [UUID] = showingInputDevices ? [] : audioEngine.outputGroups
+            .filter { audioEngine.isOutputGroupAvailable($0) || audioEngine.activeOutputGroup?.id == $0.id }
+            .map(\.id)
         navModel.syncOrder(
+            groupIDs: navigableGroupIDs,
             activeDevices: activeDevices,
             appPersistenceIDs: audioEngine.displayableApps.map(\.id),
             isEditingPriority: isEditingDevicePriority
@@ -1285,7 +1302,7 @@ struct MenuBarPopupView: View {
         let wokeUp: Bool
         if !hasKeyboardEngaged && isRecognized {
             hasKeyboardEngaged = true
-            target = navModel.defaultFocus(defaultOutputUID: currentDefaultDeviceUID())
+            target = navModel.defaultFocus(defaultOutputUID: currentDefaultDeviceUID(), engagedGroupID: showingInputDevices ? nil : audioEngine.activeOutputGroup?.id)
             selectedRow = target
             wokeUp = true
         } else {
@@ -1314,11 +1331,14 @@ struct MenuBarPopupView: View {
         case .return, .space:
             return activate(target)
         case .tab:
-            guard case .device = target else { return .ignored }
+            switch target {
+            case .device, .group: break
+            default: return .ignored
+            }
             toggleDeviceTab()
             return .handled
         default:
-            if let editSeed, keyPress.phase == .down, target != nil {
+            if let editSeed, keyPress.phase == .down, let target, !isGroupRow(target) {
                 textEntry.buffer = editSeed
                 return .handled
             }
@@ -1368,6 +1388,18 @@ struct MenuBarPopupView: View {
         let step = shift ? baseStep * 2.0 : baseStep
         let delta = step * Double(direction)
         switch target {
+        case .group(let id):
+            // Only the engaged group's master volume is live.
+            guard audioEngine.activeOutputGroup?.id == id else { return .handled }
+            applyAppVolumeStep(
+                currentGain: audioEngine.masterVolume,
+                currentMute: audioEngine.isMasterMuted,
+                direction: direction,
+                delta: delta,
+                setGain: { audioEngine.setMasterVolume($0) },
+                setMute: { audioEngine.setMasterMuted($0) }
+            )
+            return .handled
         case .app(let persistenceID):
             if let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == persistenceID }) {
                 applyAppVolumeStep(
@@ -1436,6 +1468,10 @@ struct MenuBarPopupView: View {
     private func toggleMute(for target: PopupKeyboardNavModel.RowID?) -> KeyPress.Result {
         guard let target else { return .ignored }
         switch target {
+        case .group(let id):
+            guard audioEngine.activeOutputGroup?.id == id else { return .handled }
+            audioEngine.setMasterMuted(!audioEngine.isMasterMuted)
+            return .handled
         case .app(let persistenceID):
             if let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == persistenceID }) {
                 audioEngine.toggleMute(for: app)
@@ -1465,6 +1501,10 @@ struct MenuBarPopupView: View {
     private func activate(_ target: PopupKeyboardNavModel.RowID?) -> KeyPress.Result {
         guard let target else { return .ignored }
         switch target {
+        case .group(let id):
+            audioEngine.toggleOutputGroup(id)
+            NSApp.keyWindow?.resignKey()
+            return .handled
         case .device(let uid):
             if showingInputDevices {
                 guard let device = sortedInputDevices.first(where: { $0.uid == uid }) else {
@@ -1485,6 +1525,11 @@ struct MenuBarPopupView: View {
             }
             return .handled
         }
+    }
+
+    private func isGroupRow(_ id: PopupKeyboardNavModel.RowID) -> Bool {
+        if case .group = id { return true }
+        return false
     }
 
     private func toggleDeviceTab() {

@@ -62,8 +62,11 @@ enum SoftLimiter {
         vDSP_maxmgv(buffer, 1, &bufferPeak, vDSP_Length(sampleCount))
         guard bufferPeak > threshold else { return }
 
-        for i in 0..<sampleCount {
+        // `while`, not `for in`: an unspecialised Range iterator allocates in Debug builds.
+        var i = 0
+        while i < sampleCount {
             buffer[i] = apply(buffer[i])
+            i += 1
         }
     }
 }

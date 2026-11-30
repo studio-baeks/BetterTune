@@ -7,7 +7,8 @@ import Synchronization
 /// Processing for one output device inside a multi-device aggregate.
 ///
 /// Chain: gain ramp (trim × software volume × mute/solo) → channel mode → polarity →
-/// device EQ → AutoEQ → loudness compensation → soft limiter → delay → device channels.
+/// balance → device EQ → AutoEQ → loudness compensation → device AU chain → soft limiter →
+/// delay (user delay + PDC) → device channels.
 ///
 /// Threading: `apply(_:)` runs on the main thread; `process(...)` runs on the HAL I/O
 /// thread. Scalar parameters cross through `Atomic`s; the biquad processors use their own
@@ -26,6 +27,13 @@ final class LaneProcessor: @unchecked Sendable {
     private let channelModeIndex: Atomic<UInt8>
     private let invert: Atomic<Bool>
     private let targetDelay: Atomic<Int>
+    /// Balance in -1…1 (bit pattern); the audio thread turns it into ramped channel gains.
+    private let balanceBits: Atomic<UInt32>
+    /// Plugin delay compensation added to the user delay (design 6.4).
+    private let targetPDC: Atomic<Int>
+    /// `Unmanaged<AUChain>` bit pattern of the device AU chain (0 = none). The lane retains
+    /// every chain it has ever published until it is deallocated.
+    private let auChainBits = Atomic<UInt>(0)
 
     // MARK: Processors
 
@@ -36,6 +44,8 @@ final class LaneProcessor: @unchecked Sendable {
     // MARK: RT-only state
 
     private var currentGain: Float
+    private var currentBalanceL: Float
+    private var currentBalanceR: Float
     private let gainCoefficient: Float
     private let scratch: UnsafeMutablePointer<Float>
     private let ring: UnsafeMutablePointer<Float>
@@ -54,11 +64,16 @@ final class LaneProcessor: @unchecked Sendable {
     private var appliedProfile: AutoEQProfile?
     private var appliedPreamp: Bool?
     private var appliedLoudness: (enabled: Bool, volume: Float)?
+    private var chainOwner: AUChain?
+    private var retiredChains: [AUChain] = []
 
     /// - Parameters:
     ///   - maxDelayMs: Ring capacity in milliseconds. Delays above it are clamped.
     ///   - maxFrames: Largest block size handed to `process`.
-    init(deviceUID: String, sampleRate: Double, settings: LaneSettings, maxDelayMs: Double = GroupMember.maxDelayMs, maxFrames: Int = 4096) {
+    ///   - balance: Initial balance, -1 (left) … +1 (right).
+    ///   - pdcFrames: Initial plugin delay compensation added to the user delay.
+    init(deviceUID: String, sampleRate: Double, settings: LaneSettings, maxDelayMs: Double = GroupMember.maxDelayMs, maxFrames: Int = 4096,
+         balance: Float = 0, pdcFrames: Int = 0) {
         self.deviceUID = deviceUID
         self.sampleRate = sampleRate
         self.maxFrames = max(1, maxFrames)
@@ -84,8 +99,15 @@ final class LaneProcessor: @unchecked Sendable {
         channelModeIndex = Atomic(settings.channelMode.index)
         invert = Atomic(settings.invertPolarity)
         let initialDelay = Self.frames(forMs: settings.delayMs, sampleRate: sampleRate, limit: frames - self.maxFrames - 1)
+        let initialPDC = max(0, pdcFrames)
         targetDelay = Atomic(initialDelay)
-        activeDelay = initialDelay
+        targetPDC = Atomic(initialPDC)
+        activeDelay = min(initialDelay + initialPDC, frames - self.maxFrames - 1)
+        let initialBalance = Self.sanitizedBalance(balance)
+        balanceBits = Atomic(initialBalance.bitPattern)
+        let initialGains = BusBalance.gains(initialBalance)
+        currentBalanceL = initialGains.left
+        currentBalanceR = initialGains.right
 
         deviceEQ = EQProcessor(sampleRate: sampleRate)
         autoEQ = AutoEQProcessor(sampleRate: sampleRate)
@@ -96,6 +118,10 @@ final class LaneProcessor: @unchecked Sendable {
     deinit {
         ring.deallocate()
         scratch.deallocate()
+    }
+
+    static func sanitizedBalance(_ balance: Float) -> Float {
+        balance.isFinite ? min(max(balance, -1), 1) : 0
     }
 
     static func frames(forMs ms: Double, sampleRate: Double, limit: Int) -> Int {
@@ -114,6 +140,33 @@ final class LaneProcessor: @unchecked Sendable {
         targetDelay.store(Self.frames(forMs: settings.delayMs, sampleRate: sampleRate, limit: maxDelayFrames), ordering: .relaxed)
         applyProcessors(settings)
     }
+
+    /// Balance, -1 (left) … +1 (right). Ramped on the audio thread. Main thread only.
+    func setBalance(_ balance: Float) {
+        balanceBits.store(Self.sanitizedBalance(balance).bitPattern, ordering: .relaxed)
+    }
+
+    /// Plugin delay compensation in frames, added to the user delay (clamped to the ring).
+    /// Applied through the 20 ms delay crossfade. Main thread only.
+    func setPDCFrames(_ frames: Int) {
+        targetPDC.store(max(0, frames), ordering: .relaxed)
+    }
+
+    var pdcFrames: Int { targetPDC.load(ordering: .relaxed) }
+
+    /// The user's delay in frames (without PDC); safe from any thread.
+    var userDelayFrames: Int { targetDelay.load(ordering: .relaxed) }
+
+    /// Installs (or removes) the device AU chain. Main thread only. The previous chain stays
+    /// retained until the lane is deallocated, so the audio thread can never use freed memory.
+    func setAUChain(_ chain: AUChain?) {
+        if let old = chainOwner { retiredChains.append(old) }
+        chainOwner = chain
+        let bits = chain.map { UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque()) } ?? 0
+        auChainBits.store(bits, ordering: .releasing)
+    }
+
+    var auChain: AUChain? { chainOwner }
 
     private func applyProcessors(_ settings: LaneSettings) {
         if appliedEQ != settings.deviceEQ {
@@ -167,8 +220,12 @@ final class LaneProcessor: @unchecked Sendable {
         let sign: Float = invert.load(ordering: .relaxed) ? -1 : 1
         var gain = currentGain
         let k = gainCoefficient
+        let balanceTarget = BusBalance.gains(Float(bitPattern: balanceBits.load(ordering: .relaxed)))
+        var balL = currentBalanceL
+        var balR = currentBalanceR
 
-        for i in 0..<frames {
+        var i = 0
+        while i < frames {
             let l = source[2 * i]
             let r = source[2 * i + 1]
             var outL: Float
@@ -181,20 +238,31 @@ final class LaneProcessor: @unchecked Sendable {
             default: outL = l; outR = r
             }
             gain += (target - gain) * k
+            balL += (balanceTarget.left - balL) * k
+            balR += (balanceTarget.right - balR) * k
             let g = gain * sign
-            scratch[2 * i] = outL * g
-            scratch[2 * i + 1] = outR * g
+            scratch[2 * i] = outL * g * balL
+            scratch[2 * i + 1] = outR * g * balR
+            i += 1
         }
         if abs(gain - target) < 1e-6 { gain = target }
+        if abs(balL - balanceTarget.left) < 1e-6 { balL = balanceTarget.left }
+        if abs(balR - balanceTarget.right) < 1e-6 { balR = balanceTarget.right }
         currentGain = gain
+        currentBalanceL = balL
+        currentBalanceR = balR
 
         if deviceEQ.isEnabled { deviceEQ.process(input: scratch, output: scratch, frameCount: frames) }
         if autoEQ.isEnabled { autoEQ.process(input: scratch, output: scratch, frameCount: frames) }
         if loudness.isEnabled { loudness.process(input: scratch, output: scratch, frameCount: frames) }
+        let chainBits = auChainBits.load(ordering: .acquiring)
+        if chainBits != 0, let raw = UnsafeRawPointer(bitPattern: chainBits) {
+            Unmanaged<AUChain>.fromOpaque(raw)._withUnsafeGuaranteedRef { $0.render(interleaved: scratch, frames: frames) }
+        }
         SoftLimiter.processBuffer(scratch, sampleCount: frames * 2)
 
         // Start a delay crossfade when the target moved and no fade is running.
-        let wanted = targetDelay.load(ordering: .relaxed)
+        let wanted = min(targetDelay.load(ordering: .relaxed) &+ targetPDC.load(ordering: .relaxed), maxDelayFrames)
         if fadePosition == 0 && wanted != activeDelay {
             fadeFromDelay = activeDelay
             activeDelay = wanted
@@ -208,7 +276,8 @@ final class LaneProcessor: @unchecked Sendable {
         let fadeScale = 1 / Float(fadeLength)
         var w = writeIndex
 
-        for i in 0..<frames {
+        i = 0
+        while i < frames {
             ring[2 * w] = scratch[2 * i]
             ring[2 * w + 1] = scratch[2 * i + 1]
 
@@ -233,8 +302,42 @@ final class LaneProcessor: @unchecked Sendable {
                 output[base + safeRight] = r
             }
             w = (w + 1) & ringMask
+            i += 1
         }
         writeIndex = w
+    }
+
+    // MARK: - State transplant (design 7.4)
+
+    /// Copies the running state of `old` into this lane: gain and balance ramp positions,
+    /// biquad delay lines (device EQ, AutoEQ, loudness) and the delay ring with its
+    /// crossfade, so a rebuilt generation continues the signal without a seam. Call from
+    /// `old`'s audio thread (or while neither lane renders), before this lane renders.
+    func transplant(from old: LaneProcessor) {
+        currentGain = old.currentGain
+        currentBalanceL = old.currentBalanceL
+        currentBalanceR = old.currentBalanceR
+        deviceEQ.copyFilterState(from: old.deviceEQ)
+        autoEQ.copyFilterState(from: old.autoEQ)
+        loudness.copyFilterState(from: old.loudness)
+
+        // Ring: copy the most recent `span` frames so every pending delayed sample survives,
+        // even when the two rings differ in size.
+        let span = min(ringFrames, old.ringFrames) - 1
+        var k = 1
+        while k <= span {
+            let src = (old.writeIndex &- k) & old.ringMask
+            let dst = (old.writeIndex &- k) & ringMask
+            ring[2 * dst] = old.ring[2 * src]
+            ring[2 * dst + 1] = old.ring[2 * src + 1]
+            k += 1
+        }
+        writeIndex = old.writeIndex & ringMask
+        // Keep this lane's own target delay; start a crossfade when it differs from the
+        // delay the old lane was playing, so a PDC or delay change across the swap is smooth.
+        activeDelay = min(old.activeDelay, maxDelayFrames)
+        fadeFromDelay = min(old.fadeFromDelay, maxDelayFrames)
+        fadePosition = min(old.fadePosition, fadeLength)
     }
 }
 

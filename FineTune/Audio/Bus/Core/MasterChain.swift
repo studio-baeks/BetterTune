@@ -1,0 +1,135 @@
+// FineTune/Audio/Bus/Core/MasterChain.swift
+// BetterTune: the master stage of a bus (design 4.3), run once per block on the mix.
+import Accelerate
+import Foundation
+import Synchronization
+
+/// `master gain/mute (incl. group master volume, generation gate) -> master EQ ->
+/// master AU chain -> master leveler`. Loudness compensation is not here: it depends on each
+/// device's listening level and lives in the lane.
+nonisolated final class MasterChain: @unchecked Sendable {
+    static let rampSeconds: Float = 0.010
+
+    let sampleRate: Double
+    let maxFrames: Int
+
+    private let params: TripleBuffer<MasterParams>
+    private let gateBits = Atomic<UInt32>(Float(1).bitPattern)
+    private let auChainBits = Atomic<UInt>(0)
+    private let peakBits = Atomic<UInt32>(0)
+
+    private var chainOwner: AUChain?
+    private var retiredChains: [AUChain] = []
+
+    private let eq = BusEQ()
+    private let leveler: BusLeveler
+    private let rampCoefficient: Float
+    private var targetGain: Float
+    private var currentGain: Float
+
+    init(sampleRate: Double, maxFrames: Int = 4096, state: MasterDSPState = MasterDSPState()) {
+        self.sampleRate = sampleRate
+        self.maxFrames = max(1, maxFrames)
+        let initial = state.masterParams(sampleRate: sampleRate)
+        params = TripleBuffer(initial: initial)
+        leveler = BusLeveler(sampleRate: sampleRate)
+        rampCoefficient = 1 - expf(-1 / (Float(max(sampleRate, 1)) * Self.rampSeconds))
+        targetGain = initial.targetGain
+        currentGain = initial.targetGain
+        withUnsafePointer(to: initial.eq) { eq.adopt($0) }
+        leveler.configure(initial.leveler)
+    }
+
+    deinit { params.destroy() }
+
+    // MARK: Main thread
+
+    func apply(_ state: MasterDSPState) {
+        params.publish(state.masterParams(sampleRate: sampleRate))
+    }
+
+    /// Generation gate, 0 (silent warm-up or retiring) ... 1 (live). Ramped by the master gain.
+    func setGate(_ gate: Float) {
+        let g = gate.isFinite ? min(max(gate, 0), 1) : 1
+        gateBits.store(g.bitPattern, ordering: .relaxed)
+    }
+
+    var gate: Float { Float(bitPattern: gateBits.load(ordering: .relaxed)) }
+
+    func setAUChain(_ chain: AUChain?) {
+        if let old = chainOwner { retiredChains.append(old) }
+        chainOwner = chain
+        let bits = chain.map { UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque()) } ?? 0
+        auChainBits.store(bits, ordering: .releasing)
+    }
+
+    var auChain: AUChain? { chainOwner }
+
+    /// Latency of the master chain in frames; common to every lane (design 6.4).
+    var latencyFrames: Int { chainOwner?.latencyFrames ?? 0 }
+
+    func consumePeak() -> Float { Float(bitPattern: peakBits.exchange(0, ordering: .relaxed)) }
+
+    // MARK: Audio thread
+
+    @inline(__always)
+    func pollParameters() {
+        guard params.update() else { return }
+        let p = params.current.pointee
+        targetGain = p.targetGain
+        withUnsafePointer(to: p.eq) { eq.adopt($0) }
+        leveler.configure(p.leveler)
+    }
+
+    /// In place on the interleaved stereo mix.
+    func process(_ mix: UnsafeMutablePointer<Float>, frames n: Int) {
+        guard n > 0 else { return }
+        let target = targetGain * Float(bitPattern: gateBits.load(ordering: .relaxed))
+        var gain = currentGain
+        if gain == target {
+            if gain != 1 {
+                var i = 0
+                while i < n { mix[2 * i] *= gain; mix[2 * i + 1] *= gain; i += 1 }
+            }
+        } else {
+            let k = rampCoefficient
+            var i = 0
+            while i < n {
+                gain += (target - gain) * k
+                mix[2 * i] *= gain
+                mix[2 * i + 1] *= gain
+                i += 1
+            }
+            gain = BusRamp.settle(gain, to: target, coefficient: k)
+            currentGain = gain
+        }
+        eq.process(mix, frames: n)
+        let chainBits = auChainBits.load(ordering: .acquiring)
+        if chainBits != 0, let raw = UnsafeRawPointer(bitPattern: chainBits) {
+            Unmanaged<AUChain>.fromOpaque(raw)._withUnsafeGuaranteedRef { $0.render(interleaved: mix, frames: n) }
+        }
+        leveler.process(mix, frames: n)
+
+        var peak: Float = 0
+        vDSP_maxmgv(mix, 1, &peak, vDSP_Length(n * 2))
+        if !peak.isFinite {
+            memset(mix, 0, n * 2 * MemoryLayout<Float>.size)
+            eq.clear()
+            leveler.reset()
+            return
+        }
+        var current = peakBits.load(ordering: .relaxed)
+        while peak.bitPattern > current {
+            let result = peakBits.compareExchange(expected: current, desired: peak.bitPattern, ordering: .relaxed)
+            if result.exchanged { break }
+            current = result.original
+        }
+    }
+
+    /// Copies the gain ramp position, EQ delay lines and leveler envelope (design 7.4).
+    func transplant(from old: MasterChain) {
+        currentGain = old.currentGain
+        eq.copyDelayLines(from: old.eq)
+        leveler.copyState(from: old.leveler)
+    }
+}

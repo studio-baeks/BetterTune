@@ -1,5 +1,5 @@
-// FineTune/Views/Groups/OutputGroupsSection.swift
-// BetterTune: "Output Groups" section above the device list in the popup's Output tab
+// FineTune/Views/Groups/OutputGroupRows.swift
+// BetterTune: output groups rendered as rows at the top of the popup's output device list
 // (GR-1…GR-9, DL-1…DL-7, LN-1…LN-4, IN-2).
 import AppKit
 import SwiftUI
@@ -9,17 +9,46 @@ enum GroupEditorTarget: Equatable {
     case existing(UUID)
 }
 
-struct OutputGroupsSection: View {
+/// Hosts the draft-based inline editor under a group row or the New Group row.
+struct GroupEditorHost: View {
+    let draft: GroupDraft
+    let audioEngine: AudioEngine
+    @Binding var editorTarget: GroupEditorTarget?
+
+    var body: some View {
+        GroupInlineEditor(
+            draft: draft,
+            audioEngine: audioEngine,
+            onSave: { group in
+                audioEngine.saveOutputGroup(group)
+                close()
+            },
+            onCancel: { close() },
+            onDelete: {
+                audioEngine.deleteOutputGroup(draft.id)
+                close()
+            }
+        )
+        .id(draft.id)
+        .transition(.opacity)
+    }
+
+    private func close() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+    }
+}
+
+struct OutputGroupRows: View {
     let audioEngine: AudioEngine
     /// The popup is in device edit mode: rows become compact with an edit affordance.
     let isEditing: Bool
+    /// The group row that has keyboard focus, if any.
+    var focusedGroupID: UUID?
     /// Opens Settings on the Output Groups tab, optionally on a group.
     let onOpenSettings: (UUID?) -> Void
     /// The inline editor that is open (new group or an existing one). Owned by the popup so
     /// Escape can close it before leaving edit mode.
     @Binding var editorTarget: GroupEditorTarget?
-    /// Enters the popup's edit mode (used by the empty-state hint).
-    let onEnterEditMode: () -> Void
 
     @State private var expandedGroupID: UUID?
     @State private var latencyByUID: [String: DeviceLatencyReport] = [:]
@@ -30,48 +59,12 @@ struct OutputGroupsSection: View {
     var body: some View {
         // A container (not `Group`) so the lifecycle modifiers below fire even while empty.
         VStack(alignment: .leading, spacing: 0) {
-            if !isEditing && groups.isEmpty { emptyHint }
-            if isEditing || !groups.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        SectionHeader(title: "Output Groups")
-                        Spacer()
-                        if isEditing { newGroupButton }
-                    }
-                    .padding(.bottom, DesignTokens.Spacing.xs)
-
-                    ForEach(groups) { group in
-                        if isEditing {
-                            GroupEditRow(
-                                group: group,
-                                summary: summary(for: group),
-                                isEditorOpen: editorTarget == .existing(group.id),
-                                onEdit: { toggleEditor(.existing(group.id)) }
-                            )
-                            if editorTarget == .existing(group.id) {
-                                inlineEditor(GroupDraft(editing: group))
-                            }
-                        } else {
-                            groupRow(group)
-                        }
-                    }
-
-                    if isEditing && editorTarget == .new {
-                        inlineEditor(newDraft())
-                    }
-
-                    if isEditing && groups.isEmpty && editorTarget != .new {
-                        Text("Play on several devices at once, with each one's timing matched.")
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundStyle(DesignTokens.Colors.textTertiary)
-                            .padding(.vertical, DesignTokens.Spacing.xs)
-                    }
-
-                    Divider()
-                        .padding(.vertical, DesignTokens.Spacing.xs)
-
-                    SectionHeader(title: "Devices")
-                        .padding(.bottom, DesignTokens.Spacing.xs)
+            ForEach(groups) { group in
+                if isEditing {
+                    editRow(group)
+                } else {
+                    groupRow(group)
+                        .id(PopupKeyboardNavModel.RowID.group(id: group.id))
                 }
             }
         }
@@ -94,80 +87,25 @@ struct OutputGroupsSection: View {
         }
     }
 
-    // MARK: New group
+    // MARK: Edit row
 
-    private var newGroupButton: some View {
-        Button {
-            toggleEditor(.new)
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .bold))
-                Text("New Group")
-            }
-        }
-        .buttonStyle(.plain)
-        .font(DesignTokens.Typography.caption)
-        .foregroundStyle(DesignTokens.Colors.textSecondary)
-        .glassButtonStyle()
-        .help("Create a group of output devices")
-    }
-
-    private func newDraft() -> GroupDraft {
-        let devices = audioEngine.prioritySortedOutputDevices.filter {
-            !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
-        }
-        return GroupDraft(
-            existingNames: groups.map(\.name),
-            defaultUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
-            orderedUIDs: devices.map(\.uid)
-        )
-    }
-
-    private func toggleEditor(_ target: GroupEditorTarget) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            editorTarget = editorTarget == target ? nil : target
-        }
-    }
-
-    private func inlineEditor(_ draft: GroupDraft) -> some View {
-        GroupInlineEditor(
-            draft: draft,
-            audioEngine: audioEngine,
-            onSave: { group in
-                audioEngine.saveOutputGroup(group)
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+    @ViewBuilder
+    private func editRow(_ group: OutputGroup) -> some View {
+        GroupEditRow(
+            group: group,
+            summary: summary(for: group),
+            isExpanded: editorTarget == .existing(group.id),
+            onToggleEdit: {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    editorTarget = editorTarget == .existing(group.id) ? nil : .existing(group.id)
+                }
             },
-            onCancel: {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
-            },
-            onDelete: {
-                audioEngine.deleteOutputGroup(draft.id)
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+            expandedContent: {
+                if editorTarget == .existing(group.id) {
+                    GroupEditorHost(draft: GroupDraft(editing: group), audioEngine: audioEngine, editorTarget: $editorTarget)
+                }
             }
         )
-        .id(draft.id)
-        .transition(.opacity)
-    }
-
-    private var emptyHint: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            Image(systemName: "hifispeaker.2")
-                .font(.system(size: 11))
-                .foregroundStyle(DesignTokens.Colors.textTertiary)
-            Text("Play on several outputs at once")
-                .font(DesignTokens.Typography.caption)
-                .foregroundStyle(DesignTokens.Colors.textTertiary)
-            Spacer(minLength: 0)
-            Button("Create a group") {
-                onEnterEditMode()
-                editorTarget = .new
-            }
-            .buttonStyle(.plain)
-            .font(DesignTokens.Typography.caption)
-            .foregroundStyle(DesignTokens.Colors.accentPrimary)
-        }
-        .padding(.vertical, DesignTokens.Spacing.xs)
     }
 
     // MARK: Group row
@@ -182,6 +120,7 @@ struct OutputGroupsSection: View {
             isOn: isOn,
             unavailableReason: isOn ? nil : reason,
             isExpanded: expandedGroupID == group.id,
+            isFocused: focusedGroupID == group.id,
             masterVolume: audioEngine.masterVolume,
             isMasterMuted: audioEngine.isMasterMuted,
             tooltip: pathTooltip(for: group),
@@ -232,15 +171,32 @@ struct OutputGroupsSection: View {
                 )
             }
 
-            Button {
-                onOpenSettings(group.id)
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "slider.horizontal.3")
-                    Text("Group settings and alignment test")
+            HStack {
+                Button {
+                    onOpenSettings(group.id)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text("Group settings and alignment test")
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+
+                if isOn || audioEngine.isOutputGroupAvailable(group) {
+                    Button {
+                        audioEngine.autoAlignOutputGroup(group.id)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "wand.and.stars")
+                            Text("Auto align")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Set delays from the latency each device reports")
                 }
             }
-            .buttonStyle(.plain)
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Colors.textSecondary)
         }
@@ -326,6 +282,7 @@ struct OutputGroupRow<Expanded: View>: View {
     /// Non-nil when the group cannot be turned on right now.
     let unavailableReason: String?
     let isExpanded: Bool
+    var isFocused: Bool = false
     let masterVolume: Float
     let isMasterMuted: Bool
     let tooltip: String
@@ -358,7 +315,7 @@ struct OutputGroupRow<Expanded: View>: View {
     }
 
     var body: some View {
-        ExpandableGlassRow(isExpanded: isExpanded) {
+        ExpandableGlassRow(isExpanded: isExpanded, isFocused: isFocused) {
             header
         } expandedContent: {
             expandedContent()
@@ -396,7 +353,8 @@ struct OutputGroupRow<Expanded: View>: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(isOn ? "Turn off \(group.name)" : "Turn on \(group.name)")
 
-            if isOn {
+            // Same columns as a device's volume controls; inert until the group is on.
+            Group {
                 MuteButton(isMuted: showMutedIcon, levelFraction: sliderValue) {
                     if showMutedIcon {
                         if displayedPercentage == 0 { onMasterVolume(1) }
@@ -432,6 +390,8 @@ struct OutputGroupRow<Expanded: View>: View {
                     range: 0...100
                 )
             }
+            .opacity(isOn ? 1 : 0.4)
+            .allowsHitTesting(isOn)
 
             Button(action: onToggleExpand) {
                 Image(systemName: "chevron.right")
@@ -451,44 +411,116 @@ struct OutputGroupRow<Expanded: View>: View {
 
 // MARK: - Edit-mode row
 
-/// Compact group row for the popup's edit mode.
-struct GroupEditRow: View {
+/// Compact group row for the popup's edit mode; the pencil expands the inline editor.
+struct GroupEditRow<Expanded: View>: View {
     let group: OutputGroup
     let summary: String
-    var isEditorOpen = false
-    let onEdit: () -> Void
+    let isExpanded: Bool
+    let onToggleEdit: () -> Void
+    @ViewBuilder let expandedContent: () -> Expanded
 
     @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
+        ExpandableGlassRow(isExpanded: isExpanded) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(group.name)
-                    .font(DesignTokens.Typography.rowName)
-                    .lineLimit(1)
-                Text(summary)
-                    .font(.system(size: 9))
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(group.name)
+                        .font(DesignTokens.Typography.rowName)
+                        .lineLimit(1)
+                    Text(summary)
+                        .font(.system(size: 9))
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onToggleEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(isHovered || isExpanded ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
+                .onHover { isHovered = $0 }
+                .help(isExpanded ? "Close editor" : "Edit group")
+                .accessibilityLabel("Edit \(group.name)")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: DesignTokens.Dimensions.rowContentHeight)
+        } expandedContent: {
+            expandedContent()
+        }
+    }
+}
 
-            Button(action: onEdit) {
-                Image(systemName: "pencil")
-                    .font(.system(size: 11, weight: .medium))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+// MARK: - New group row and hint
+
+/// Subtle "New Group" row at the end of the output device list in edit mode; the draft
+/// editor expands right under it.
+struct NewGroupRow: View {
+    let audioEngine: AudioEngine
+    @Binding var editorTarget: GroupEditorTarget?
+    @State private var isHovered = false
+
+    @State private var draft: GroupDraft?
+
+    private var isOpen: Bool { editorTarget == .new }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    if !isOpen { draft = newDraft() }
+                    editorTarget = isOpen ? nil : .new
+                }
+            } label: {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                    Text("New Group")
+                        .font(DesignTokens.Typography.rowName)
+                    Spacer()
+                }
+                .foregroundStyle(isHovered || isOpen ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textTertiary)
+                .padding(.horizontal, DesignTokens.Spacing.sm)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(isHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
             .onHover { isHovered = $0 }
-            .help(isEditorOpen ? "Close editor" : "Edit group")
-            .accessibilityLabel("Edit \(group.name)")
+            .help("Create a group of output devices")
+
+            if isOpen {
+                GroupEditorHost(draft: draft ?? newDraft(),audioEngine: audioEngine, editorTarget: $editorTarget)
+            }
         }
-        .frame(height: DesignTokens.Dimensions.rowContentHeight)
-        .hoverableRow()
+    }
+
+    private func newDraft() -> GroupDraft {
+        let devices = audioEngine.prioritySortedOutputDevices.filter {
+            !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
+        }
+        return GroupDraft(
+            existingNames: audioEngine.outputGroups.map(\.name),
+            defaultUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
+            orderedUIDs: devices.map(\.uid)
+        )
+    }
+}
+
+/// One-line discovery hint under the device list.
+struct GroupsHint: View {
+    var body: some View {
+        Text("Play on several outputs at once: Edit \u{2192} New Group")
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(DesignTokens.Colors.textTertiary)
+            .padding(.horizontal, DesignTokens.Spacing.sm)
+            .padding(.top, DesignTokens.Spacing.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -230,6 +230,17 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
         }
     }
 
+    /// Copies the filter state of `other` into this processor (mix-bus state transplant,
+    /// design 7.4). Call only while neither processor is rendering, or from `other`'s own
+    /// audio thread while this one has not started. No-op when the section counts differ.
+    final func copyFilterState(from other: BiquadProcessor) {
+        guard other.delayBufferSize == delayBufferSize else { return }
+        memcpy(delayBufferL, other.delayBufferL, delayBufferSize * MemoryLayout<Float>.size)
+        memcpy(delayBufferR, other.delayBufferR, delayBufferSize * MemoryLayout<Float>.size)
+        // A reset requested while this processor was being set up must not wipe the copy.
+        _appliedResetEpoch = _resetEpoch.load(ordering: .sequentiallyConsistent)
+    }
+
     /// Zero the filter state. Audio thread only (or when no audio thread can be running).
     private func clearDelayBuffers() {
         memset(delayBufferL, 0, delayBufferSize * MemoryLayout<Float>.size)

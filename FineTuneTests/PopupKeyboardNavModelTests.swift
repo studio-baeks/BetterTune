@@ -29,6 +29,20 @@ struct PopupKeyboardNavModelTests {
         ])
     }
 
+    @Test func groupsLeadTheOrderAndTakeDefaultFocusWhenEngaged() {
+        let model = PopupKeyboardNavModel()
+        let group = UUID()
+        model.syncOrder(
+            groupIDs: [group],
+            activeDevices: [makeDevice(uid: "dev1")],
+            appPersistenceIDs: ["com.test.a"],
+            isEditingPriority: false
+        )
+        #expect(model.orderedRowIDs == [.group(id: group), .device(uid: "dev1"), .app(persistenceID: "com.test.a")])
+        #expect(model.defaultFocus(defaultOutputUID: "dev1", engagedGroupID: group) == .group(id: group))
+        #expect(model.defaultFocus(defaultOutputUID: "dev1") == .device(uid: "dev1"))
+    }
+
     @Test func syncOrderEditingPriorityClearsList() {
         let model = PopupKeyboardNavModel()
         let dev1 = makeDevice(uid: "dev1")

@@ -5,6 +5,7 @@ import Foundation
 @Observable
 final class PopupKeyboardNavModel {
     enum RowID: Hashable {
+        case group(id: UUID)
         case device(uid: String)
         case app(persistenceID: String)
     }
@@ -12,6 +13,7 @@ final class PopupKeyboardNavModel {
     private(set) var orderedRowIDs: [RowID] = []
 
     func syncOrder(
+        groupIDs: [UUID] = [],
         activeDevices: [AudioDevice],
         appPersistenceIDs: [String],
         isEditingPriority: Bool
@@ -22,6 +24,9 @@ final class PopupKeyboardNavModel {
         }
         var next: [RowID] = []
         next.reserveCapacity(activeDevices.count + appPersistenceIDs.count)
+        for id in groupIDs {
+            next.append(.group(id: id))
+        }
         for device in activeDevices {
             next.append(.device(uid: device.uid))
         }
@@ -50,8 +55,11 @@ final class PopupKeyboardNavModel {
         return index > 0 ? orderedRowIDs[index - 1] : nil
     }
 
-    func defaultFocus(defaultOutputUID: String?) -> RowID? {
+    func defaultFocus(defaultOutputUID: String?, engagedGroupID: UUID? = nil) -> RowID? {
         guard !orderedRowIDs.isEmpty else { return nil }
+        if let engagedGroupID, orderedRowIDs.contains(.group(id: engagedGroupID)) {
+            return .group(id: engagedGroupID)
+        }
         if let uid = defaultOutputUID {
             let candidate = RowID.device(uid: uid)
             if orderedRowIDs.contains(candidate) {
