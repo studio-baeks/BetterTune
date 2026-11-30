@@ -164,6 +164,12 @@ final class SettingsManager {
         // Apps the user took off the direct (untapped) list; default rules never re-add them.
         var directAppOptOuts: Set<String> = []
         var fineTuneImportCompleted: Bool = false
+        // BetterTune: balance (-1 left … +1 right), per-app leveler, Audio Unit chains
+        var appBalance: [String: Float] = [:]          // app persistence id → balance
+        var deviceBalance: [String: Float] = [:]       // device UID → balance
+        var appLevelerEnabled: [String: Bool] = [:]    // app persistence id → per-app leveler
+        var effectChains: [String: [AUSlotState]] = [:] // EffectsLocation.key → slots in order
+        var effectsBypassed: Bool = false              // global A/B: bypass every AU chain
 
         init() {}
 
@@ -224,6 +230,16 @@ final class SettingsManager {
             deviceEQSettings = try c.decodeIfPresent([String: EQSettings].self, forKey: .deviceEQSettings) ?? [:]
             directAppOptOuts = try c.decodeIfPresent(Set<String>.self, forKey: .directAppOptOuts) ?? []
             fineTuneImportCompleted = try c.decodeIfPresent(Bool.self, forKey: .fineTuneImportCompleted) ?? false
+            func clampedBalances(_ raw: [String: Float]?) -> [String: Float] {
+                (raw ?? [:]).filter { $0.value.isFinite }.mapValues { min(max($0, -1), 1) }
+            }
+            appBalance = clampedBalances(try? c.decodeIfPresent([String: Float].self, forKey: .appBalance))
+            deviceBalance = clampedBalances(try? c.decodeIfPresent([String: Float].self, forKey: .deviceBalance))
+            appLevelerEnabled = (try? c.decodeIfPresent([String: Bool].self, forKey: .appLevelerEnabled)) ?? [:]
+            // Unknown location keys are dropped; a corrupt chain only loses itself.
+            let rawChains = (try? c.decodeIfPresent([String: [AUSlotState]].self, forKey: .effectChains)) ?? [:]
+            effectChains = rawChains.filter { EffectsLocation(key: $0.key) != nil }
+            effectsBypassed = try c.decodeIfPresent(Bool.self, forKey: .effectsBypassed) ?? false
         }
     }
 
@@ -917,6 +933,53 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    // MARK: - BetterTune: Balance, Leveler, Effects
+
+    /// -1 = full left, 0 = centre, +1 = full right.
+    func appBalance(for identifier: String) -> Float { settings.appBalance[identifier] ?? 0 }
+
+    func setAppBalance(_ balance: Float, for identifier: String) {
+        let value = balance.isFinite ? min(max(balance, -1), 1) : 0
+        if abs(value) < 0.0001 { settings.appBalance.removeValue(forKey: identifier) } else { settings.appBalance[identifier] = value }
+        scheduleSave()
+    }
+
+    func deviceBalance(for deviceUID: String) -> Float { settings.deviceBalance[deviceUID] ?? 0 }
+
+    func setDeviceBalance(_ balance: Float, for deviceUID: String) {
+        let value = balance.isFinite ? min(max(balance, -1), 1) : 0
+        if abs(value) < 0.0001 { settings.deviceBalance.removeValue(forKey: deviceUID) } else { settings.deviceBalance[deviceUID] = value }
+        scheduleSave()
+    }
+
+    func isAppLevelerEnabled(for identifier: String) -> Bool { settings.appLevelerEnabled[identifier] ?? false }
+
+    func setAppLevelerEnabled(_ enabled: Bool, for identifier: String) {
+        if enabled { settings.appLevelerEnabled[identifier] = true } else { settings.appLevelerEnabled.removeValue(forKey: identifier) }
+        scheduleSave()
+    }
+
+    func effectChain(for location: EffectsLocation) -> [AUSlotState] { settings.effectChains[location.key] ?? [] }
+
+    func setEffectChain(_ slots: [AUSlotState], for location: EffectsLocation) {
+        if slots.isEmpty { settings.effectChains.removeValue(forKey: location.key) } else { settings.effectChains[location.key] = slots }
+        scheduleSave()
+    }
+
+    /// Every stored chain, keyed by location.
+    var allEffectChains: [EffectsLocation: [AUSlotState]] {
+        Dictionary(uniqueKeysWithValues: settings.effectChains.compactMap { key, slots in
+            EffectsLocation(key: key).map { ($0, slots) }
+        })
+    }
+
+    var effectsBypassed: Bool { settings.effectsBypassed }
+
+    func setEffectsBypassed(_ bypassed: Bool) {
+        settings.effectsBypassed = bypassed
+        scheduleSave()
+    }
+
     // MARK: - BetterTune: FineTune Import
 
     var fineTuneImportCompleted: Bool { settings.fineTuneImportCompleted }
@@ -1093,6 +1156,11 @@ final class SettingsManager {
         settings.masterEQ = EQSettings(isEnabled: false)
         settings.deviceEQSettings.removeAll()
         settings.directAppOptOuts.removeAll()
+        settings.appBalance.removeAll()
+        settings.deviceBalance.removeAll()
+        settings.appLevelerEnabled.removeAll()
+        settings.effectChains.removeAll()
+        settings.effectsBypassed = false
 
         // Also unregister from launch at login
         try? SMAppService.mainApp.unregister()

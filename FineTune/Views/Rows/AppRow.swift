@@ -210,7 +210,9 @@ struct AppRow: View {
                 },
                 onSavePreset: onSavePreset,
                 onDeleteUserPreset: onDeleteUserPreset,
-                onRenameUserPreset: onRenameUserPreset
+                onRenameUserPreset: onRenameUserPreset,
+                effectsLocation: .app(app.persistenceIdentifier),
+                effectsOwnerName: app.name
             )
             .padding(.top, DesignTokens.Spacing.sm)
         }

@@ -66,10 +66,12 @@ final class AudioEngine {
     /// Replaces system notifications for performance mode (tests). nil = UNUserNotificationCenter.
     var performanceNotifier: (@MainActor (_ title: String, _ body: String) -> Void)?
     private var performanceSource: any PerformanceConditionSource
-    @ObservationIgnored private var performanceExitTask: Task<Void, Never>?
+    @ObservationIgnored private var performanceExitTask: EngineScheduledWork?
+    /// Delayed work (auto-direct re-tap, performance-mode exit). Tests swap in a manual clock.
+    @ObservationIgnored var scheduler: any EngineScheduling = TaskEngineScheduler()
     @ObservationIgnored private var healthMonitorPausedForPerformance = false
     /// PIDs whose input stopped recently; they stay direct until the debounce task fires.
-    private var autoDirectRetapTasks: [pid_t: Task<Void, Never>] = [:]
+    private var autoDirectRetapTasks: [pid_t: EngineScheduledWork] = [:]
     @ObservationIgnored private var lastInputPIDs: Set<pid_t> = []
     @ObservationIgnored private var rateRecreationInFlight: Set<pid_t> = []
     @ObservationIgnored private var rateRecreationPending: Set<pid_t> = []
@@ -651,6 +653,7 @@ final class AudioEngine {
     func handleSettingsReset() {
         // 1. Clear persisted state
         settingsManager.resetAllSettings()
+        EffectsUIModel.shared(for: settingsManager).controller.closeEditorsWithoutSlots()
 
         // 2. Clear in-memory routing and tracking state
         appliedPIDs.removeAll()
@@ -2869,10 +2872,8 @@ extension AudioEngine {
 
     private func scheduleAutoDirectRetap(for pid: pid_t) {
         autoDirectRetapTasks[pid]?.cancel()
-        autoDirectRetapTasks[pid] = Task { @MainActor [weak self] in
-            guard let delay = self?.autoDirectRetapDelay else { return }
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, let self else { return }
+        autoDirectRetapTasks[pid] = scheduler.schedule(after: autoDirectRetapDelay) { [weak self] in
+            guard let self else { return }
             self.autoDirectRetapTasks.removeValue(forKey: pid)
             self.applyPersistedSettings()
         }
@@ -2963,10 +2964,8 @@ extension AudioEngine {
         let autoJustCleared = performanceState.hasAutoCondition && !next.hasAutoCondition
         if autoJustCleared, !performanceState.manual, !applyExitImmediately {
             guard performanceExitTask == nil else { return }
-            performanceExitTask = Task { @MainActor [weak self] in
-                guard let delay = self?.performanceExitDelay else { return }
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled, let self else { return }
+            performanceExitTask = scheduler.schedule(after: performanceExitDelay) { [weak self] in
+                guard let self else { return }
                 self.performanceExitTask = nil
                 self.evaluatePerformanceConditions(applyExitImmediately: true)
             }

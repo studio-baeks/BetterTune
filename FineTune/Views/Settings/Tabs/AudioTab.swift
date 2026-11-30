@@ -18,6 +18,8 @@ struct AudioTab: View {
             VStack(alignment: .leading, spacing: 24) {
                 volumeSection
                 masterEQSection
+                MasterEffectsSection(model: EffectsUIModel.shared(for: settings))
+                engineSection
                 devicesSection
                 performanceSection
             }
@@ -128,6 +130,56 @@ struct AudioTab: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
+    }
+
+    // MARK: - Engine
+
+    private var engineSection: some View {
+        SettingsSection("Engine") {
+            SettingsRow(
+                "Audio Engine",
+                description: EffectsGating.summary(settings.appSettings.engineMode)
+            ) {
+                HStack(spacing: 6) {
+                    ForEach(EngineMode.allCases, id: \.self) { mode in
+                        engineChoice(mode)
+                    }
+                }
+            }
+            if !BusEngineAvailability.isReady {
+                Text("Mix bus: \(EffectsGating.busUnavailableNote)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private func engineChoice(_ mode: EngineMode) -> some View {
+        let selectable = EffectsGating.isSelectable(mode, busReady: BusEngineAvailability.isReady)
+        let effective = EffectsGating.effectiveMode(requested: settings.appSettings.engineMode,
+                                                    busReady: BusEngineAvailability.isReady)
+        let selected = effective == mode
+        return Button {
+            if let next = EffectsGating.selection(mode, busReady: BusEngineAvailability.isReady) {
+                settings.appSettings.engineMode = next
+            }
+        } label: {
+            Text(EffectsGating.displayName(mode))
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background {
+                    RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
+                        .fill(selected ? DesignTokens.Colors.glassFillStrong : DesignTokens.Colors.pickerBackground)
+                }
+        }
+        .buttonStyle(.plain)
+        .disabled(!selectable)
+        .opacity(selectable ? 1 : 0.45)
+        .accessibilityLabel(EffectsGating.displayName(mode))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Devices

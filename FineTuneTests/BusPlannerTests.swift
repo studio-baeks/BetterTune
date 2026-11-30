@@ -31,9 +31,9 @@ struct BusPlannerScenarioTests {
         #expect(r.plans.count == 1)
         let p = r.plans[0]
         #expect(p.role == .system)
-        #expect(p.devices == [BusMemberUID(minted: "speakers")])
+        #expect(p.devices == [BusMintingAuthority.member(deviceUID: "speakers")!])
         #expect(p.taps.count == 1 && p.taps[0].isRest)
-        #expect(p.taps[0].source == CaptureSourceUID(minted: "speakers"))
+        #expect(p.taps[0].source == BusMintingAuthority.plannedCaptureSource("speakers")!)
         #expect(p.taps[0].excludedProcesses.isEmpty)
         assertInvariants(input, r)
     }
@@ -66,7 +66,7 @@ struct BusPlannerScenarioTests {
         #expect(r.dispositions[BusAppIdentity("browser")] == .rest(p.key))
         #expect(r.dispositions[BusAppIdentity("amplitube")] == .external(deviceUID: "umc"))
         // The UMC is touched nowhere: no member, no source, no pid.
-        #expect(!r.allMembers.contains(BusMemberUID(minted: "umc")))
+        #expect(!r.allMembers.contains(BusMintingAuthority.member(deviceUID: "umc")!))
         #expect(r.allTaps.allSatisfy { $0.source.rawValue != "umc" })
         #expect(!r.allTaps.flatMap { $0.includedProcesses + $0.excludedProcesses }.contains(30))
         #expect(p.restTap?.excludedProcesses == [10, 11])
@@ -105,7 +105,7 @@ struct BusPlannerScenarioTests {
         let bt = r.plan(for: F.key("bt"))!
         #expect(bt.role == .explicit)
         let tap = bt.tap(for: BusAppIdentity("podcast"))!
-        #expect(tap.source == CaptureSourceUID(minted: "speakers"))
+        #expect(tap.source == BusMintingAuthority.plannedCaptureSource("speakers")!)
         #expect(tap.includedProcesses == [40])
         #expect(tap.driftCompensation)
         // The speakers rest tap leaves the explicit app alone; the music app keeps its slot there.
@@ -299,8 +299,9 @@ struct BusPlannerScenarioTests {
         // "bt" < "jack" once members are sorted; the winner must not depend on Set iteration order.
         let lo = F.app("a", pids: [1], route: .deviceSet(["speakers", "bt"]), configured: true)
         let hi = F.app("a", pids: [2], route: .deviceSet(["speakers", "jack"]), configured: true)
+        // Default on HDMI so neither set overlaps the system bus (an overlap is rejected by I1).
         for order in [[lo, hi], [hi, lo]] {
-            let r = BusPlanner.plan(base(apps: order))
+            let r = BusPlanner.plan(base(apps: order, defaultUID: "hdmi"))
             #expect(r.dispositions[BusAppIdentity("a")] == .slot(F.key("bt", "speakers")))
         }
     }
@@ -327,7 +328,7 @@ struct BusPlannerScenarioTests {
         )
         let r = BusPlanner.plan(input)
         let tap = r.plans[0].tap(for: BusAppIdentity("a"))
-        #expect(tap?.source == CaptureSourceUID(minted: "jack"))
+        #expect(tap?.source == BusMintingAuthority.plannedCaptureSource("jack")!)
         #expect(tap?.driftCompensation == true)
         assertInvariants(input, r)
     }
@@ -532,11 +533,11 @@ struct SlotMapTests {
 
     @Test("tap specs sort and dedupe process lists and always mute when tapped")
     func tapSpec() {
-        let src = CaptureSourceUID(minted: "s")
-        let t = TapSpec.app(processes: [3, 1, 3, 2], source: src, drift: false)
+        let src = BusMintingAuthority.plannedCaptureSource("s")!
+        let t = PlannedTap.app(processes: [3, 1, 3, 2], source: src, drift: false)
         #expect(t.includedProcesses == [1, 2, 3] && t.excludedProcesses.isEmpty && !t.isRest)
         #expect(t.mutesWhenTapped && t.streamIndex == 0)
-        let r = TapSpec.rest(excluding: [5, 4, 5], excludesSystemDaemons: false, source: src)
+        let r = PlannedTap.rest(excluding: [5, 4, 5], excludesSystemDaemons: false, source: src)
         #expect(r.excludedProcesses == [4, 5] && r.includedProcesses.isEmpty && r.isRest)
     }
 }

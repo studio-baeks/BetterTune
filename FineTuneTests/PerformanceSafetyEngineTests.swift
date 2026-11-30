@@ -108,6 +108,7 @@ private struct Rig {
     let source: FakePerformanceSource
     let log: TapLog
     let notices: Notices
+    let clock: ManualEngineScheduler
     let device: AudioDevice
     let guitarApp: AudioApp   // pid 500, AmpliTube-like (rule match)
     let player: AudioApp      // pid 600, ordinary app
@@ -131,6 +132,7 @@ private func makeRig() -> Rig {
     let source = FakePerformanceSource()
     let log = TapLog()
     let notices = Notices()
+    let clock = ManualEngineScheduler()
 
     let permission = AudioRecordingPermission()
     permission.status = .authorized
@@ -154,6 +156,7 @@ private func makeRig() -> Rig {
     engine.ownProcessID = 1
     engine.autoDirectRetapDelay = 0.05
     engine.performanceExitDelay = 0.05
+    engine.scheduler = clock
     engine.performanceNotifier = { title, body in notices.items.append((title, body)) }
 
     func app(_ pid: pid_t, _ name: String, _ bundle: String) -> AudioApp {
@@ -161,27 +164,43 @@ private func makeRig() -> Rig {
     }
     return Rig(
         engine: engine, settings: settings, processes: processes, source: source, log: log, notices: notices,
-        device: device,
+        clock: clock, device: device,
         guitarApp: app(500, "AmpliTube 5", "com.ikmultimedia.AmpliTube5"),
         player: app(600, "Player", "com.test.player"),
         recorder: app(700, "Recorder", "com.test.recorder")
     )
 }
 
-private func settle(_ milliseconds: Int = 250) async {
-    try? await Task.sleep(for: .milliseconds(milliseconds))
+/// Deterministic clock for the engine's delayed work: tests advance time explicitly.
+@MainActor
+final class ManualEngineScheduler: EngineScheduling {
+    private struct Item { let due: TimeInterval; let order: Int; let work: @MainActor () -> Void; let token: Token }
+    private final class Token { var cancelled = false }
+    private var items: [Item] = []
+    private var nextOrder = 0
+    private(set) var now: TimeInterval = 0
+
+    func schedule(after seconds: TimeInterval, _ work: @escaping @MainActor () -> Void) -> EngineScheduledWork {
+        let token = Token()
+        items.append(Item(due: now + max(0, seconds), order: nextOrder, work: work, token: token))
+        nextOrder += 1
+        return EngineScheduledWork { token.cancelled = true }
+    }
+
+    /// Runs every due item in time order, including items scheduled by the work itself.
+    func advance(by seconds: TimeInterval) {
+        let target = now + seconds
+        while let next = items.filter({ !$0.token.cancelled && $0.due <= target }).min(by: { ($0.due, $0.order) < ($1.due, $1.order) }) {
+            items.removeAll { $0.order == next.order }
+            now = next.due
+            next.work()
+        }
+        items.removeAll { $0.token.cancelled }
+        now = target
+    }
 }
 
-/// Polls until `condition` holds (the suite runs in parallel, so the main actor can be busy for seconds).
-@MainActor
-private func eventually(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while ContinuousClock.now < deadline {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(20))
-    }
-    return condition()
-}
+
 
 // MARK: - Default direct list
 
@@ -266,7 +285,8 @@ struct EngineAutoDirectTests {
         #expect(rig.engine.isAutoDirect(rig.recorder), "still held during the debounce")
         #expect(rig.log.live(forPID: 700).isEmpty)
 
-        let retapped = await eventually { !rig.engine.isAutoDirect(rig.recorder) }
+        rig.clock.advance(by: 1)
+        let retapped = !rig.engine.isAutoDirect(rig.recorder)
 
         #expect(retapped)
         #expect(rig.log.live(forPID: 700).count == 1)
@@ -281,7 +301,7 @@ struct EngineAutoDirectTests {
         rig.processes.setInput([])
         rig.processes.setInput([700])
 
-        await settle(400)
+        rig.clock.advance(by: 1)
 
         #expect(rig.log.live(forPID: 700).isEmpty)
         #expect(rig.engine.isAutoDirect(rig.recorder))
@@ -412,8 +432,8 @@ struct EnginePerformanceModeTests {
         rig.source.bundles = []
         rig.source.fire()
         #expect(rig.engine.isPerformanceModeActive, "exit waits for continuous quiet")
-        let exited = await eventually { !rig.engine.isPerformanceModeActive }
-        #expect(exited)
+        rig.clock.advance(by: 1)
+        #expect(!rig.engine.isPerformanceModeActive)
         #expect(rig.log.live.count == 1)
     }
 
@@ -432,7 +452,7 @@ struct EnginePerformanceModeTests {
         rig.source.fire()
         rig.source.bundles = ["com.test.daw"]
         rig.source.fire()
-        await settle(400)
+        rig.clock.advance(by: 1)
 
         #expect(rig.engine.isPerformanceModeActive)
     }
@@ -464,8 +484,8 @@ struct EnginePerformanceModeTests {
 
         rig.source.runningDevices = []
         rig.source.fire()
-        let exited = await eventually { !rig.engine.isPerformanceModeActive }
-        #expect(exited)
+        rig.clock.advance(by: 1)
+        #expect(!rig.engine.isPerformanceModeActive)
     }
 
     @Test("Auto conditions keep performance mode on after manual is switched off")

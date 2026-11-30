@@ -10,6 +10,11 @@ struct EQPanelView: View {
     let onSavePreset: (String, EQSettings) -> Void
     let onDeleteUserPreset: (UUID) -> Void
     let onRenameUserPreset: (UUID, String) -> Void
+    /// Set for per-app panels: adds balance, leveler and effects below the EQ.
+    var effectsLocation: EffectsLocation? = nil
+    var effectsOwnerName: String = ""
+
+    @Environment(\.effectsUI) private var effectsUI
 
     @State private var isSaving = false
     @State private var savePresetName = ""
@@ -121,6 +126,10 @@ struct EQPanelView: View {
             .opacity(settings.isEnabled ? 1.0 : 0.3)
             .allowsHitTesting(settings.isEnabled)
             .animation(.easeInOut(duration: 0.2), value: settings.isEnabled)
+
+            if let effectsUI, case .app(let identifier)? = effectsLocation {
+                AppEffectsSection(identifier: identifier, name: effectsOwnerName, model: effectsUI)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

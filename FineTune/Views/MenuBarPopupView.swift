@@ -144,6 +144,7 @@ struct MenuBarPopupView: View {
         .darkGlassBackground()
         .preferredColorScheme(audioEngine.settingsManager.appSettings.appearance.swiftUIColorScheme)
         .environment(\.appearancePreference, audioEngine.settingsManager.appSettings.appearance)
+        .environment(\.effectsUI, EffectsUIModel.shared(for: audioEngine.settingsManager))
         .onAppear {
             updateSortedDevices()
             updateSortedInputDevices()

@@ -14,6 +14,7 @@ struct DeviceDetailSheet: View {
     let onDismiss: () -> Void
 
     @State private var viewModel: DeviceInspectorViewModel
+    @Environment(\.effectsUI) private var effectsUI
 
     private static let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "DeviceDetailSheet")
 
@@ -75,6 +76,11 @@ struct DeviceDetailSheet: View {
             ) {
                 separator
                 hogModeRow(hogLine)
+            }
+
+            if !isInputDevice, let effectsUI {
+                separator
+                DeviceEffectsSection(deviceUID: device.uid, name: device.name, model: effectsUI)
             }
 
             if Self.shouldShowToggle(autoTier: autoDetectedTier, isInputDevice: isInputDevice) {

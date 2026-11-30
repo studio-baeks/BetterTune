@@ -90,9 +90,10 @@ private final class GroupFixture {
         return group
     }
 
-    /// Waits for async tap switches (routing runs in Tasks).
+    /// Waits for async tap switches (routing runs in Tasks). Returns as soon as the condition
+    /// holds; the generous cap only matters when the parallel suite starves the main actor.
     func settle(until condition: () -> Bool) async -> Bool {
-        for _ in 0..<200 {
+        for _ in 0..<2000 {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
         }

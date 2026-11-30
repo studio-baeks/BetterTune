@@ -184,7 +184,9 @@ struct InactiveAppRow: View {
                 },
                 onSavePreset: onSavePreset,
                 onDeleteUserPreset: onDeleteUserPreset,
-                onRenameUserPreset: onRenameUserPreset
+                onRenameUserPreset: onRenameUserPreset,
+                effectsLocation: .app(appInfo.persistenceIdentifier),
+                effectsOwnerName: appInfo.displayName
             )
             .padding(.top, DesignTokens.Spacing.sm)
         }

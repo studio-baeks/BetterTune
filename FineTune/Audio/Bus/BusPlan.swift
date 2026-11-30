@@ -29,14 +29,14 @@ nonisolated struct BusPlan: Hashable, Sendable {
     /// Sub-devices, clock first.
     let devices: [BusMemberUID]
     /// Tap list: the rest tap first (when present), then one tap per app slot.
-    let taps: [TapSpec]
+    let taps: [PlannedTap]
     let slotMap: SlotMap
 
     var clock: BusMemberUID { devices[0] }
-    var restTap: TapSpec? { slotMap.restTapIndex.map { taps[$0] } }
+    var restTap: PlannedTap? { slotMap.restTapIndex.map { taps[$0] } }
     var slotCount: Int { slotMap.entries.count }
 
-    func tap(for identity: BusAppIdentity) -> TapSpec? {
+    func tap(for identity: BusAppIdentity) -> PlannedTap? {
         slotMap.tapIndex(of: identity).map { taps[$0] }
     }
 
@@ -45,7 +45,7 @@ nonisolated struct BusPlan: Hashable, Sendable {
 
     nonisolated struct Structure: Hashable, Sendable {
         let devices: [BusMemberUID]
-        let taps: [TapSpec]
+        let taps: [PlannedTap]
     }
 }
 
@@ -101,7 +101,7 @@ nonisolated struct BusPlanResult: Hashable, Sendable {
     func plan(for key: BusKey) -> BusPlan? { plans.first { $0.key == key } }
 
     /// Every tap of every plan.
-    var allTaps: [TapSpec] { plans.flatMap(\.taps) }
+    var allTaps: [PlannedTap] { plans.flatMap(\.taps) }
 
     /// Every device that belongs to some bus.
     var allMembers: Set<BusMemberUID> { Set(plans.flatMap(\.devices)) }

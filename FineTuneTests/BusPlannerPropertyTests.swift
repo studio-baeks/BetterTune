@@ -126,7 +126,7 @@ struct BusPlannerPropertyTests {
             let r = BusPlanner.plan(input)
             let all = Set(r.allTaps.flatMap { $0.includedProcesses + $0.excludedProcesses })
             #expect(!all.contains(9001) && !all.contains(9002), "seed \(seed)")
-            #expect(!r.allMembers.contains(BusMemberUID(minted: "umc")), "seed \(seed)")
+            #expect(!r.allMembers.contains(BusMintingAuthority.member(deviceUID: "umc")!), "seed \(seed)")
             #expect(r.allTaps.allSatisfy { $0.source.rawValue != "umc" }, "seed \(seed)")
             #expect(r.dispositions[BusAppIdentity("guitar")] == .external(deviceUID: "umc"), "seed \(seed)")
         }

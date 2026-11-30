@@ -9,7 +9,7 @@ import Foundation
 /// The initializer is `fileprivate`: the only way to obtain a value is
 /// `BusMintingAuthority`, below. That function is called by `BusPlanner` and nowhere else
 /// (see its documentation).
-nonisolated struct BusMemberUID: Hashable, Sendable, CustomStringConvertible {
+nonisolated struct BusMemberUID: Hashable, Comparable, Sendable, CustomStringConvertible {
     let rawValue: String
     fileprivate init(_ rawValue: String) { self.rawValue = rawValue }
     var description: String { rawValue }
@@ -18,7 +18,7 @@ nonisolated struct BusMemberUID: Hashable, Sendable, CustomStringConvertible {
 /// The device whose output stream a tap is scoped to. A tap only reads that stream, so it
 /// never writes a device property, but the scope still decides what audio is captured and
 /// muted, so it is minted under the same authority (design §2.3).
-nonisolated struct CaptureSourceUID: Hashable, Sendable, CustomStringConvertible {
+nonisolated struct CaptureSourceUID: Hashable, Comparable, Sendable, CustomStringConvertible {
     let rawValue: String
     fileprivate init(_ rawValue: String) { self.rawValue = rawValue }
     var description: String { rawValue }
@@ -62,5 +62,22 @@ nonisolated enum BusMintingAuthority {
     static func captureSource(defaultOutputUID: String, protectedDeviceUIDs: Set<String>) -> CaptureSourceUID? {
         guard !defaultOutputUID.isEmpty, !protectedDeviceUIDs.contains(defaultOutputUID) else { return nil }
         return CaptureSourceUID(defaultOutputUID)
+    }
+}
+
+extension BusMemberUID {
+    static func < (lhs: BusMemberUID, rhs: BusMemberUID) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+extension CaptureSourceUID {
+    static func < (lhs: CaptureSourceUID, rhs: CaptureSourceUID) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+extension BusMintingAuthority {
+    /// Planner use only: a capture source the planner has already validated as either a
+    /// member of the app's bus or the eligible (unprotected) default output.
+    static func plannedCaptureSource(_ deviceUID: String) -> CaptureSourceUID? {
+        guard !deviceUID.isEmpty else { return nil }
+        return CaptureSourceUID(deviceUID)
     }
 }

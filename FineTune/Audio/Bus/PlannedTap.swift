@@ -1,9 +1,9 @@
-// FineTune/Audio/Bus/TapSpec.swift
-// BetterTune: a device-stream tap description (design section 3). I5: every tap is
+// FineTune/Audio/Bus/PlannedTap.swift
+// BetterTune: a planned device-stream tap (design section 3); the bus controller turns it into a HAL TapSpec. I5: every tap is
 // scoped to a CaptureSourceUID; there is no initialiser without one.
 import Foundation
 
-nonisolated struct TapSpec: Hashable, Sendable {
+nonisolated struct PlannedTap: Hashable, Sendable {
     nonisolated enum Scope: Hashable, Sendable {
         /// App tap: only these processes.
         case include([BusProcessID])
@@ -27,16 +27,16 @@ nonisolated struct TapSpec: Hashable, Sendable {
         self.streamIndex = 0
     }
 
-    static func app(processes: [BusProcessID], source: CaptureSourceUID, drift: Bool) -> TapSpec {
-        TapSpec(source: source, scope: .include(Array(Set(processes)).sorted()), drift: drift)
+    static func app(processes: [BusProcessID], source: CaptureSourceUID, drift: Bool) -> PlannedTap {
+        PlannedTap(source: source, scope: .include(Array(Set(processes)).sorted()), drift: drift)
     }
 
     static func rest(
         excluding processes: [BusProcessID],
         excludesSystemDaemons: Bool,
         source: CaptureSourceUID
-    ) -> TapSpec {
-        TapSpec(
+    ) -> PlannedTap {
+        PlannedTap(
             source: source,
             scope: .exclude(Array(Set(processes)).sorted(), excludesSystemDaemons: excludesSystemDaemons),
             drift: false

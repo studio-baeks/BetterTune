@@ -5,7 +5,7 @@
 //  I1 a device belongs to at most one bus; equal sets share a bus; overlapping sets are rejected.
 //  I2 a process is included by at most one tap; every rest tap excludes every slotted and direct process.
 //  I3 direct apps are never included and always excluded from every rest tap.
-//  I5 every TapSpec is scoped to a CaptureSourceUID minted here.
+//  I5 every PlannedTap is scoped to a CaptureSourceUID minted here.
 // Protected devices never join a bus. Apps playing to a device that is neither the bus's
 // source nor a member are `.external` and appear in no tap.
 import Foundation
@@ -247,7 +247,7 @@ nonisolated enum BusPlanner {
             let builder = builders[key]!
             let slots = chosenByBus[key] ?? []
             if slots.isEmpty && (!restEnabled || builder.role == .explicit) { continue }
-            var taps: [TapSpec] = []
+            var taps: [PlannedTap] = []
             var entries: [SlotMap.Entry] = []
             var restIndex: Int?
             if restEnabled {
@@ -255,21 +255,21 @@ nonisolated enum BusPlanner {
                 taps.append(.rest(
                     excluding: excludedList,
                     excludesSystemDaemons: !input.includeSystemSounds,
-                    source: CaptureSourceUID(minted: builder.clock)
+                    source: BusMintingAuthority.plannedCaptureSource(builder.clock)!
                 ))
             }
             for c in slots {
                 entries.append(SlotMap.Entry(identity: c.app.identity, tapIndex: taps.count))
                 taps.append(.app(
                     processes: c.pids,
-                    source: CaptureSourceUID(minted: c.source),
+                    source: BusMintingAuthority.plannedCaptureSource(c.source)!,
                     drift: c.source != builder.clock
                 ))
             }
             plans.append(BusPlan(
                 key: key,
                 role: builder.role,
-                devices: builder.members.map { BusMemberUID(minted: $0) },
+                devices: builder.members.map { BusMintingAuthority.member(deviceUID: $0)! },
                 taps: taps,
                 slotMap: SlotMap(entries: entries, restTapIndex: restIndex, tapCount: taps.count)
             ))
