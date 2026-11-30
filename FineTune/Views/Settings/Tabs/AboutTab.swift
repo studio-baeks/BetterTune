@@ -74,7 +74,7 @@ struct AboutTab: View {
             .buttonStyle(.plain)
 
             Text("·")
-            Text("© \(yearText) Ronit Singh, Jaewon Baek")
+            Text("© \(yearText) Studio Baeks · FineTune © Ronit Singh")
         }
         .font(.system(size: 10))
         .foregroundStyle(.tertiary)

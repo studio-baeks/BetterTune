@@ -60,22 +60,22 @@ struct AggregatePlanTests {
         #expect(plan.isStacked == true)
     }
 
-    @Test("Single aggregate with multiple sub-devices: flattened, stays stacked, order preserved")
+    @Test("Single aggregate with multiple sub-devices: flattened into lanes (not stacked), order preserved")
     func singleAggregateMultipleSubDevices() {
-        // Multiple sub-devices ⇒ one output stream per sub-device ⇒ the callback cannot
-        // honour global preferred-channel placement, so the wrapper stays stacked
-        // (mirrors to all sub-devices, which also makes Multi-Output Devices work).
+        // BetterTune: several hardware outputs become per-device lanes. The IO proc writes each
+        // device's own buffer, so a Multi-Output Device still plays everywhere, now aligned.
         let plan = ProcessTapController.planAggregate(
             outputUIDs: ["agg"],
             expand: { $0 == "agg" ? ["devA", "devB"] : nil },
             outputStreamCount: { _ in 1 }
         )
         #expect(plan.subDeviceUIDs == ["devA", "devB"])
-        #expect(plan.isStacked == true)
+        #expect(plan.isStacked == false)
+        #expect(plan.isLaneMode)
         #expect(plan.clockDeviceUID == "devA")
     }
 
-    @Test("Multi-device mirroring: stays stacked, order preserved")
+    @Test("Multi-device output: lane mode (not stacked), order preserved")
     func multiDeviceMirroring() {
         let plan = ProcessTapController.planAggregate(
             outputUIDs: ["a", "b"],
@@ -83,11 +83,12 @@ struct AggregatePlanTests {
             outputStreamCount: { _ in 1 }
         )
         #expect(plan.subDeviceUIDs == ["a", "b"])
-        #expect(plan.isStacked == true)
+        #expect(plan.isStacked == false)
+        #expect(plan.isLaneMode)
         #expect(plan.clockDeviceUID == "a")
     }
 
-    @Test("Mirroring that includes an aggregate: aggregate flattened but stays stacked (mirror)")
+    @Test("Multi-device output that includes an aggregate: flattened into lanes")
     func mirroringWithAggregate() {
         let plan = ProcessTapController.planAggregate(
             outputUIDs: ["agg", "speaker"],
@@ -95,7 +96,7 @@ struct AggregatePlanTests {
             outputStreamCount: { _ in 1 }
         )
         #expect(plan.subDeviceUIDs == ["scarlett", "speaker"])
-        #expect(plan.isStacked == true)
+        #expect(plan.isStacked == false)
         #expect(plan.clockDeviceUID == "scarlett")
     }
 
@@ -107,8 +108,9 @@ struct AggregatePlanTests {
             outputStreamCount: { _ in 1 }
         )
         #expect(plan.subDeviceUIDs == ["scarlett", "canton"])
-        // count > 1 user selection ⇒ mirroring ⇒ stacked
-        #expect(plan.isStacked == true)
+        // several hardware outputs ⇒ lanes
+        #expect(plan.isStacked == false)
+        #expect(plan.isLaneMode)
     }
 
     @Test("Empty aggregate sub-device list is treated as a plain device")
@@ -152,6 +154,14 @@ struct InputStreamUsageTests {
     func keepsTrailingByOutputCount() {
         let flags = ProcessTapController.inputStreamUsageFlags(inputCount: 3, outputCount: 2)
         #expect(flags == [0, 1, 1])
+    }
+
+    @Test("Lane aggregate keeps only the single trailing tap stream, never a member's hardware inputs")
+    func laneModeKeepsOnlyTapStream() {
+        // input streams = [interface preamps, tap]; output streams = [speaker, interface]
+        let flags = ProcessTapController.inputStreamUsageFlags(inputCount: 2, outputCount: 2, isLaneMode: true)
+        #expect(flags == [0, 1])
+        #expect(ProcessTapController.inputStreamUsageFlags(inputCount: 1, outputCount: 3, isLaneMode: true) == nil)
     }
 
     @Test("No input streams: nil")

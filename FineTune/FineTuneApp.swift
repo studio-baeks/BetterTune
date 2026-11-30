@@ -5,7 +5,7 @@ import FluidMenuBarExtra
 import AppKit
 import os
 
-private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "App")
+private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "App")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -208,7 +208,7 @@ struct FineTuneApp: App {
         // status item has been materialized before any hotkey can fire.
         let popupController = MenuBarPopupController()
         let resolver = TargetAppResolver(
-            ownBundleID: Bundle.main.bundleIdentifier ?? "dev.bsiku.BetterTune"
+            ownBundleID: Bundle.main.bundleIdentifier ?? "com.studiobaeks.BetterTune"
         )
         resolver.start()
         let registry = ShortcutsRegistry(

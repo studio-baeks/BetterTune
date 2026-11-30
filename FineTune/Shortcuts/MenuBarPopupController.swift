@@ -27,7 +27,7 @@ protocol MenuBarPopupControlling: AnyObject {
 @MainActor
 final class MenuBarPopupController: MenuBarPopupControlling {
     private static let logger = Logger(
-        subsystem: "dev.bsiku.BetterTune",
+        subsystem: "com.studiobaeks.BetterTune",
         category: "MenuBarPopupController"
     )
 

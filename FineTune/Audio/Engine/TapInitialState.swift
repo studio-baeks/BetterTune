@@ -9,4 +9,9 @@ struct TapInitialState {
     var loudnessVolume: Float = 1.0
     var loudnessCompensationEnabled: Bool = false
     var loudnessEqualizerSettings: LoudnessEqualizerSettings = .init()
+    // BetterTune
+    var masterEQ: EQSettings = EQSettings(isEnabled: false)
+    var deviceEQ: EQSettings = EQSettings(isEnabled: false)
+    var laneSettings: [String: LaneSettings] = [:]
+    var ioBufferFrames: Int = 0
 }

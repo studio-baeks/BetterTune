@@ -7,7 +7,7 @@ import AppKit
 @Suite("TargetAppResolver")
 @MainActor
 struct TargetAppResolverTests {
-    private static let ownBundleID = "dev.bsiku.BetterTune"
+    private static let ownBundleID = "com.studiobaeks.BetterTune"
 
     // MARK: - No-audible fallback (Phase 1 behavior preserved)
 

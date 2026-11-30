@@ -224,7 +224,7 @@ struct AppSettingsDefaultTests {
         #expect(settings.launchAtLogin == false)
         #expect(settings.menuBarIconStyle == .default)
         #expect(settings.defaultNewAppVolume == 1.0)
-        #expect(settings.lockInputDevice == true)
+        #expect(settings.lockInputDevice == false)  // BetterTune: off by default (FineTune #442, #459)
         #expect(settings.showDeviceDisconnectAlerts == true)
     }
 

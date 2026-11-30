@@ -3,7 +3,7 @@ import Foundation
 import AppKit
 import os
 
-private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "Permission")
+private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "Permission")
 
 // MARK: - Permission Status
 

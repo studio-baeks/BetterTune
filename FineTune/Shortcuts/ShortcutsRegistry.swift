@@ -43,7 +43,7 @@ protocol PerAppHUDPresenting: AnyObject {
 @Observable
 final class ShortcutsRegistry {
     private static let logger = Logger(
-        subsystem: "dev.bsiku.BetterTune",
+        subsystem: "com.studiobaeks.BetterTune",
         category: "ShortcutsRegistry"
     )
 

@@ -2,7 +2,7 @@
 import AudioToolbox
 import os
 
-private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "OrphanedTapCleanup")
+private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "OrphanedTapCleanup")
 
 /// Scans CoreAudio for orphaned FineTune aggregate devices and destroys them.
 /// Orphans occur when FineTune crashes or is force-killed (`kill -9`), leaving

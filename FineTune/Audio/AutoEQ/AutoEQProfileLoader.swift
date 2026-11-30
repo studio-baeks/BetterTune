@@ -4,7 +4,7 @@ import os
 
 /// Handles file I/O for AutoEQ profiles: managing imported profile files on disk.
 nonisolated final class AutoEQProfileLoader {
-    private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "AutoEQProfileLoader")
+    private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "AutoEQProfileLoader")
 
     private var importDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

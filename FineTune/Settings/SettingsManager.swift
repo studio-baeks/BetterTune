@@ -31,7 +31,8 @@ nonisolated struct AppSettings: Codable, Equatable {
     var defaultNewAppVolume: Float = 1.0      // 100% (unity gain)
 
     // Input Device Lock
-    var lockInputDevice: Bool = true          // Prevent auto-switching input device
+    // BetterTune: off by default — reverting the default input fights audio interfaces (FineTune #442, #459)
+    var lockInputDevice: Bool = false         // Prevent auto-switching input device
 
     // Notifications
     var showDeviceDisconnectAlerts: Bool = true
@@ -56,6 +57,12 @@ nonisolated struct AppSettings: Codable, Equatable {
     // Popup
     var popupSize: MenuBarPopupSize = .comfortable  // Overall menu bar popup size and density
 
+    // BetterTune: performance safety
+    var autoDirectInputApps: Bool = true            // Leave apps that are recording/monitoring input untapped
+    var ioBufferFrames: Int = 0                     // Lane aggregate IO buffer; 0 = device default
+    var performanceModeAutoDeviceUIDs: [String] = []  // Enter performance mode while one of these runs elsewhere
+    var performanceModeAutoBundleIDs: [String] = []   // Enter performance mode while one of these apps runs
+
     init() {}
 
     mutating func setUnifiedLoudnessEnabled(_ enabled: Bool) {
@@ -68,7 +75,7 @@ nonisolated struct AppSettings: Codable, Equatable {
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         menuBarIconStyle = try c.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIconStyle) ?? .default
         defaultNewAppVolume = try c.decodeIfPresent(Float.self, forKey: .defaultNewAppVolume) ?? 1.0
-        lockInputDevice = try c.decodeIfPresent(Bool.self, forKey: .lockInputDevice) ?? true
+        lockInputDevice = try c.decodeIfPresent(Bool.self, forKey: .lockInputDevice) ?? false
         showDeviceDisconnectAlerts = try c.decodeIfPresent(Bool.self, forKey: .showDeviceDisconnectAlerts) ?? true
         loudnessCompensationEnabled = try c.decodeIfPresent(Bool.self, forKey: .loudnessCompensationEnabled) ?? false
         loudnessEqualizationEnabled = try c.decodeIfPresent(Bool.self, forKey: .loudnessEqualizationEnabled) ?? false
@@ -78,6 +85,11 @@ nonisolated struct AppSettings: Codable, Equatable {
         customShortcuts = try c.decodeIfPresent([String: ShortcutCodable].self, forKey: .customShortcuts) ?? [:]
         appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .system
         popupSize = try c.decodeIfPresent(MenuBarPopupSize.self, forKey: .popupSize) ?? .comfortable
+        autoDirectInputApps = try c.decodeIfPresent(Bool.self, forKey: .autoDirectInputApps) ?? true
+        let frames = try c.decodeIfPresent(Int.self, forKey: .ioBufferFrames) ?? 0
+        ioBufferFrames = [0, 64, 128, 256, 512, 1024].contains(frames) ? frames : 0
+        performanceModeAutoDeviceUIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoDeviceUIDs) ?? []
+        performanceModeAutoBundleIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoBundleIDs) ?? []
     }
 }
 
@@ -92,7 +104,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 12
+        var version: Int = 13
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -141,6 +153,17 @@ final class SettingsManager {
         // User-created EQ presets (named EQ curves)
         var userEQPresets: [UserEQPreset] = []
 
+        // BetterTune: output groups (system-wide multi-device output with per-device lanes)
+        var outputGroups: [OutputGroup] = []
+        var activeOutputGroupID: UUID? = nil
+        var masterVolume: Float = 1.0
+        var masterMuted: Bool = false
+        var masterEQ: EQSettings = EQSettings(isEnabled: false)
+        var deviceEQSettings: [String: EQSettings] = [:]  // device UID → device EQ
+        // Apps the user took off the direct (untapped) list; default rules never re-add them.
+        var directAppOptOuts: Set<String> = []
+        var fineTuneImportCompleted: Bool = false
+
         init() {}
 
         init(from decoder: Decoder) throws {
@@ -188,6 +211,18 @@ final class SettingsManager {
             favoriteAutoEQProfiles = try c.decodeIfPresent(Set<String>.self, forKey: .favoriteAutoEQProfiles) ?? []
             autoEQPreampEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoEQPreampEnabled) ?? true
             userEQPresets = try c.decodeIfPresent([UserEQPreset].self, forKey: .userEQPresets) ?? []
+            outputGroups = try c.decodeIfPresent([OutputGroup].self, forKey: .outputGroups) ?? []
+            activeOutputGroupID = try c.decodeIfPresent(UUID.self, forKey: .activeOutputGroupID)
+            if let active = activeOutputGroupID, !outputGroups.contains(where: { $0.id == active }) {
+                activeOutputGroupID = nil
+            }
+            let decodedMaster = try c.decodeIfPresent(Float.self, forKey: .masterVolume) ?? 1.0
+            masterVolume = decodedMaster.isFinite ? min(max(decodedMaster, 0), 1) : 1.0
+            masterMuted = try c.decodeIfPresent(Bool.self, forKey: .masterMuted) ?? false
+            masterEQ = try c.decodeIfPresent(EQSettings.self, forKey: .masterEQ) ?? EQSettings(isEnabled: false)
+            deviceEQSettings = try c.decodeIfPresent([String: EQSettings].self, forKey: .deviceEQSettings) ?? [:]
+            directAppOptOuts = try c.decodeIfPresent(Set<String>.self, forKey: .directAppOptOuts) ?? []
+            fineTuneImportCompleted = try c.decodeIfPresent(Bool.self, forKey: .fineTuneImportCompleted) ?? false
         }
     }
 
@@ -344,14 +379,8 @@ final class SettingsManager {
         // Hiding is mutually exclusive with pinning
         settings.pinnedApps.remove(identifier)
         settings.pinnedAppInfo.removeValue(forKey: identifier)
-        // Clear per-app settings — FineTune won't interact with this app
-        settings.appVolumes.removeValue(forKey: identifier)
-        settings.appBoosts.removeValue(forKey: identifier)
-        settings.appMutes.removeValue(forKey: identifier)
-        settings.appDeviceRouting.removeValue(forKey: identifier)
-        settings.appEQSettings.removeValue(forKey: identifier)
-        settings.appDeviceSelectionMode.removeValue(forKey: identifier)
-        settings.appSelectedDeviceUIDs.removeValue(forKey: identifier)
+        // BetterTune keeps the app's volume/EQ/routing so they come back if it is un-ignored.
+        settings.directAppOptOuts.remove(identifier)
         scheduleSave()
     }
 
@@ -792,6 +821,110 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    // MARK: - BetterTune: Output Groups
+
+    var outputGroups: [OutputGroup] { settings.outputGroups }
+
+    func outputGroup(id: UUID) -> OutputGroup? {
+        settings.outputGroups.first { $0.id == id }
+    }
+
+    /// Inserts or replaces a group (matched by id).
+    func upsertOutputGroup(_ group: OutputGroup) {
+        if let index = settings.outputGroups.firstIndex(where: { $0.id == group.id }) {
+            settings.outputGroups[index] = group
+        } else {
+            settings.outputGroups.append(group)
+        }
+        scheduleSave()
+    }
+
+    func deleteOutputGroup(id: UUID) {
+        settings.outputGroups.removeAll { $0.id == id }
+        if settings.activeOutputGroupID == id { settings.activeOutputGroupID = nil }
+        scheduleSave()
+    }
+
+    /// Same semantics as SwiftUI's `move(fromOffsets:toOffset:)`.
+    func moveOutputGroups(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let groups = settings.outputGroups
+        let moving = source.filter { $0 < groups.count }.map { groups[$0] }
+        var remaining = groups.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let insertAt = destination - source.filter { $0 < destination }.count
+        remaining.insert(contentsOf: moving, at: min(max(insertAt, 0), remaining.count))
+        settings.outputGroups = remaining
+        scheduleSave()
+    }
+
+    /// Replaces one member's lane settings inside a group.
+    func updateGroupMember(groupID: UUID, member: GroupMember) {
+        guard let g = settings.outputGroups.firstIndex(where: { $0.id == groupID }),
+              let m = settings.outputGroups[g].members.firstIndex(where: { $0.deviceUID == member.deviceUID }) else { return }
+        settings.outputGroups[g].members[m] = member
+        scheduleSave()
+    }
+
+    var activeOutputGroupID: UUID? { settings.activeOutputGroupID }
+
+    func setActiveOutputGroupID(_ id: UUID?) {
+        settings.activeOutputGroupID = id.flatMap { id in outputGroup(id: id) != nil ? id : nil }
+        scheduleSave()
+    }
+
+    // MARK: - BetterTune: Master Bus
+
+    var masterVolume: Float { settings.masterVolume }
+
+    func setMasterVolume(_ volume: Float) {
+        settings.masterVolume = volume.isFinite ? min(max(volume, 0), 1) : 1
+        scheduleSave()
+    }
+
+    var isMasterMuted: Bool { settings.masterMuted }
+
+    func setMasterMuted(_ muted: Bool) {
+        settings.masterMuted = muted
+        scheduleSave()
+    }
+
+    var masterEQ: EQSettings { settings.masterEQ }
+
+    func setMasterEQ(_ eq: EQSettings) {
+        settings.masterEQ = eq
+        scheduleSave()
+    }
+
+    // MARK: - BetterTune: Device EQ
+
+    func deviceEQ(for deviceUID: String) -> EQSettings {
+        settings.deviceEQSettings[deviceUID] ?? EQSettings(isEnabled: false)
+    }
+
+    func setDeviceEQ(_ eq: EQSettings, for deviceUID: String) {
+        settings.deviceEQSettings[deviceUID] = eq
+        scheduleSave()
+    }
+
+    // MARK: - BetterTune: Direct App Opt-Outs
+
+    func isDirectAppOptOut(_ identifier: String) -> Bool {
+        settings.directAppOptOuts.contains(identifier)
+    }
+
+    func addDirectAppOptOut(_ identifier: String) {
+        settings.directAppOptOuts.insert(identifier)
+        scheduleSave()
+    }
+
+    // MARK: - BetterTune: FineTune Import
+
+    var fineTuneImportCompleted: Bool { settings.fineTuneImportCompleted }
+
+    func setFineTuneImportCompleted(_ done: Bool) {
+        settings.fineTuneImportCompleted = done
+        scheduleSave()
+    }
+
     // MARK: - App-Wide Settings
 
     var appSettings: AppSettings {
@@ -862,6 +995,13 @@ final class SettingsManager {
         settings.appDeviceSelectionMode.removeAll()
         settings.appSelectedDeviceUIDs.removeAll()
         settings.userEQPresets.removeAll()
+        settings.outputGroups.removeAll()
+        settings.activeOutputGroupID = nil
+        settings.masterVolume = 1.0
+        settings.masterMuted = false
+        settings.masterEQ = EQSettings(isEnabled: false)
+        settings.deviceEQSettings.removeAll()
+        settings.directAppOptOuts.removeAll()
 
         // Also unregister from launch at login
         try? SMAppService.mainApp.unregister()

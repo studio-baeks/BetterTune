@@ -13,7 +13,7 @@ import os
 ///
 /// Violating this order can leak HAL resources or crash on shutdown.
 nonisolated struct TapResources {
-    private static let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "TapResources")
+    private static let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "TapResources")
 
     var tapID: AudioObjectID = .unknown
     var aggregateDeviceID: AudioObjectID = .unknown

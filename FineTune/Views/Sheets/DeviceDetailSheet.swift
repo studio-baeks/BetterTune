@@ -13,7 +13,7 @@ struct DeviceDetailSheet: View {
 
     @State private var viewModel: DeviceInspectorViewModel
 
-    private static let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "DeviceDetailSheet")
+    private static let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "DeviceDetailSheet")
 
     init(
         device: AudioDevice,

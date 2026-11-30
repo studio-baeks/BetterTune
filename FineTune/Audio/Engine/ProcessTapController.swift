@@ -1,4 +1,5 @@
 // FineTune/Audio/Engine/ProcessTapController.swift
+import Accelerate
 import AudioToolbox
 import Foundation
 import os
@@ -25,9 +26,9 @@ import os
 final class ProcessTapController: ProcessTapControlling {
     let app: AudioApp
     private let logger: Logger
-    // Note: This queue is passed to AudioDeviceCreateIOProcIDWithBlock but the actual
-    // audio callback runs on CoreAudio's real-time HAL I/O thread, not this queue.
-    private let queue = DispatchQueue(label: "ProcessTapController", qos: .userInitiated)
+    // BetterTune: IO procs are created with a NULL dispatch queue. Per AudioHardware.h, a
+    // non-NULL queue makes the HAL dispatch the IOBlock synchronously onto that queue, so the
+    // real-time thread would wait on a GCD worker every cycle. NULL invokes it directly.
 
     /// Weak reference to device monitor for O(1) device lookups during crossfade
     private weak var deviceMonitor: AudioDeviceMonitor?
@@ -135,6 +136,23 @@ final class ProcessTapController: ProcessTapControlling {
     private nonisolated(unsafe) var secondaryAutoEQProcessor: AutoEQProcessor?
     private nonisolated(unsafe) var secondaryLoudnessCompensator: LoudnessCompensator?
     private nonisolated(unsafe) var secondaryLoudnessEqualizerProcessor: LoudnessEqualizer?
+
+    // MARK: BetterTune — master/device EQ and multi-device lanes
+    /// System-wide EQ applied to every tap (after the per-app EQ).
+    private nonisolated(unsafe) var masterEQProcessor: EQProcessor?
+    private nonisolated(unsafe) var secondaryMasterEQProcessor: EQProcessor?
+    /// Device EQ for single-device routes. Multi-device routes use per-lane device EQ instead.
+    private nonisolated(unsafe) var deviceEQProcessor: EQProcessor?
+    private nonisolated(unsafe) var secondaryDeviceEQProcessor: EQProcessor?
+    private var masterEQSettings = EQSettings(isEnabled: false)
+    private var deviceEQSettings = EQSettings(isEnabled: false)
+    /// Per-device lanes for multi-device (non-stacked) aggregates. nil in single-device mode.
+    private nonisolated(unsafe) var primaryLanes: LaneSet?
+    private nonisolated(unsafe) var secondaryLanes: LaneSet?
+    /// Latest lane settings from the engine, keyed by device UID. Main thread only.
+    private var laneSettingsByUID: [String: LaneSettings] = [:]
+    /// Requested IO buffer for lane aggregates (0 = leave the HAL default).
+    private var ioBufferFrames = 0
 
     // Target device UIDs for synchronized multi-output (first is clock source)
     private var targetDeviceUIDs: [String]
@@ -288,6 +306,106 @@ final class ProcessTapController: ProcessTapControlling {
         }
     }
 
+    // MARK: - BetterTune: Master EQ, Device EQ, Lanes
+
+    /// True while the tap renders through per-device lanes (multi-device output).
+    var isLaneMode: Bool { primaryLanes != nil }
+
+    func updateMasterEQ(_ settings: EQSettings) {
+        masterEQSettings = settings
+        masterEQProcessor?.updateSettings(settings)
+        secondaryMasterEQProcessor?.updateSettings(settings)
+    }
+
+    func updateDeviceEQ(_ settings: EQSettings) {
+        deviceEQSettings = settings
+        deviceEQProcessor?.updateSettings(settings)
+        secondaryDeviceEQProcessor?.updateSettings(settings)
+    }
+
+    func setIOBufferFrames(_ frames: Int) {
+        ioBufferFrames = max(0, frames)
+    }
+
+    /// Stores lane settings and pushes them to live lanes. A lane whose ring buffer is too
+    /// short for the requested delay gets a freshly sized lane set (brief gap, rare).
+    func updateLaneSettings(_ settings: [String: LaneSettings]) {
+        laneSettingsByUID.merge(settings) { _, new in new }
+        primaryLanes = refreshedLaneSet(primaryLanes)
+        secondaryLanes = refreshedLaneSet(secondaryLanes)
+    }
+
+    private func laneSettings(for uid: String) -> LaneSettings {
+        laneSettingsByUID[uid] ?? .neutral
+    }
+
+    private func refreshedLaneSet(_ set: LaneSet?) -> LaneSet? {
+        guard let set else { return nil }
+        let lookup: (String) -> LaneSettings = { [laneSettingsByUID] in laneSettingsByUID[$0] ?? .neutral }
+        guard set.needsLargerCapacity(lookup), let rate = set.lanes.first?.sampleRate else {
+            set.apply(lookup)
+            return set
+        }
+        let capacity = LaneSet.capacityMs(for: set.layout.lanes.map { lookup($0.deviceUID) })
+        logger.info("Growing lane delay capacity to \(capacity, format: .fixed(precision: 0)) ms")
+        let grown = LaneSet(layout: set.layout, sampleRate: rate, settings: lookup, maxDelayMs: capacity, maxFrames: set.maxFrames)
+        // Keep the old set alive until any in-flight callback that already read it finishes.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { _ = set }
+        return grown
+    }
+
+    /// Builds the lanes for a freshly created non-stacked aggregate.
+    private func makeLaneSet(subDeviceUIDs: [String], aggregateID: AudioObjectID, sampleRate: Double) -> LaneSet {
+        let layout = LaneLayout.make(
+            deviceUIDs: subDeviceUIDs,
+            streamChannelCounts: { audioDeviceID(for: $0)?.outputStreamChannelCounts() ?? [] },
+            preferredStereo: { preferredStereoChannels(for: $0) }
+        )
+        let aggregateStreams = aggregateID.outputStreamChannelCounts()
+        if !layout.matches(bufferChannelCounts: aggregateStreams) {
+            logger.warning("Lane layout \(layout.lanes.map(\.bufferIndex)) does not match aggregate streams \(aggregateStreams); lanes outside the buffer list stay silent")
+        }
+        let frameSize = (try? aggregateID.read(kAudioDevicePropertyBufferFrameSize, defaultValue: UInt32(512))) ?? 512
+        let maxFrames = min(16_384, max(4_096, Int(frameSize) * 2))
+        let capacity = LaneSet.capacityMs(for: subDeviceUIDs.map { laneSettings(for: $0) })
+        return LaneSet(layout: layout, sampleRate: sampleRate, settings: { laneSettings(for: $0) }, maxDelayMs: capacity, maxFrames: maxFrames)
+    }
+
+    /// Reads a device's clock domain (0 = unknown / not shared).
+    private func clockDomain(for uid: String) -> UInt32 {
+        guard let id = audioDeviceID(for: uid) else { return 0 }
+        return (try? id.read(kAudioDevicePropertyClockDomain, defaultValue: UInt32(0))) ?? 0
+    }
+
+    /// Applies the requested IO buffer to a lane aggregate before it starts. Skipped when a
+    /// member is an audio interface (USB, Thunderbolt, …): the HAL runs a device at the
+    /// smallest buffer any client asks for, so a request here would change the latency and
+    /// CPU load of a DAW or amp simulator using the same interface.
+    private func applyIOBufferIfSafe(aggregateID: AudioObjectID, subDeviceUIDs: [String]) {
+        guard ioBufferFrames > 0, subDeviceUIDs.count > 1 else { return }
+        let touchesInterface = subDeviceUIDs.contains { uid in
+            guard let id = audioDeviceID(for: uid) else { return true }
+            switch id.readTransportType() {
+            case .builtIn, .bluetooth, .bluetoothLE, .airPlay, .hdmi, .displayPort, .virtual: return false
+            default: return true
+            }
+        }
+        guard !touchesInterface else {
+            logger.info("IO buffer request skipped: group includes an audio interface")
+            return
+        }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyBufferFrameSize,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var frames = UInt32(ioBufferFrames)
+        let err = AudioObjectSetPropertyData(aggregateID, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &frames)
+        if err != noErr {
+            logger.warning("Could not set IO buffer to \(self.ioBufferFrames) frames (\(err))")
+        }
+    }
+
     // MARK: - Multi-Device Aggregate Configuration
 
     /// Resolved plan for FineTune's private wrapping aggregate: which hardware sub-devices
@@ -296,6 +414,9 @@ final class ProcessTapController: ProcessTapControlling {
         var subDeviceUIDs: [String]
         var isStacked: Bool
         var clockDeviceUID: String
+
+        /// BetterTune: several hardware outputs render through per-device lanes.
+        var isLaneMode: Bool { subDeviceUIDs.count > 1 }
     }
 
     /// Pure planning step for `buildAggregateDescription`.
@@ -343,7 +464,9 @@ final class ProcessTapController: ProcessTapControlling {
 
         let isMirroring = outputUIDs.count > 1
         let isSingleFlatten = didFlatten && !isMirroring && flatUIDs.count == 1
-        let isStacked = !(isSingleFlatten && outputStreamCount(flatUIDs[0]) == 1)
+        // BetterTune: several hardware outputs are never stacked. Each device keeps its own
+        // buffers so the IO proc can delay, trim and correct it independently (lanes).
+        let isStacked = flatUIDs.count > 1 ? false : !(isSingleFlatten && outputStreamCount(flatUIDs[0]) == 1)
 
         return AggregatePlan(
             subDeviceUIDs: flatUIDs,
@@ -354,7 +477,7 @@ final class ProcessTapController: ProcessTapControlling {
 
     /// Builds aggregate device description for synchronized multi-device output.
     /// First device is clock source (no drift compensation), others sync to it via drift compensation.
-    private func buildAggregateDescription(outputUIDs: [String], tapUUID: UUID, name: String) -> [String: Any] {
+    private func buildAggregateDescription(outputUIDs: [String], tapUUID: UUID, name: String) -> (description: [String: Any], plan: AggregatePlan) {
         precondition(!outputUIDs.isEmpty, "Must have at least one output device")
 
         let plan = Self.planAggregate(
@@ -373,15 +496,21 @@ final class ProcessTapController: ProcessTapControlling {
             logger.info("Flattened output \(outputUIDs, privacy: .public) → sub-devices \(plan.subDeviceUIDs, privacy: .public) (stacked=\(plan.isStacked))")
         }
 
-        // Build sub-device list - first device is clock source
+        // Build sub-device list - first device is clock source.
+        // BetterTune: followers that share the clock's hardware clock domain need no
+        // resampling; the rest are drift-compensated at the highest quality.
+        let clockDomain = clockDomain(for: plan.clockDeviceUID)
         var subDevices: [[String: Any]] = []
         for (index, deviceUID) in plan.subDeviceUIDs.enumerated() {
-            subDevices.append([
+            let sharesClock = index == 0 || (clockDomain != 0 && clockDomain == self.clockDomain(for: deviceUID))
+            var entry: [String: Any] = [
                 kAudioSubDeviceUIDKey: deviceUID,
-                // First device (index 0) is clock source - no drift compensation needed
-                // All other devices have drift compensation enabled to sync to clock
-                kAudioSubDeviceDriftCompensationKey: index > 0
-            ])
+                kAudioSubDeviceDriftCompensationKey: !sharesClock
+            ]
+            if !sharesClock {
+                entry[kAudioSubDeviceDriftCompensationQualityKey] = kAudioAggregateDriftCompensationMaxQuality
+            }
+            subDevices.append(entry)
         }
 
         // Sub-tap drift comp must be OFF when the tap source and output share a clock domain:
@@ -392,7 +521,7 @@ final class ProcessTapController: ProcessTapControlling {
         let isPrimaryBTOutput = audioDeviceID(for: plan.clockDeviceUID)?.isBluetoothDevice() ?? true
         let tapDriftCompensation = !isTapSourceVirtual() && !isPrimaryBTOutput
 
-        return [
+        let description: [String: Any] = [
             kAudioAggregateDeviceNameKey: name,
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: plan.clockDeviceUID,
@@ -410,6 +539,7 @@ final class ProcessTapController: ProcessTapControlling {
                 ]
             ]
         ]
+        return (description, plan)
     }
 
     private func isTapSourceVirtual() -> Bool {
@@ -442,11 +572,14 @@ final class ProcessTapController: ProcessTapControlling {
     /// Per-input-stream "is used" flags for `kAudioDevicePropertyIOProcStreamUsage`, or `nil`
     /// when there is nothing to disable. Only the trailing `outputCount` input streams (the
     /// process tap — the only input the audio callback reads) are marked used.
-    static func inputStreamUsageFlags(inputCount: Int, outputCount: Int) -> [UInt32]? {
+    static func inputStreamUsageFlags(inputCount: Int, outputCount: Int, isLaneMode: Bool = false) -> [UInt32]? {
         // outputCount == 0 also covers a failed stream-count read; an all-unused map would
         // disable the tap stream itself (the HAL delivers NULL buffers for unused streams).
         guard inputCount > 0, outputCount > 0 else { return nil }
-        let usedInputStreams = min(outputCount, inputCount)
+        // BetterTune: a lane aggregate has one output stream per device but still only ONE tap
+        // stream. Keeping `outputCount` inputs on would power up a member's hardware inputs
+        // (e.g. an audio interface's preamps) and trigger the microphone prompt.
+        let usedInputStreams = isLaneMode ? 1 : min(outputCount, inputCount)
         guard inputCount > usedInputStreams else { return nil }  // nothing extra to disable
         return (0..<inputCount).map { $0 >= inputCount - usedInputStreams ? 1 : 0 }
     }
@@ -457,12 +590,12 @@ final class ProcessTapController: ProcessTapControlling {
     /// The audio callback only reads the trailing tap stream(s), so the map cannot change
     /// the audio it produces. No-op for plain output devices and the stacked path;
     /// failures are non-fatal — audio still works, the prompt may appear.
-    private func disableHardwareInputStreams(aggregateID: AudioObjectID, procID: AudioDeviceIOProcID?) {
+    private func disableHardwareInputStreams(aggregateID: AudioObjectID, procID: AudioDeviceIOProcID?, isLaneMode: Bool = false) {
         guard let procID else { return }
 
         let inputCount = aggregateID.streamCount(scope: kAudioObjectPropertyScopeInput)
         let outputCount = aggregateID.streamCount(scope: kAudioObjectPropertyScopeOutput)
-        guard let flagsArray = Self.inputStreamUsageFlags(inputCount: inputCount, outputCount: outputCount) else { return }
+        guard let flagsArray = Self.inputStreamUsageFlags(inputCount: inputCount, outputCount: outputCount, isLaneMode: isLaneMode) else { return }
         let usedInputStreams = flagsArray.reduce(0) { $0 + Int($1) }
 
         // AudioHardwareIOProcStreamUsage is a variable-length C struct:
@@ -599,7 +732,7 @@ final class ProcessTapController: ProcessTapControlling {
 
         // Build multi-device aggregate description
         // First device is clock source, others have drift compensation for sync
-        let description = buildAggregateDescription(
+        let (description, plan) = buildAggregateDescription(
             outputUIDs: targetDeviceUIDs,
             tapUUID: tapDesc.uuid,
             name: "BetterTune-\(app.id)"
@@ -643,6 +776,21 @@ final class ProcessTapController: ProcessTapControlling {
         loudnessEqualizerProcessor = LoudnessEqualizer(settings: initial.loudnessEqualizerSettings, sampleRate: Float(sampleRate))
         loudnessCompensator = LoudnessCompensator(sampleRate: sampleRate)
 
+        // BetterTune: master/device EQ and per-device lanes
+        masterEQSettings = initial.masterEQ
+        deviceEQSettings = initial.deviceEQ
+        laneSettingsByUID.merge(initial.laneSettings) { _, new in new }
+        ioBufferFrames = initial.ioBufferFrames
+        let masterEQ = EQProcessor(sampleRate: sampleRate)
+        masterEQ.updateSettings(initial.masterEQ)
+        masterEQProcessor = masterEQ
+        let deviceEQ = EQProcessor(sampleRate: sampleRate)
+        deviceEQ.updateSettings(initial.deviceEQ)
+        deviceEQProcessor = deviceEQ
+        primaryLanes = plan.isLaneMode
+            ? makeLaneSet(subDeviceUIDs: plan.subDeviceUIDs, aggregateID: primaryResources.aggregateDeviceID, sampleRate: sampleRate)
+            : nil
+
         // Apply persisted state to fresh processors before AudioDeviceStart so the
         // first IOProc callback sees correct EQ/AutoEQ/Loudness coefficients.
         eqProcessor?.updateSettings(initial.eqSettings)
@@ -660,7 +808,7 @@ final class ProcessTapController: ProcessTapControlling {
         nextCallbackID += 1
         _primaryCallbackID = nextCallbackID
         let activateCallbackID = nextCallbackID
-        err = AudioDeviceCreateIOProcIDWithBlock(&primaryResources.deviceProcID, primaryResources.aggregateDeviceID, queue) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
+        err = AudioDeviceCreateIOProcIDWithBlock(&primaryResources.deviceProcID, primaryResources.aggregateDeviceID, nil) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
             guard let self else {
                 // Zero output to prevent garbage audio if controller is deallocated
                 let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
@@ -676,7 +824,8 @@ final class ProcessTapController: ProcessTapControlling {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(err), userInfo: [NSLocalizedDescriptionKey: "Failed to create IO proc: \(err)"])
         }
 
-        disableHardwareInputStreams(aggregateID: primaryResources.aggregateDeviceID, procID: primaryResources.deviceProcID)
+        disableHardwareInputStreams(aggregateID: primaryResources.aggregateDeviceID, procID: primaryResources.deviceProcID, isLaneMode: plan.isLaneMode)
+        applyIOBufferIfSafe(aggregateID: primaryResources.aggregateDeviceID, subDeviceUIDs: plan.subDeviceUIDs)
 
         // Seed the ramp target before AudioDeviceStart so the first IOProc callback
         // ramps from userVolume→userVolume (no-op) instead of 1.0→userVolume.
@@ -687,7 +836,10 @@ final class ProcessTapController: ProcessTapControlling {
         _outputGateProgress = 0
         _outputGateSilentSamples = 0
         _outputGateRampSamples = Float(sampleRate) * 0.040
-        _outputGateSilenceHoldSamples = Int32(sampleRate * 0.200)
+        // BetterTune: the gate only softens the very first buffer after (re)activation. FineTune
+        // re-armed it after 200 ms of silence, which muted the first buffer of every note played
+        // after a pause and faded it in over 40 ms (cut attacks, FineTune PR #388).
+        _outputGateSilenceHoldSamples = Int32.max
 
         err = AudioDeviceStart(primaryResources.aggregateDeviceID, primaryResources.deviceProcID)
         guard err == noErr else {
@@ -864,6 +1016,9 @@ final class ProcessTapController: ProcessTapControlling {
         secondaryAutoEQProcessor = nil
         secondaryLoudnessCompensator = nil
         secondaryLoudnessEqualizerProcessor = nil
+        secondaryMasterEQProcessor = nil
+        secondaryDeviceEQProcessor = nil
+        secondaryLanes = nil
         _invalidating = false
     }
 
@@ -974,7 +1129,7 @@ final class ProcessTapController: ProcessTapControlling {
         logger.debug("[CROSSFADE] Created secondary tap #\(tapID)")
 
         // Build multi-device aggregate description using helper
-        let description = buildAggregateDescription(
+        let (description, plan) = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: tapDesc.uuid,
             name: "BetterTune-\(app.id)-secondary"
@@ -1034,10 +1189,20 @@ final class ProcessTapController: ProcessTapControlling {
         if !(loudnessCompensator?.isEnabled ?? false) { secLoudness.setEnabled(false) }
         secondaryLoudnessCompensator = secLoudness
 
+        let secMasterEQ = EQProcessor(sampleRate: sampleRate)
+        secMasterEQ.updateSettings(masterEQSettings)
+        secondaryMasterEQProcessor = secMasterEQ
+        let secDeviceEQ = EQProcessor(sampleRate: sampleRate)
+        secDeviceEQ.updateSettings(deviceEQSettings)
+        secondaryDeviceEQProcessor = secDeviceEQ
+        secondaryLanes = plan.isLaneMode
+            ? makeLaneSet(subDeviceUIDs: plan.subDeviceUIDs, aggregateID: secondaryResources.aggregateDeviceID, sampleRate: sampleRate)
+            : nil
+
         nextCallbackID += 1
         _secondaryCallbackID = nextCallbackID
         let secondaryCallbackID = nextCallbackID
-        err = AudioDeviceCreateIOProcIDWithBlock(&secondaryResources.deviceProcID, secondaryResources.aggregateDeviceID, queue) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
+        err = AudioDeviceCreateIOProcIDWithBlock(&secondaryResources.deviceProcID, secondaryResources.aggregateDeviceID, nil) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
             guard let self else {
                 // Zero output to prevent garbage audio if controller is deallocated
                 let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
@@ -1053,7 +1218,8 @@ final class ProcessTapController: ProcessTapControlling {
             throw CrossfadeError.tapCreationFailed(err)
         }
 
-        disableHardwareInputStreams(aggregateID: secondaryResources.aggregateDeviceID, procID: secondaryResources.deviceProcID)
+        disableHardwareInputStreams(aggregateID: secondaryResources.aggregateDeviceID, procID: secondaryResources.deviceProcID, isLaneMode: plan.isLaneMode)
+        applyIOBufferIfSafe(aggregateID: secondaryResources.aggregateDeviceID, subDeviceUIDs: plan.subDeviceUIDs)
 
         err = AudioDeviceStart(secondaryResources.aggregateDeviceID, secondaryResources.deviceProcID)
         guard err == noErr else {
@@ -1077,6 +1243,9 @@ final class ProcessTapController: ProcessTapControlling {
         secondaryAutoEQProcessor = nil
         secondaryLoudnessCompensator = nil
         secondaryLoudnessEqualizerProcessor = nil
+        secondaryMasterEQProcessor = nil
+        secondaryDeviceEQProcessor = nil
+        secondaryLanes = nil
     }
 
     private func promoteSecondaryToPrimary() {
@@ -1095,24 +1264,37 @@ final class ProcessTapController: ProcessTapControlling {
         let oldAutoEQ = autoEQProcessor
         let oldLoudness = loudnessCompensator
         let oldLoudnessEqualizer = loudnessEqualizerProcessor
+        let oldMasterEQ = masterEQProcessor
+        let oldDeviceEQ = deviceEQProcessor
+        let oldLanes = primaryLanes
         eqProcessor = secondaryEQProcessor
         autoEQProcessor = secondaryAutoEQProcessor
         loudnessCompensator = secondaryLoudnessCompensator
         loudnessEqualizerProcessor = secondaryLoudnessEqualizerProcessor
+        masterEQProcessor = secondaryMasterEQProcessor
+        deviceEQProcessor = secondaryDeviceEQProcessor
+        primaryLanes = secondaryLanes
         secondaryEQProcessor = nil
         secondaryAutoEQProcessor = nil
         secondaryLoudnessCompensator = nil
         secondaryLoudnessEqualizerProcessor = nil
+        secondaryMasterEQProcessor = nil
+        secondaryDeviceEQProcessor = nil
+        secondaryLanes = nil
 
         // Deferred cleanup: hold old processors alive briefly so any in-flight RT callback
         // that read the pointer before the swap finishes its buffer without accessing freed memory.
         // 0.5s is conservative — audio callbacks run at ~5ms intervals.
-        if oldEQ != nil || oldAutoEQ != nil || oldLoudness != nil || oldLoudnessEqualizer != nil {
+        if oldEQ != nil || oldAutoEQ != nil || oldLoudness != nil || oldLoudnessEqualizer != nil
+            || oldMasterEQ != nil || oldDeviceEQ != nil || oldLanes != nil {
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
                 _ = oldEQ
                 _ = oldAutoEQ
                 _ = oldLoudness
                 _ = oldLoudnessEqualizer
+                _ = oldMasterEQ
+                _ = oldDeviceEQ
+                _ = oldLanes
             }
         }
 
@@ -1188,7 +1370,7 @@ final class ProcessTapController: ProcessTapControlling {
         newResources.tapID = tapID
 
         // Build multi-device aggregate description using helper
-        let description = buildAggregateDescription(
+        let (description, plan) = buildAggregateDescription(
             outputUIDs: outputUIDs,
             tapUUID: newTapDesc.uuid,
             name: "BetterTune-\(app.id)"
@@ -1212,7 +1394,18 @@ final class ProcessTapController: ProcessTapControlling {
         nextCallbackID += 1
         _primaryCallbackID = nextCallbackID
         let switchCallbackID = nextCallbackID
-        err = AudioDeviceCreateIOProcIDWithBlock(&newResources.deviceProcID, newResources.aggregateDeviceID, queue) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
+
+        // BetterTune: lanes for the new aggregate. The old IO proc is force-silenced and its
+        // callback ID no longer matches, so it never touches the new set.
+        let switchRate = (try? newResources.aggregateDeviceID.readNominalSampleRate()) ?? 48_000
+        let oldLanes = primaryLanes
+        primaryLanes = plan.isLaneMode
+            ? makeLaneSet(subDeviceUIDs: plan.subDeviceUIDs, aggregateID: newResources.aggregateDeviceID, sampleRate: switchRate)
+            : nil
+        if let oldLanes {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { _ = oldLanes }
+        }
+        err = AudioDeviceCreateIOProcIDWithBlock(&newResources.deviceProcID, newResources.aggregateDeviceID, nil) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
             guard let self else {
                 // Zero output to prevent garbage audio if controller is deallocated
                 let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
@@ -1228,7 +1421,8 @@ final class ProcessTapController: ProcessTapControlling {
             throw CrossfadeError.tapCreationFailed(err)
         }
 
-        disableHardwareInputStreams(aggregateID: newResources.aggregateDeviceID, procID: newResources.deviceProcID)
+        disableHardwareInputStreams(aggregateID: newResources.aggregateDeviceID, procID: newResources.deviceProcID, isLaneMode: plan.isLaneMode)
+        applyIOBufferIfSafe(aggregateID: newResources.aggregateDeviceID, subDeviceUIDs: plan.subDeviceUIDs)
 
         err = AudioDeviceStart(newResources.aggregateDeviceID, newResources.deviceProcID)
         guard err == noErr else {
@@ -1247,6 +1441,8 @@ final class ProcessTapController: ProcessTapControlling {
             eqProcessor?.updateSampleRate(deviceSampleRate)
             autoEQProcessor?.updateSampleRate(deviceSampleRate)
             loudnessCompensator?.updateSampleRate(deviceSampleRate)
+            masterEQProcessor?.updateSampleRate(deviceSampleRate)
+            deviceEQProcessor?.updateSampleRate(deviceSampleRate)
 
             // LoudnessEqualizer is immutable — swap to new instance at new sample rate
             if let oldLE = loudnessEqualizerProcessor {
@@ -1328,7 +1524,9 @@ final class ProcessTapController: ProcessTapControlling {
         eqProc: EQProcessor?,
         autoEQProc: AutoEQProcessor?,
         loudnessEqualizerProc: LoudnessEqualizer?,
-        loudnessCompensatorProc: LoudnessCompensator?
+        loudnessCompensatorProc: LoudnessCompensator?,
+        masterEQProc: EQProcessor? = nil,
+        deviceEQProc: EQProcessor? = nil
     ) {
         let inputBufferCount = inputBuffers.count
         let outputBufferCount = outputBuffers.count
@@ -1451,6 +1649,14 @@ final class ProcessTapController: ProcessTapControlling {
                 eq.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
             }
 
+            // BetterTune: system-wide master EQ, then the device's own EQ
+            if let masterEQProc, masterEQProc.isEnabled, eqCanProcessStereoInterleaved {
+                masterEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
+            }
+            if let deviceEQProc, deviceEQProc.isEnabled, eqCanProcessStereoInterleaved {
+                deviceEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
+            }
+
             // Per-device AutoEQ correction (after per-app EQ)
             if let autoEQProc, autoEQProc.isEnabled, eqCanProcessStereoInterleaved {
                 autoEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
@@ -1468,6 +1674,85 @@ final class ProcessTapController: ProcessTapControlling {
 
             let writtenSampleCount = frameCount * outputChannels
             SoftLimiter.processBuffer(outputSamples, sampleCount: writtenSampleCount)
+        }
+    }
+
+    /// BetterTune: renders a lane aggregate. The tap (last input buffer) is ramped and run
+    /// through the per-app EQ, master EQ and leveler once into a stereo source block, then
+    /// every device lane processes that block into its own output buffer.
+    /// RT-safe: no allocation, locks or logging; splits long buffers into `maxFrames` blocks.
+    @inline(__always)
+    nonisolated static func processLaneBuffers(
+        inputBuffers: UnsafeMutableAudioBufferListPointer,
+        outputBuffers: UnsafeMutableAudioBufferListPointer,
+        lanes: LaneSet,
+        targetVol: Float,
+        crossfadeMultiplier: Float,
+        outputGateMultiplier: Float,
+        rampCoefficient: Float,
+        currentVol: inout Float,
+        eqProc: EQProcessor?,
+        masterEQProc: EQProcessor?,
+        loudnessEqualizerProc: LoudnessEqualizer?
+    ) {
+        for buffer in outputBuffers {
+            if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+        }
+
+        // The tap is the trailing input buffer; hardware inputs (if any) come first.
+        var tapIndex = inputBuffers.count - 1
+        while tapIndex >= 0 && inputBuffers[tapIndex].mData == nil { tapIndex -= 1 }
+        guard tapIndex >= 0, let tapData = inputBuffers[tapIndex].mData else { return }
+        let tapChannels = max(1, Int(inputBuffers[tapIndex].mNumberChannels))
+        let tapFrames = Int(inputBuffers[tapIndex].mDataByteSize) / (MemoryLayout<Float>.size * tapChannels)
+        let input = tapData.assumingMemoryBound(to: Float.self)
+        let source = lanes.source
+        let laneCount = lanes.laneCount
+        let routes = lanes.routes
+        let outputCount = outputBuffers.count
+
+        var offset = 0
+        while offset < tapFrames {
+            let frames = min(lanes.maxFrames, tapFrames - offset)
+            let base = offset * tapChannels
+            for i in 0..<frames {
+                currentVol += (targetVol - currentVol) * rampCoefficient
+                let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                let frame = base + i * tapChannels
+                let left = input[frame]
+                let right = tapChannels > 1 ? input[frame + 1] : left
+                source[2 * i] = left * gain
+                source[2 * i + 1] = right * gain
+            }
+
+            if let eqProc, eqProc.isEnabled {
+                eqProc.process(input: source, output: source, frameCount: frames)
+            }
+            if let masterEQProc, masterEQProc.isEnabled {
+                masterEQProc.process(input: source, output: source, frameCount: frames)
+            }
+            if let loudnessEqualizerProc, loudnessEqualizerProc.isEnabled {
+                loudnessEqualizerProc.process(input: UnsafePointer(source), output: source, frameCount: frames, channelCount: 2)
+            }
+
+            for laneIndex in 0..<laneCount {
+                let route = routes[laneIndex]
+                guard route.bufferIndex < outputCount else { continue }
+                let buffer = outputBuffers[route.bufferIndex]
+                guard let outData = buffer.mData else { continue }
+                let channels = max(1, Int(buffer.mNumberChannels))
+                let bufferFrames = Int(buffer.mDataByteSize) / (MemoryLayout<Float>.size * channels)
+                guard offset + frames <= bufferFrames else { continue }
+                lanes.lanes[laneIndex].process(
+                    source: source,
+                    frameCount: frames,
+                    output: outData.assumingMemoryBound(to: Float.self).advanced(by: offset * channels),
+                    outputChannels: channels,
+                    left: route.leftChannel,
+                    right: route.rightChannel
+                )
+            }
+            offset += frames
         }
     }
 
@@ -1535,10 +1820,12 @@ final class ProcessTapController: ProcessTapControlling {
             if totalSamplesThisBuffer == 0 {
                 totalSamplesThisBuffer = sampleCount / channels
             }
-            for i in stride(from: 0, to: sampleCount, by: channels) {
-                let absSample = abs(inputSamples[i])
-                if absSample > maxPeak { maxPeak = absSample }
-            }
+            // BetterTune: peak over every channel (FineTune scanned channel 0 only, so
+            // right-only content showed an empty meter).
+            guard sampleCount > 0 else { continue }
+            var bufferPeak: Float = 0
+            vDSP_maxmgv(inputSamples, 1, &bufferPeak, vDSP_Length(sampleCount))
+            if bufferPeak > maxPeak { maxPeak = bufferPeak }
         }
         let rawPeak = min(maxPeak, 1.0)
 
@@ -1572,14 +1859,22 @@ final class ProcessTapController: ProcessTapControlling {
             outputGateMultiplier = 1.0
         }
 
-        if _isMuted {
-            for buf in outputBuffers {
-                if let data = buf.mData { memset(data, 0, Int(buf.mDataByteSize)) }
+        // BetterTune: mute ramps the gain to zero (FineTune zeroed the buffer instantly, which
+        // clicks). Once silent, single-device taps skip processing; lane taps keep feeding
+        // their delay lines so stale audio cannot reappear after unmute.
+        let muted = _isMuted
+        let lanes = isPrimary ? primaryLanes : secondaryLanes
+        if muted && lanes == nil {
+            let rampedOut = isPrimary ? _primaryCurrentVolume : _secondaryCurrentVolume
+            if rampedOut <= 0.00001 {
+                for buf in outputBuffers {
+                    if let data = buf.mData { memset(data, 0, Int(buf.mDataByteSize)) }
+                }
+                return
             }
-            return
         }
 
-        let targetVol = _volume
+        let targetVol = muted ? 0 : _volume
         var currentVol: Float
         let crossfadeMultiplier: Float
         let rampCoeff: Float
@@ -1589,6 +1884,8 @@ final class ProcessTapController: ProcessTapControlling {
         let autoEQProc: AutoEQProcessor?
         let loudnessEqualizerProc: LoudnessEqualizer?
         let loudnessCompensatorProc: LoudnessCompensator?
+        let masterEQProc: EQProcessor?
+        let deviceEQProc: EQProcessor?
 
         if isPrimary {
             currentVol = _primaryCurrentVolume
@@ -1603,6 +1900,8 @@ final class ProcessTapController: ProcessTapControlling {
             autoEQProc = autoEQProcessor
             loudnessEqualizerProc = loudnessEqualizerProcessor
             loudnessCompensatorProc = loudnessCompensator
+            masterEQProc = masterEQProcessor
+            deviceEQProc = deviceEQProcessor
         } else {
             currentVol = _secondaryCurrentVolume
             // Secondary uses sine curve (0→1).
@@ -1615,6 +1914,30 @@ final class ProcessTapController: ProcessTapControlling {
             autoEQProc = secondaryAutoEQProcessor
             loudnessEqualizerProc = secondaryLoudnessEqualizerProcessor
             loudnessCompensatorProc = secondaryLoudnessCompensator
+            masterEQProc = secondaryMasterEQProcessor
+            deviceEQProc = secondaryDeviceEQProcessor
+        }
+
+        if let lanes {
+            Self.processLaneBuffers(
+                inputBuffers: inputBuffers,
+                outputBuffers: outputBuffers,
+                lanes: lanes,
+                targetVol: targetVol,
+                crossfadeMultiplier: crossfadeMultiplier,
+                outputGateMultiplier: outputGateMultiplier,
+                rampCoefficient: rampCoeff,
+                currentVol: &currentVol,
+                eqProc: eqProc,
+                masterEQProc: masterEQProc,
+                loudnessEqualizerProc: loudnessEqualizerProc
+            )
+            if isPrimary {
+                _primaryCurrentVolume = currentVol
+            } else {
+                _secondaryCurrentVolume = currentVol
+            }
+            return
         }
 
         Self.processMappedBuffers(
@@ -1630,7 +1953,9 @@ final class ProcessTapController: ProcessTapControlling {
             eqProc: eqProc,
             autoEQProc: autoEQProc,
             loudnessEqualizerProc: loudnessEqualizerProc,
-            loudnessCompensatorProc: loudnessCompensatorProc
+            loudnessCompensatorProc: loudnessCompensatorProc,
+            masterEQProc: masterEQProc,
+            deviceEQProc: deviceEQProc
         )
 
         if isPrimary {

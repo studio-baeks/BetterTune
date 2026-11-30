@@ -131,4 +131,26 @@ nonisolated extension AudioDeviceID {
         let bufferList = UnsafeMutableAudioBufferListPointer(list)
         return bufferList.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
+
+    /// BetterTune: channel count of each output stream, in stream order.
+    /// A non-stacked aggregate presents one IO buffer per entry, so this drives lane mapping.
+    func outputStreamChannelCounts() -> [Int] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr,
+              size >= UInt32(MemoryLayout<AudioBufferList>.size) else { return [] }
+
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+
+        let list = raw.bindMemory(to: AudioBufferList.self, capacity: 1)
+        var mutableSize = size
+        guard AudioObjectGetPropertyData(self, &address, 0, nil, &mutableSize, list) == noErr else { return [] }
+        return UnsafeMutableAudioBufferListPointer(list).map { Int($0.mNumberChannels) }
+    }
 }

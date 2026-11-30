@@ -446,14 +446,14 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FineTune/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Ronit Singh, Jaewon Baek. GPL-3.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Studio Baeks. Based on FineTune © 2026 Ronit Singh. GPL-3.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D ENABLE_TCC_SPI";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTune;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTune;
 				PRODUCT_MODULE_NAME = FineTune;
 				PRODUCT_NAME = BetterTune;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -485,14 +485,14 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FineTune/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Ronit Singh, Jaewon Baek. GPL-3.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Studio Baeks. Based on FineTune © 2026 Ronit Singh. GPL-3.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D ENABLE_TCC_SPI";
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTune;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTune;
 				PRODUCT_MODULE_NAME = FineTune;
 				PRODUCT_NAME = BetterTune;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -515,7 +515,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTuneTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTuneTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -537,7 +537,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTuneTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTuneTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -557,7 +557,7 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTuneUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTuneUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -576,7 +576,7 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.bsiku.BetterTuneUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTuneUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;

@@ -32,6 +32,13 @@ protocol ProcessTapControlling: AnyObject, Sendable {
     var tapSourceDeviceUID: String? { get }
     func refreshTapSource(_ preferredDeviceUID: String?) async throws
     func recreateForOutputRateChange() async throws
+
+    // BetterTune
+    var isLaneMode: Bool { get }
+    func updateMasterEQ(_ settings: EQSettings)
+    func updateDeviceEQ(_ settings: EQSettings)
+    func updateLaneSettings(_ settings: [String: LaneSettings])
+    func setIOBufferFrames(_ frames: Int)
 }
 
 extension ProcessTapControlling {
@@ -63,4 +70,10 @@ extension ProcessTapControlling {
     func recreateForOutputRateChange() async throws {
         // Default no-op for mocks that don't override
     }
+
+    var isLaneMode: Bool { false }
+    func updateMasterEQ(_ settings: EQSettings) {}
+    func updateDeviceEQ(_ settings: EQSettings) {}
+    func updateLaneSettings(_ settings: [String: LaneSettings]) {}
+    func setIOBufferFrames(_ frames: Int) {}
 }

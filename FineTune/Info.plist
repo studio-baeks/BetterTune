@@ -24,7 +24,7 @@
 				<string>bettertune</string>
 			</array>
 			<key>CFBundleURLName</key>
-			<string>dev.bsiku.BetterTune</string>
+			<string>com.studiobaeks.BetterTune</string>
 		</dict>
 	</array>
 </dict>

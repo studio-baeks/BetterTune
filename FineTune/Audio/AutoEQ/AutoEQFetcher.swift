@@ -14,7 +14,7 @@ final class AutoEQFetcher {
     private(set) var catalogState: FetchState = .idle
     private(set) var catalog: [AutoEQCatalogEntry] = []
 
-    private let logger = Logger(subsystem: "dev.bsiku.BetterTune", category: "AutoEQFetcher")
+    private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "AutoEQFetcher")
 
     // MARK: - URLs
 
