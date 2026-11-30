@@ -363,6 +363,7 @@ final class AudioEngine {
             }
             // BetterTune: lanes carry each member's software volume and loudness level.
             self.refreshLaneSettings(containing: deviceUID)
+            self.mirrorGroupVolumeChange(deviceUID: deviceUID, newVolume: newVolume)
         }
 
         deviceVolumeMonitor.onMuteChanged = { [weak self] deviceID, isMuted in
@@ -378,6 +379,7 @@ final class AudioEngine {
                 }
             }
             self.refreshLaneSettings(containing: deviceUID)
+            self.mirrorGroupMuteChange(deviceUID: deviceUID, isMuted: isMuted)
         }
 
         processMonitor.onAppsChanged = { [weak self] apps in
@@ -2241,6 +2243,51 @@ final class AudioEngine {
         return uids.sorted { (rank($0), $0) < (rank($1), $1) }
     }
 
+    // MARK: Group volume follows the macOS volume keys
+
+    /// Last seen hardware/software volume of the engaged group's clock device. macOS volume
+    /// keys only change the default (clock) device; the change is mirrored to the other members.
+    private var groupClockVolumeBaseline: (uid: String, volume: Float)?
+    private var isMirroringGroupVolume = false
+
+    private func resetGroupVolumeBaseline() {
+        guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group),
+              let device = deviceMonitor.device(for: clock) else {
+            groupClockVolumeBaseline = nil
+            return
+        }
+        groupClockVolumeBaseline = (clock, deviceVolumeMonitor.volumes[device.id] ?? 1)
+    }
+
+    /// Moves every other member by the same amount the clock device moved, so the volume keys
+    /// (handled by macOS when BetterTune's media-key control is off) change the whole group.
+    private func mirrorGroupVolumeChange(deviceUID: String, newVolume: Float) {
+        guard !isMirroringGroupVolume else { return }
+        guard let baseline = groupClockVolumeBaseline, baseline.uid == deviceUID, isOutputGroupEngaged else { return }
+        groupClockVolumeBaseline = (deviceUID, newVolume)
+        let delta = newVolume - baseline.volume
+        guard abs(delta) > 0.0001 else { return }
+        isMirroringGroupVolume = true
+        defer { isMirroringGroupVolume = false }
+        for uid in followDefaultOutputUIDs(defaultUID: deviceUID) where uid != deviceUID {
+            guard let device = deviceMonitor.device(for: uid) else { continue }
+            let current = deviceVolumeMonitor.volumes[device.id] ?? 1
+            deviceVolumeMonitor.setVolume(for: device.id, to: min(1, max(0, current + delta)))
+        }
+    }
+
+    private func mirrorGroupMuteChange(deviceUID: String, isMuted: Bool) {
+        guard !isMirroringGroupVolume, groupClockVolumeBaseline?.uid == deviceUID, isOutputGroupEngaged else { return }
+        isMirroringGroupVolume = true
+        defer { isMirroringGroupVolume = false }
+        for uid in followDefaultOutputUIDs(defaultUID: deviceUID) where uid != deviceUID {
+            guard let device = deviceMonitor.device(for: uid) else { continue }
+            if (deviceVolumeMonitor.muteStates[device.id] ?? false) != isMuted {
+                deviceVolumeMonitor.setMute(for: device.id, to: isMuted)
+            }
+        }
+    }
+
     /// Turns a group on: the clock becomes the macOS default and follow-default apps fan out.
     @discardableResult
     func activateOutputGroup(_ id: UUID) -> Bool {
@@ -2261,6 +2308,7 @@ final class AudioEngine {
         lastConfirmedDefaultUID = clock
         routeFollowsDefaultApps(to: clock)
         refreshFollowDefaultVolumes()
+        resetGroupVolumeBaseline()
         logger.info("Output group on: \(group.name, privacy: .public) (\(group.members.count) devices)")
         showGroupNotification(title: "Output Group On", body: "Playing on \(group.members.count) devices in \"\(group.name)\"")
         return true
@@ -2289,6 +2337,7 @@ final class AudioEngine {
         guard let group = activeOutputGroup else { return }
         settingsManager.setActiveOutputGroupID(nil)
         soloedDeviceUID = nil
+        groupClockVolumeBaseline = nil
         logger.info("Output group off: \(group.name, privacy: .public) (\(String(describing: reason)))")
         switch reason {
         case .userTurnedOff, .userChoseDevice, .deleted:
@@ -2311,14 +2360,54 @@ final class AudioEngine {
                 outputEchoTracker.increment(clock)
             }
             lastConfirmedDefaultUID = clock
+            resetGroupVolumeBaseline()
         } else {
             settingsManager.setActiveOutputGroupID(nil)
         }
     }
 
     /// Creates or replaces a group. If it is the active group, its devices are re-routed.
+    /// Reported output latency of a device in ms (device + safety offset + stream).
+    /// Tests replace it; the test host never touches the real HAL.
+    @ObservationIgnored var reportedOutputLatencyMs: (AudioDeviceID) -> Double? = { deviceID in
+        RuntimeEnvironment.isHostingTests ? nil : deviceID.readOutputLatencyReport()?.totalMs
+    }
+
+    /// Delays that line the connected members up by their reported latency, or nil when
+    /// fewer than two members can be measured.
+    func reportedAlignmentDelays(for group: OutputGroup) -> [String: Double]? {
+        var latencies: [String: Double] = [:]
+        for uid in group.memberUIDs {
+            guard let device = deviceMonitor.device(for: uid), let ms = reportedOutputLatencyMs(device.id) else { continue }
+            latencies[uid] = ms
+        }
+        guard latencies.count >= 2 else { return nil }
+        return OutputGroup.alignmentDelays(reportedLatencyMs: latencies)
+    }
+
+    /// Sets each connected member's delay from the reported latencies (Auto align).
+    /// Members that are not connected keep their delay.
+    @discardableResult
+    func autoAlignOutputGroup(_ id: UUID) -> Bool {
+        guard var group = settingsManager.outputGroups.first(where: { $0.id == id }),
+              let delays = reportedAlignmentDelays(for: group) else { return false }
+        for index in group.members.indices {
+            if let delay = delays[group.members[index].deviceUID] { group.members[index].delayMs = delay }
+        }
+        saveOutputGroup(group)
+        return true
+    }
+
     func saveOutputGroup(_ group: OutputGroup) {
         var group = group
+        // A new group with no delays set starts aligned by what the devices report
+        // (built-in speakers vs. the headphone jack differ by ~19 ms on a MacBook Air).
+        let isNew = !settingsManager.outputGroups.contains { $0.id == group.id }
+        if isNew, group.members.allSatisfy({ $0.delayMs == 0 }), let delays = reportedAlignmentDelays(for: group) {
+            for index in group.members.indices {
+                if let delay = delays[group.members[index].deviceUID] { group.members[index].delayMs = delay }
+            }
+        }
         // Remember member names so a disconnected device still shows its name.
         for index in group.members.indices {
             if let name = deviceMonitor.device(for: group.members[index].deviceUID)?.name {
@@ -2514,7 +2603,9 @@ final class AudioEngine {
         outcome.handledPIDs = Set(taps.filter { followsDefault.contains($0.key) && $0.value.currentDeviceUIDs.count > 1 }.map(\.key))
 
         let stillConnected: (String) -> Bool = { [weak self] uid in uid != deviceUID && (self?.isDeviceConnected(uid) ?? false) }
-        let lostRequired = group.member(for: deviceUID)?.isRequired == true && group.onMemberLoss == .deactivate
+        // A required member leaving always turns the group off (it is no longer available).
+        // The policy only decides what happens when an optional member leaves.
+        let lostRequired = group.member(for: deviceUID)?.isRequired != false || group.onMemberLoss == .deactivate
         let newClock = group.resolvedClockUID(isConnected: stillConnected, isBuiltIn: isBuiltInDevice, isBluetooth: isBluetoothDevice)
 
         if lostRequired || newClock == nil {
@@ -2534,6 +2625,7 @@ final class AudioEngine {
         }
         lastConfirmedDefaultUID = clock
         routeFollowsDefaultApps(to: clock, sourceDeviceDead: true)
+        resetGroupVolumeBaseline()
         outcome.groupKeptDefault = true
         if soloedDeviceUID == deviceUID { soloedDeviceUID = nil }
         showGroupNotification(title: "Output Group", body: "\"\(deviceName)\" left \"\(group.name)\". Still playing on the other devices.")
@@ -2550,6 +2642,7 @@ final class AudioEngine {
             }
             lastConfirmedDefaultUID = clock
             routeFollowsDefaultApps(to: clock)
+            resetGroupVolumeBaseline()
             showGroupNotification(title: "Output Group", body: "\"\(deviceName)\" joined \"\(group.name)\"")
             return true
         }

@@ -172,6 +172,32 @@ struct AudioEngineOutputGroupTests {
         #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp", "usb"] })
     }
 
+    @Test("losing a required member turns the group off even with the keep-playing policy")
+    func requiredMemberLossAlwaysDeactivates() async {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], policy: .continueWithRemaining)
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        fix.unplug(GroupFixture.headphones)
+        #expect(fix.engine.activeOutputGroup == nil)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk"] })
+
+        // Plugging it back in turns the group on again (auto-activate).
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.engine.activeOutputGroup?.id == group.id)
+    }
+
+    @Test("an optional member leaving with the turn-off policy turns the group off")
+    func optionalMemberLossWithDeactivatePolicy() {
+        let fix = GroupFixture(connected: [GroupFixture.speakers, GroupFixture.headphones, GroupFixture.usb])
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp"), GroupMember(deviceUID: "usb", isRequired: false)], policy: .deactivate)
+        fix.engine.activateOutputGroup(group.id)
+        fix.unplug(GroupFixture.usb)
+        #expect(fix.engine.activeOutputGroup == nil)
+    }
+
     @Test("losing a required member with the deactivate policy turns the group off")
     func memberLossDeactivates() async {
         let fix = GroupFixture()
@@ -275,6 +301,61 @@ struct AudioEngineOutputGroupTests {
         fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp", delayMs: 12)], autoActivate: false)
         let map = fix.engine.laneSettingsMap(for: 777, deviceUIDs: ["spk", "hp"])
         #expect(map["hp"]?.delayMs == 12)
+    }
+
+    @Test("a new group starts aligned by reported latency; Auto align redoes it")
+    func newGroupAutoAligns() {
+        let fix = GroupFixture()
+        let reported: [AudioDeviceID: Double] = [GroupFixture.speakers.id: 23.1, GroupFixture.headphones.id: 3.8]
+        fix.engine.reportedOutputLatencyMs = { reported[$0] }
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        var saved = fix.settings.outputGroups.first { $0.id == group.id }
+        #expect(saved?.member(for: "spk")?.delayMs == 0)
+        #expect(abs((saved?.member(for: "hp")?.delayMs ?? 0) - 19.3) < 1e-9)
+
+        // Edits keep the user's delays; Auto align sets them again.
+        var edited = saved!
+        edited.members[1].delayMs = 25
+        fix.engine.saveOutputGroup(edited)
+        #expect(fix.settings.outputGroups.first { $0.id == group.id }?.member(for: "hp")?.delayMs == 25)
+        #expect(fix.engine.autoAlignOutputGroup(group.id))
+        saved = fix.settings.outputGroups.first { $0.id == group.id }
+        #expect(abs((saved?.member(for: "hp")?.delayMs ?? 0) - 19.3) < 1e-9)
+    }
+
+    @Test("alignment delays wait for the slowest member")
+    func alignmentDelayMath() {
+        let delays = OutputGroup.alignmentDelays(reportedLatencyMs: ["a": 23.14, "b": 3.8, "c": .nan, "d": 10])
+        #expect(delays["a"] == 0)
+        #expect(delays["b"] == 19.3)
+        #expect(delays["d"] == 13.1)
+        #expect(delays["c"] == nil)
+    }
+
+    @Test("macOS volume keys on the clock device move every member by the same amount")
+    func volumeKeysMoveWholeGroup() async {
+        let fix = GroupFixture()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.5
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.3
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.6
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.6)
+        let call = fix.volume.setVolumeCalls.last
+        #expect(call?.deviceID == GroupFixture.headphones.id)
+        #expect(abs((call?.volume ?? 0) - 0.4) < 1e-5)
+
+        // A member's own change is not mirrored back.
+        let before = fix.volume.setVolumeCalls.count
+        fix.volume.onVolumeChanged?(GroupFixture.headphones.id, 0.2)
+        #expect(fix.volume.setVolumeCalls.count == before)
+
+        fix.volume.onMuteChanged?(GroupFixture.speakers.id, true)
+        #expect(fix.volume.setMuteCalls.last?.deviceID == GroupFixture.headphones.id)
+        #expect(fix.volume.setMuteCalls.last?.muted == true)
     }
 
     @Test("deleting the active group returns apps to the default device")

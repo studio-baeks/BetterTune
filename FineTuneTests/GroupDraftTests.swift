@@ -1,0 +1,85 @@
+// FineTuneTests/GroupDraftTests.swift
+// BetterTune: validation and editing rules of the popup's inline group editor.
+
+import Testing
+import Foundation
+@testable import FineTune
+
+@Suite("GroupDraft")
+struct GroupDraftTests {
+    private func newDraft(devices: [String] = ["a", "b", "c"]) -> GroupDraft {
+        GroupDraft(existingNames: [], defaultUID: "b", orderedUIDs: devices)
+    }
+
+    @Test("new group starts with the default device plus the next one")
+    func initialMembers() {
+        let draft = newDraft()
+        #expect(draft.members.map(\.deviceUID) == ["b", "a"])
+        #expect(draft.name == "Group")
+        #expect(draft.isNew)
+        #expect(draft.canSave)
+    }
+
+    @Test("needs at least two devices")
+    func minimumDevices() {
+        var draft = newDraft()
+        draft.setMember("a", included: false)
+        #expect(!draft.canSave)
+        #expect(draft.makeGroup() == nil)
+        draft.setMember("c", included: true)
+        #expect(draft.canSave)
+        #expect(newDraft(devices: ["a"]).canSave == false)
+    }
+
+    @Test("blank or whitespace name is invalid, a padded name is trimmed")
+    func nameRules() {
+        var draft = newDraft()
+        draft.name = "   \n"
+        #expect(draft.validationMessage == "Enter a name for the group.")
+        draft.name = "  Living room  "
+        #expect(draft.makeGroup()?.name == "Living room")
+    }
+
+    @Test("duplicate names are allowed")
+    func duplicateNames() {
+        var draft = GroupDraft(existingNames: ["Group"], defaultUID: nil, orderedUIDs: ["a", "b"])
+        #expect(draft.name == "Group 2")
+        draft.name = "Group"
+        #expect(draft.canSave)
+    }
+
+    @Test("removing the clock device resets the clock to Auto")
+    func clockReset() {
+        var draft = newDraft()
+        draft.setClock("a")
+        #expect(draft.clockDeviceUID == "a")
+        draft.setMember("a", included: false)
+        #expect(draft.clockDeviceUID == nil)
+        draft.setClock("zzz")
+        #expect(draft.clockDeviceUID == nil)
+    }
+
+    @Test("required flag and re-adding a member")
+    func requiredFlag() {
+        var draft = newDraft()
+        draft.setRequired("a", false)
+        #expect(draft.member(for: "a")?.isRequired == false)
+        draft.setMember("a", included: true)
+        #expect(draft.members.count == 2)
+    }
+
+    @Test("editing keeps fields the editor does not show")
+    func editingKeepsAlignment() {
+        var member = GroupMember(deviceUID: "a")
+        member.delayMs = 12
+        let group = OutputGroup(name: "Old", iconSymbol: "tv.fill", members: [member, GroupMember(deviceUID: "b")])
+        var draft = GroupDraft(editing: group)
+        #expect(!draft.isNew)
+        draft.name = " New "
+        let saved = draft.makeGroup()
+        #expect(saved?.id == group.id)
+        #expect(saved?.name == "New")
+        #expect(saved?.iconSymbol == "tv.fill")
+        #expect(saved?.member(for: "a")?.delayMs == 12)
+    }
+}

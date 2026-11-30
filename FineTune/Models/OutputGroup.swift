@@ -107,9 +107,10 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
 
 /// What happens when a member of the active group disconnects.
 nonisolated enum MemberLossPolicy: String, Codable, CaseIterable, Sendable {
-    /// Keep playing on the members that are still connected.
+    /// Keep playing when an optional member leaves. A required member leaving always turns
+    /// the group off, because the group is no longer available.
     case continueWithRemaining
-    /// Turn the group off and fall back to the device priority list.
+    /// Turn the group off when any member leaves.
     case deactivate
 }
 
@@ -197,6 +198,14 @@ nonisolated struct OutputGroup: Codable, Equatable, Hashable, Identifiable, Send
         if let builtIn = connected.first(where: isBuiltIn) { return builtIn }
         if let wired = connected.first(where: { !isBluetooth($0) }) { return wired }
         return connected[0]
+    }
+
+    /// Delays that line every member up with the slowest one: each member waits for the
+    /// difference between the largest reported latency and its own, rounded to 0.1 ms.
+    static func alignmentDelays(reportedLatencyMs: [String: Double]) -> [String: Double] {
+        let usable = reportedLatencyMs.filter { $0.value.isFinite && $0.value >= 0 }
+        guard let slowest = usable.values.max() else { return [:] }
+        return usable.mapValues { GroupMember.clampDelay(((slowest - $0) * 10).rounded() / 10) }
     }
 
     /// Connected member UIDs with the clock device first, then members in group order.

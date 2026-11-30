@@ -6,5 +6,14 @@
         <description>Most recent updates to BetterTune</description>
         <language>en</language>
         <!-- BETTERTUNE-APPCAST-ITEMS -->
+        <item>
+            <title>0.1.0</title>
+            <pubDate>Mon, 30 Nov 2026 14:02:59 +0000</pubDate>
+            <sparkle:version>1</sparkle:version>
+            <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink>https://github.com/studio-baeks/BetterTune/releases/tag/v0.1.0</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/studio-baeks/BetterTune/releases/download/v0.1.0/BetterTune.dmg" length="5558102" type="application/octet-stream" sparkle:edSignature="yh/ZqTJXee6jsVV/yuBGN1/wo6eXQf5QEkFD6cx7FlMBCeBSj2O1g+//6Jl9zfYBL613cZBCzCG6opX31Bh0AA=="/>
+        </item>
     </channel>
 </rss>

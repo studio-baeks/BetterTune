@@ -62,6 +62,7 @@ struct MenuBarPopupView: View {
 
     /// Whether edit mode is active (affects both device priority and app visibility)
     @State private var isEditingDevicePriority = false
+    @State private var groupEditorTarget: GroupEditorTarget?
 
     /// Tracks which tab was active when edit mode started (for correct save on exit)
     @State private var wasEditingInputDevices = false
@@ -319,7 +320,7 @@ struct MenuBarPopupView: View {
     }
 
     /// Handles Escape key: closes EQ first, then dismisses the popup.
-    /// Escape order: expanded device detail → edit mode → expanded app EQ →
+    /// Escape order: inline group editor → expanded device detail → edit mode → expanded app EQ →
     /// popup dismiss. Expanded device detail is checked before
     /// `isEditingDevicePriority` so Escape collapses the row first rather than
     /// tearing down edit mode entirely.
@@ -330,7 +331,11 @@ struct MenuBarPopupView: View {
             textEntry.buffer = nil
             return
         }
-        if expandedDeviceUID != nil {
+        if groupEditorTarget != nil {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                groupEditorTarget = nil
+            }
+        } else if expandedDeviceUID != nil {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 expandedDeviceUID = nil
             }
@@ -536,7 +541,9 @@ struct MenuBarPopupView: View {
                 OutputGroupsSection(
                     audioEngine: audioEngine,
                     isEditing: isEditingDevicePriority,
-                    onOpenSettings: { openSettingsWindow(groupID: $0) }
+                    onOpenSettings: { openSettingsWindow(groupID: $0) },
+                    editorTarget: $groupEditorTarget,
+                    onEnterEditMode: { if !isEditingDevicePriority { toggleDevicePriorityEdit() } }
                 )
             }
 

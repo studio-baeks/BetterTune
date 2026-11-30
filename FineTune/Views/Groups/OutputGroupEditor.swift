@@ -478,6 +478,14 @@ extension MemberLossPolicy {
         case .deactivate: "Turn the group off"
         }
     }
+
+    /// Explains that the policy only covers optional members (required ones always turn it off).
+    var detail: String {
+        switch self {
+        case .continueWithRemaining: "When an optional device leaves, keep playing on the others. A required device leaving always turns the group off."
+        case .deactivate: "Turn the group off when any device leaves."
+        }
+    }
 }
 
 extension LaneChannelMode {

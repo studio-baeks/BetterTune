@@ -4,12 +4,22 @@
 import AppKit
 import SwiftUI
 
+enum GroupEditorTarget: Equatable {
+    case new
+    case existing(UUID)
+}
+
 struct OutputGroupsSection: View {
     let audioEngine: AudioEngine
     /// The popup is in device edit mode: rows become compact with an edit affordance.
     let isEditing: Bool
     /// Opens Settings on the Output Groups tab, optionally on a group.
     let onOpenSettings: (UUID?) -> Void
+    /// The inline editor that is open (new group or an existing one). Owned by the popup so
+    /// Escape can close it before leaving edit mode.
+    @Binding var editorTarget: GroupEditorTarget?
+    /// Enters the popup's edit mode (used by the empty-state hint).
+    let onEnterEditMode: () -> Void
 
     @State private var expandedGroupID: UUID?
     @State private var latencyByUID: [String: DeviceLatencyReport] = [:]
@@ -20,6 +30,7 @@ struct OutputGroupsSection: View {
     var body: some View {
         // A container (not `Group`) so the lifecycle modifiers below fire even while empty.
         VStack(alignment: .leading, spacing: 0) {
+            if !isEditing && groups.isEmpty { emptyHint }
             if isEditing || !groups.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
@@ -34,14 +45,22 @@ struct OutputGroupsSection: View {
                             GroupEditRow(
                                 group: group,
                                 summary: summary(for: group),
-                                onEdit: { onOpenSettings(group.id) }
+                                isEditorOpen: editorTarget == .existing(group.id),
+                                onEdit: { toggleEditor(.existing(group.id)) }
                             )
+                            if editorTarget == .existing(group.id) {
+                                inlineEditor(GroupDraft(editing: group))
+                            }
                         } else {
                             groupRow(group)
                         }
                     }
 
-                    if isEditing && groups.isEmpty {
+                    if isEditing && editorTarget == .new {
+                        inlineEditor(newDraft())
+                    }
+
+                    if isEditing && groups.isEmpty && editorTarget != .new {
                         Text("Play on several devices at once, with each one's timing matched.")
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Colors.textTertiary)
@@ -66,6 +85,9 @@ struct OutputGroupsSection: View {
         }
         .onChange(of: audioEngine.settingsManager.appSettings.ioBufferFrames) { _, _ in refreshLatency() }
         .onChange(of: expandedGroupID) { _, _ in refreshLatency() }
+        .onChange(of: isEditing) { _, editing in
+            if !editing { editorTarget = nil }
+        }
         .onChange(of: groups.flatMap(\.memberUIDs)) { _, _ in refreshLatency() }
         .onChange(of: groups.map(\.id)) { _, ids in
             if let expanded = expandedGroupID, !ids.contains(expanded) { expandedGroupID = nil }
@@ -76,7 +98,7 @@ struct OutputGroupsSection: View {
 
     private var newGroupButton: some View {
         Button {
-            createGroup()
+            toggleEditor(.new)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "plus")
@@ -91,18 +113,61 @@ struct OutputGroupsSection: View {
         .help("Create a group of output devices")
     }
 
-    private func createGroup() {
+    private func newDraft() -> GroupDraft {
         let devices = audioEngine.prioritySortedOutputDevices.filter {
             !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
         }
-        let defaultUID = audioEngine.deviceVolumeMonitor.defaultDeviceUID
-        let members = GroupSummary.initialMemberUIDs(defaultUID: defaultUID, orderedUIDs: devices.map(\.uid))
-        let group = OutputGroup(
-            name: GroupSummary.newGroupName(existing: groups.map(\.name)),
-            members: members.map { GroupMember(deviceUID: $0) }
+        return GroupDraft(
+            existingNames: groups.map(\.name),
+            defaultUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
+            orderedUIDs: devices.map(\.uid)
         )
-        audioEngine.saveOutputGroup(group)
-        onOpenSettings(group.id)
+    }
+
+    private func toggleEditor(_ target: GroupEditorTarget) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            editorTarget = editorTarget == target ? nil : target
+        }
+    }
+
+    private func inlineEditor(_ draft: GroupDraft) -> some View {
+        GroupInlineEditor(
+            draft: draft,
+            audioEngine: audioEngine,
+            onSave: { group in
+                audioEngine.saveOutputGroup(group)
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+            },
+            onCancel: {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+            },
+            onDelete: {
+                audioEngine.deleteOutputGroup(draft.id)
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
+            }
+        )
+        .id(draft.id)
+        .transition(.opacity)
+    }
+
+    private var emptyHint: some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            Image(systemName: "hifispeaker.2")
+                .font(.system(size: 11))
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            Text("Play on several outputs at once")
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            Spacer(minLength: 0)
+            Button("Create a group") {
+                onEnterEditMode()
+                editorTarget = .new
+            }
+            .buttonStyle(.plain)
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(DesignTokens.Colors.accentPrimary)
+        }
+        .padding(.vertical, DesignTokens.Spacing.xs)
     }
 
     // MARK: Group row
@@ -390,6 +455,7 @@ struct OutputGroupRow<Expanded: View>: View {
 struct GroupEditRow: View {
     let group: OutputGroup
     let summary: String
+    var isEditorOpen = false
     let onEdit: () -> Void
 
     @State private var isHovered = false
@@ -418,7 +484,7 @@ struct GroupEditRow: View {
             .buttonStyle(.plain)
             .foregroundStyle(isHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
             .onHover { isHovered = $0 }
-            .help("Edit group in Settings")
+            .help(isEditorOpen ? "Close editor" : "Edit group")
             .accessibilityLabel("Edit \(group.name)")
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
