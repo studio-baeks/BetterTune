@@ -13,11 +13,13 @@ struct SettingsRootView: View {
     @ObservedObject var updateManager: UpdateManager
 
     enum Section: String, Hashable, CaseIterable, Identifiable {
-        case general, audio, shortcuts, updates, about
+        case general, audio, outputGroups, shortcuts, updates, about
         var id: Self { self }
     }
 
     @State private var selection: Section = .general
+
+    private let navigator = SettingsNavigator.shared
 
     var body: some View {
         TabView(selection: $selection) {
@@ -39,6 +41,10 @@ struct SettingsRootView: View {
             .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
             .tag(Section.audio)
 
+            OutputGroupsTab(settings: settings, audioEngine: audioEngine)
+                .tabItem { Label("Output Groups", systemImage: "hifispeaker.2") }
+                .tag(Section.outputGroups)
+
             ShortcutsTab(
                 settings: settings,
                 accessibility: accessibility,
@@ -58,8 +64,21 @@ struct SettingsRootView: View {
                 .tag(Section.about)
         }
         .frame(width: 720, height: 560)
+        .onAppear { consumeNavigationRequest() }
+        .onChange(of: navigator.requestedSection) { _, requested in
+            if requested != nil { consumeNavigationRequest() }
+        }
+        .onChange(of: selection) { _, _ in TestSignalPlayer.shared.stop() }
+        .onDisappear { TestSignalPlayer.shared.stop() }
         .preferredColorScheme(settings.appSettings.appearance.swiftUIColorScheme)
         .background(WindowAppearanceBridge(appearance: settings.appSettings.appearance.nsAppearance))
         .background(WindowTitleBridge(title: "BetterTune Settings"))
+    }
+
+    /// The popup can ask for a tab (and a group inside it) before or while this window is open.
+    private func consumeNavigationRequest() {
+        guard let requested = navigator.requestedSection else { return }
+        selection = requested
+        navigator.clearSectionRequest()
     }
 }

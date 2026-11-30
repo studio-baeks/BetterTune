@@ -218,6 +218,8 @@ struct MenuBarPopupView: View {
             popupVisibility.isVisible = false
             hasKeyboardEngaged = false
             selectedRow = nil
+            // BetterTune: alignment test tones never outlive the popup.
+            TestSignalPlayer.shared.stop()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             // SwiftUI Menu tracking (e.g. sample-rate picker in the device
@@ -318,7 +320,11 @@ struct MenuBarPopupView: View {
         }
     }
 
-    private func openSettingsWindow() {
+    private func openSettingsWindow(groupID: UUID? = nil) {
+        // BetterTune: group rows deep-link into Settings → Output Groups.
+        if groupID != nil {
+            SettingsNavigator.shared.showOutputGroups(groupID: groupID)
+        }
         exitEditModeSaving()
         NSApp.keyWindow?.resignKey()
         NSApp.activate(ignoringOtherApps: true)
@@ -342,8 +348,10 @@ struct MenuBarPopupView: View {
             Divider()
                 .padding(.vertical, DesignTokens.Spacing.xs)
 
-            // Footer: quit
+            // Footer: quick loudness switches (left), quit (right)
             HStack {
+                PopupFooterToggles(audioEngine: audioEngine)
+
                 Spacer()
 
                 Button {
@@ -369,11 +377,21 @@ struct MenuBarPopupView: View {
 
     /// Name of the current default output device
     private var defaultOutputDeviceName: String {
+        // An engaged output group is the output: show it instead of its clock device.
+        if audioEngine.isOutputGroupEngaged, let group = audioEngine.activeOutputGroup {
+            return group.name
+        }
         guard let uid = deviceVolumeMonitor.defaultDeviceUID,
               let device = sortedDevices.first(where: { $0.uid == uid }) else {
             return "No Output"
         }
         return device.name
+    }
+
+    /// Icon of the engaged output group, or nil when a single device is the output.
+    private var engagedGroupSymbol: String? {
+        guard audioEngine.isOutputGroupEngaged, let group = audioEngine.activeOutputGroup else { return nil }
+        return group.iconSymbol ?? OutputGroup.defaultIconSymbol
     }
 
     /// Name of the current default input device
@@ -390,7 +408,7 @@ struct MenuBarPopupView: View {
         HStack(spacing: DesignTokens.Spacing.xs) {
             // Output device
             HStack(spacing: 3) {
-                Image(systemName: "speaker.wave.2.fill")
+                Image(systemName: engagedGroupSymbol ?? "speaker.wave.2.fill")
                     .font(.system(size: 9))
                 Text(defaultOutputDeviceName)
                     .lineLimit(1)
@@ -487,6 +505,15 @@ struct MenuBarPopupView: View {
 
     private var devicesContent: some View {
         VStack(spacing: 0) {
+            // BetterTune: output groups sit above the device list on the Output tab.
+            if !showingInputDevices {
+                OutputGroupsSection(
+                    audioEngine: audioEngine,
+                    isEditing: isEditingDevicePriority,
+                    onOpenSettings: { openSettingsWindow(groupID: $0) }
+                )
+            }
+
             if isEditingDevicePriority {
                 // Edit mode: drag-and-drop reordering (works for both output and input)
                 let defaultDeviceID = showingInputDevices
@@ -549,6 +576,10 @@ struct MenuBarPopupView: View {
                     .id(PopupKeyboardNavModel.RowID.device(uid: device.uid))
                 }
             } else {
+                // While a group is engaged its row is the selected output. Its clock device is
+                // technically the macOS default, but showing it as selected would hide that
+                // clicking it turns the group off and plays on that device alone (GR-2).
+                let isGroupEngaged = audioEngine.isOutputGroupEngaged
                 ForEach(sortedDevices) { device in
                     let selection = audioEngine.getAutoEQSelection(for: device.uid)
                     let profileName: String? = {
@@ -559,7 +590,7 @@ struct MenuBarPopupView: View {
 
                     DeviceRow(
                         device: device,
-                        isDefault: device.id == deviceVolumeMonitor.defaultDeviceID,
+                        isDefault: device.id == deviceVolumeMonitor.defaultDeviceID && !isGroupEngaged,
                         volume: deviceVolumeMonitor.volumes[device.id] ?? 1.0,
                         isMuted: deviceVolumeMonitor.muteStates[device.id] ?? false,
                         volumeBackend: audioEngine.outputVolumeBackend(for: device.id),
@@ -709,7 +740,7 @@ struct MenuBarPopupView: View {
 
                 let ignoredCount = audioEngine.settingsManager.getIgnoredAppInfo().count
                 if ignoredCount > 0 {
-                    Text("\(ignoredCount) ignored · edit to manage")
+                    Text("\(ignoredCount) direct · edit to manage")
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                 }
@@ -726,7 +757,7 @@ struct MenuBarPopupView: View {
             Spacer()
             let ignoredCount = audioEngine.settingsManager.getIgnoredAppInfo().count
             if ignoredCount > 0 && !isEditingDevicePriority {
-                Text("\(ignoredCount) ignored")
+                Text("\(ignoredCount) direct")
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
             }
@@ -801,8 +832,9 @@ struct MenuBarPopupView: View {
                 Divider()
                     .padding(.vertical, DesignTokens.Spacing.xs)
 
-                Text("Ignored")
+                Text("Direct")
                     .sectionHeaderStyle()
+                    .help("Not processed by BetterTune — plays exactly as macOS sends it")
                     .padding(.bottom, DesignTokens.Spacing.xs)
 
                 LazyVGrid(columns: appEditColumns, spacing: DesignTokens.Spacing.xs) {
