@@ -14,6 +14,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
     case toggleOutputGroup
     case nextOutputGroup
     case togglePerformanceMode
+    case toggleMetronome
 
     var displayName: String {
         switch self {
@@ -24,6 +25,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
         case .toggleOutputGroup: "Toggle Output Group"
         case .nextOutputGroup: "Next Output Group"
         case .togglePerformanceMode: "Toggle Performance Mode"
+        case .toggleMetronome: "Toggle Metronome"
         }
     }
 
@@ -33,7 +35,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
     var supportsRepeat: Bool {
         switch self {
         case .targetAppVolumeUp, .targetAppVolumeDown: true
-        case .togglePopup, .targetAppMuteToggle, .toggleOutputGroup, .nextOutputGroup, .togglePerformanceMode: false
+        case .togglePopup, .targetAppMuteToggle, .toggleOutputGroup, .nextOutputGroup, .togglePerformanceMode, .toggleMetronome: false
         }
     }
 }

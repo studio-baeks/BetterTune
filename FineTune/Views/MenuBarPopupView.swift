@@ -116,6 +116,7 @@ struct MenuBarPopupView: View {
                     defaultDevicesStatus
                 }
                 Spacer()
+                MetronomeHeaderButton(audioEngine: audioEngine)
                 performanceModeButton
                 editPriorityButton
                 settingsButton
@@ -381,6 +382,12 @@ struct MenuBarPopupView: View {
 
             Divider()
                 .padding(.vertical, DesignTokens.Spacing.xs)
+
+            if audioEngine.settingsManager.metronomeSettings.showStrip {
+                MetronomeStrip(audioEngine: audioEngine)
+                Divider()
+                    .padding(.vertical, DesignTokens.Spacing.xs)
+            }
 
             // Footer: quick loudness switches (left), quit (right)
             HStack {

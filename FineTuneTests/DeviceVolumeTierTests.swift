@@ -345,10 +345,10 @@ struct SettingsMigrationV10toV11Tests {
         #expect(decoded.softwareDeviceSavedVolumes.isEmpty)
     }
 
-    @Test("Re-encode after v10 decode bumps to v13 on a fresh Settings instance")
-    func defaultSettingsVersionIsThirteen() {
+    @Test("Re-encode after v10 decode bumps to v14 on a fresh Settings instance")
+    func defaultSettingsVersionIsFourteen() {
         let fresh = SettingsManager.Settings()
-        #expect(fresh.version == 13)
+        #expect(fresh.version == 14)
         #expect(fresh.deviceVolumeTierOverride.isEmpty)
     }
 

@@ -10,3 +10,5 @@ protocol PerformanceModeControlling: AnyObject {
 }
 
 extension AudioEngine: PerformanceModeControlling {}
+
+extension AudioEngine: MetronomeProviding {}

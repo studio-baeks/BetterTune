@@ -108,6 +108,8 @@ final class ShortcutsRegistry {
             nextOutputGroup()
         case .togglePerformanceMode:
             (audioEngine as? any PerformanceModeControlling)?.togglePerformanceMode()
+        case .toggleMetronome:
+            (audioEngine as? any MetronomeProviding)?.metronome.toggle()
         }
     }
 
@@ -288,6 +290,7 @@ final class ShortcutsRegistry {
         case .toggleOutputGroup: "toggle-output-group"
         case .nextOutputGroup: "next-output-group"
         case .togglePerformanceMode: "toggle-performance-mode"
+        case .toggleMetronome: "toggle-metronome"
         }
     }
 }

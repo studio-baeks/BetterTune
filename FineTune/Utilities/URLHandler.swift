@@ -112,6 +112,8 @@ final class URLHandler {
             handleSetMasterVolume(queryItems: queryItems)
         case "toggle-group":
             handleToggleGroup(queryItems: queryItems)
+        case "metronome":
+            handleMetronome(queryItems: queryItems)
         case "performance-mode":
             handlePerformanceMode(queryItems: queryItems)
         default:
@@ -473,6 +475,19 @@ final class URLHandler {
             return
         }
         logger.info("Performance mode \(controller.isPerformanceModeActive ? "on" : "off")")
+    }
+
+    /// bettertune://metronome?on=true|false|toggle&bpm=30-300 (no parameters = toggle)
+    private func handleMetronome(queryItems: [URLQueryItem]) {
+        guard let provider = audioEngine as? any MetronomeProviding else {
+            logger.error("metronome: engine does not support the metronome")
+            return
+        }
+        guard let command = MetronomeURLCommand.parse(queryItems) else {
+            logger.error("metronome: invalid parameters (on=true|false|toggle, bpm=30-300)")
+            return
+        }
+        provider.metronome.apply(command)
     }
 
     // MARK: - Helpers

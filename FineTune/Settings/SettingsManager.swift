@@ -105,7 +105,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 13
+        var version: Int = 14
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted
@@ -170,6 +170,7 @@ final class SettingsManager {
         var appLevelerEnabled: [String: Bool] = [:]    // app persistence id → per-app leveler
         var effectChains: [String: [AUSlotState]] = [:] // EffectsLocation.key → slots in order
         var effectsBypassed: Bool = false              // global A/B: bypass every AU chain
+        var metronome: MetronomeSettings = MetronomeSettings()
 
         init() {}
 
@@ -240,6 +241,7 @@ final class SettingsManager {
             let rawChains = (try? c.decodeIfPresent([String: [AUSlotState]].self, forKey: .effectChains)) ?? [:]
             effectChains = rawChains.filter { EffectsLocation(key: $0.key) != nil }
             effectsBypassed = try c.decodeIfPresent(Bool.self, forKey: .effectsBypassed) ?? false
+            metronome = (try? c.decodeIfPresent(MetronomeSettings.self, forKey: .metronome)) ?? MetronomeSettings()
         }
     }
 
@@ -980,6 +982,13 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    // MARK: - BetterTune: Metronome
+
+    var metronomeSettings: MetronomeSettings {
+        get { settings.metronome }
+        set { settings.metronome = newValue; scheduleSave() }
+    }
+
     // MARK: - BetterTune: FineTune Import
 
     var fineTuneImportCompleted: Bool { settings.fineTuneImportCompleted }
@@ -1161,6 +1170,7 @@ final class SettingsManager {
         settings.appLevelerEnabled.removeAll()
         settings.effectChains.removeAll()
         settings.effectsBypassed = false
+        settings.metronome = MetronomeSettings()
 
         // Also unregister from launch at login
         try? SMAppService.mainApp.unregister()

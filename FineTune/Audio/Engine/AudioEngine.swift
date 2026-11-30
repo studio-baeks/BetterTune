@@ -69,6 +69,8 @@ final class AudioEngine {
     @ObservationIgnored private var performanceExitTask: EngineScheduledWork?
     /// Delayed work (auto-direct re-tap, performance-mode exit). Tests swap in a manual clock.
     @ObservationIgnored var scheduler: any EngineScheduling = TaskEngineScheduler()
+    /// BetterTune: the metronome. Created on first use; no audio runs until it is started.
+    @ObservationIgnored private(set) lazy var metronome = MetronomeController(settingsManager: settingsManager)
     @ObservationIgnored private var healthMonitorPausedForPerformance = false
     /// PIDs whose input stopped recently; they stay direct until the debounce task fires.
     private var autoDirectRetapTasks: [pid_t: EngineScheduledWork] = [:]
@@ -2990,6 +2992,7 @@ extension AudioEngine {
     // MARK: Performance mode (PS-5)
 
     var isPerformanceModeActive: Bool { performanceState.isActive }
+
     /// True when the user (not an auto condition) turned performance mode on.
     var isPerformanceModeManual: Bool { performanceState.manual }
 
