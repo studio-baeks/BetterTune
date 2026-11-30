@@ -94,7 +94,6 @@ nonisolated struct BusPlannerInput: Hashable, Sendable {
     var apps: [BusAppInput]
     var directApps: Set<BusAppIdentity>
     var autoDirectApps: Set<BusAppIdentity>
-    var performanceMode: Bool
     var listedAppsOnly: Bool
     var includeSystemSounds: Bool
     var protectedDevices: Set<String>
@@ -106,7 +105,6 @@ nonisolated struct BusPlannerInput: Hashable, Sendable {
         apps: [BusAppInput] = [],
         directApps: Set<BusAppIdentity> = [],
         autoDirectApps: Set<BusAppIdentity> = [],
-        performanceMode: Bool = false,
         listedAppsOnly: Bool = false,
         includeSystemSounds: Bool = true,
         protectedDevices: Set<String> = []
@@ -117,7 +115,6 @@ nonisolated struct BusPlannerInput: Hashable, Sendable {
         self.apps = apps
         self.directApps = directApps
         self.autoDirectApps = autoDirectApps
-        self.performanceMode = performanceMode
         self.listedAppsOnly = listedAppsOnly
         self.includeSystemSounds = includeSystemSounds
         self.protectedDevices = protectedDevices

@@ -25,7 +25,6 @@ struct BusPlannerPropertyTests {
             let members = some(Int.random(in: 1...4, using: &rng))
             input.activeGroup = BusGroupInput(memberUIDs: members, clockUID: Bool.random(using: &rng) ? members.randomElement(using: &rng) : nil)
         }
-        input.performanceMode = Int.random(in: 0..<25, using: &rng) == 0
         input.listedAppsOnly = Int.random(in: 0..<6, using: &rng) == 0
         input.includeSystemSounds = Bool.random(using: &rng)
 
@@ -80,12 +79,10 @@ struct BusPlannerPropertyTests {
             #expect(included.count == Set(included).count, "seed \(seed)")
             var directPids = Set<BusProcessID>()
             for a in input.apps where direct.contains(a.identity) { directPids.formUnion(a.processIDs) }
-            if !input.performanceMode {
-                #expect(directPids.isDisjoint(with: included), "seed \(seed)")
-                for rest in r.allTaps.filter(\.isRest) {
-                    #expect(directPids.isSubset(of: Set(rest.excludedProcesses)), "seed \(seed)")
-                    #expect(Set(included).isSubset(of: Set(rest.excludedProcesses)), "seed \(seed)")
-                }
+            #expect(directPids.isDisjoint(with: included), "seed \(seed)")
+            for rest in r.allTaps.filter(\.isRest) {
+                #expect(directPids.isSubset(of: Set(rest.excludedProcesses)), "seed \(seed)")
+                #expect(Set(included).isSubset(of: Set(rest.excludedProcesses)), "seed \(seed)")
             }
         }
     }
@@ -115,7 +112,6 @@ struct BusPlannerPropertyTests {
         for seed in 0..<250 {
             var rng = SplitMix64(seed: UInt64(seed) &+ 5_000)
             var input = Self.randomInput(&rng)
-            input.performanceMode = false
             // Force one interface app onto a protected, non-member device.
             input.protectedDevices.insert("umc")
             input.devices.removeAll { $0.uid == "umc" }
@@ -137,7 +133,6 @@ struct BusPlannerPropertyTests {
         for seed in 0..<120 {
             var rng = SplitMix64(seed: UInt64(seed) &+ 9_999)
             var input = Self.randomInput(&rng)
-            input.performanceMode = false
             let a = BusPlanner.plan(input)
             input.apps = input.apps.filter { _ in Int.random(in: 0..<5, using: &rng) != 0 }
             let b = BusPlanner.plan(input, previous: a.plans)

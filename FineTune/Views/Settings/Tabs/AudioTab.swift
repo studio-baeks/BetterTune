@@ -293,7 +293,7 @@ struct AudioTab: View {
         VStack(spacing: 0) {
             SettingsRow(
                 "Performance Mode: Devices",
-                description: "Release all taps while another app is using one of these devices"
+                description: "Turn performance mode on while another app uses one of these devices. Input apps stay direct and these devices are left alone; other apps keep playing without EQ, effects or leveling."
             ) {
                 EmptyView()
             }
@@ -323,7 +323,7 @@ struct AudioTab: View {
         VStack(spacing: 0) {
             SettingsRow(
                 "Performance Mode: Apps",
-                description: "Release all taps while one of these apps is running"
+                description: "Turn performance mode on while one of these apps runs. Input apps stay direct; other apps keep playing without EQ, effects or leveling."
             ) {
                 addMenu(candidates: runningCandidatesForPerformanceList) { candidate in
                     addAutoBundleID(candidate.id)

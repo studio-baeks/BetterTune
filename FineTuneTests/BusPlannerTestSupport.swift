@@ -64,11 +64,6 @@ func invariantViolations(_ input: BusPlannerInput, _ r: BusPlanResult) -> [Strin
     }
     let direct = input.directApps.union(input.autoDirectApps)
 
-    if input.performanceMode {
-        expect(r.plans.isEmpty, "performance mode must be empty")
-        return out
-    }
-
     // I1: disjoint device sets, no protected / unknown members.
     var allMembers: [String] = []
     for p in r.plans {

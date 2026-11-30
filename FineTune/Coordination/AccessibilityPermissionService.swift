@@ -23,6 +23,7 @@ final class AccessibilityPermissionService: AccessibilityTrustProviding {
     var onTrustChanged: ((Bool) -> Void)?
 
     private var trustObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
     private var debounceTask: Task<Void, Never>?
 
     private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "AccessibilityPermissionService")
@@ -49,9 +50,19 @@ final class AccessibilityPermissionService: AccessibilityTrustProviding {
         refreshDidFinish?()
     }
 
-    /// Idempotent. Subscribes to `com.apple.accessibility.api`.
+    /// Idempotent. Subscribes to `com.apple.accessibility.api`, and re-reads the trust
+    /// whenever BetterTune becomes active: the distributed notification does not always
+    /// arrive after the user flips the switch in System Settings, which left the
+    /// "needs Accessibility" warning and the media-key tap stale.
     func start() {
         guard trustObserver == nil else { return }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
         trustObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("com.apple.accessibility.api"),
             object: nil,
@@ -67,6 +78,10 @@ final class AccessibilityPermissionService: AccessibilityTrustProviding {
     func stop() {
         debounceTask?.cancel()
         debounceTask = nil
+        if let observer = activeObserver {
+            NotificationCenter.default.removeObserver(observer)
+            activeObserver = nil
+        }
         if let observer = trustObserver {
             DistributedNotificationCenter.default().removeObserver(observer)
             trustObserver = nil

@@ -38,8 +38,8 @@ struct PopupFooterToggles: View {
             FooterToggleChip(
                 title: "Performance",
                 help: performance
-                    ? "Performance mode is on: BetterTune is not processing any audio"
-                    : "Performance mode: stop all processing so instruments and DAWs play untouched",
+                    ? "Performance mode is on: apps using input play untouched, other apps keep playing with EQ, effects and leveling off"
+                    : "Performance mode: instruments and DAWs play untouched, everything else keeps playing without EQ, effects and leveling",
                 systemImage: performance ? "guitars.fill" : "guitars",
                 isOn: performance
             ) { _ in

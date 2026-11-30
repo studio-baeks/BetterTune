@@ -9,7 +9,6 @@ struct AppStatusNote: Equatable {
     /// The app is not processed right now, so its sliders would do nothing.
     let disablesControls: Bool
 
-    static let performanceMode = AppStatusNote(text: "Performance mode · not processed", isWarning: false, disablesControls: true)
     static let directWhileUsingInput = AppStatusNote(text: "Direct while using input", isWarning: false, disablesControls: true)
 
     /// PS-7: routing an app through BetterTune to an audio interface adds one IO cycle.
@@ -29,7 +28,6 @@ struct AppStatusNote: Equatable {
 
     @MainActor
     static func resolve(for app: AudioApp, engine: AudioEngine) -> AppStatusNote? {
-        if engine.isPerformanceModeActive { return .performanceMode }
         if engine.isAutoDirect(app) { return .directWhileUsingInput }
         guard !engine.isFollowingDefault(for: app),
               let uid = engine.getDeviceUID(for: app),

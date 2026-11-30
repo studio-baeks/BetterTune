@@ -233,16 +233,17 @@ final class MediaKeyMonitor {
         }
 
         if case .group(_, let name) = currentTarget() {
+            // BetterTune: a group's volume is its members' shared hardware volume.
             let engine = audioEngine
             handleCore(
                 event: event,
                 deviceID: AudioDeviceID(kAudioObjectUnknown),
-                tier: .software,
+                tier: engine.groupVolumeBackend,
                 deviceName: name,
-                currentVolume: engine.masterVolume,
-                currentMute: engine.isMasterMuted,
-                setVolume: { _, vol in engine.setMasterVolume(vol) },
-                setMute: { _, mute in engine.setMasterMuted(mute) },
+                currentVolume: engine.groupVolume,
+                currentMute: engine.isGroupMuted,
+                setVolume: { _, vol in engine.setGroupVolume(vol) },
+                setMute: { _, mute in engine.setGroupMuted(mute) },
                 playFeedback: playFeedback
             )
             return
@@ -284,12 +285,13 @@ final class MediaKeyMonitor {
         switch currentTarget() {
         case .group:
             let engine = audioEngine
-            if let mute = MediaKeyRouting.muteChange(currentMute: engine.isMasterMuted, sliderFraction: fraction) {
-                engine.setMasterMuted(mute)
+            let tier = engine.groupVolumeBackend
+            if let mute = MediaKeyRouting.muteChange(currentMute: engine.isGroupMuted, sliderFraction: fraction) {
+                engine.setGroupMuted(mute)
             }
-            engine.setMasterVolume(VolumeMapping.systemGain(forSliderFraction: fraction, tier: .software))
+            engine.setGroupVolume(VolumeMapping.systemGain(forSliderFraction: fraction, tier: tier))
             feedbackPlayer?.requestFeedback(
-                gain: VolumeFeedback.gain(tier: .software, sliderFraction: fraction)
+                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction)
             )
         case .device:
             let volumeMonitor = audioEngine.deviceVolumeMonitor

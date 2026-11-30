@@ -18,19 +18,17 @@ struct HUDWindowControllerPositionTests {
 
     // MARK: - Tahoe style
 
-    @Test("Tahoe style places HUD at top-right, inset 8pt from edges (AC #16)")
+    @Test("Tahoe style sits in the top-right corner, 9.5 pt in and 10 pt below the menu bar")
     func tahoeTopRight() {
-        let size = NSSize(width: 300, height: 72)
+        let size = NSSize(width: 308, height: 66)
         let pt = HUDWindowController.computePosition(
             style: .tahoe,
             size: size,
             visibleFrame: screen,
             suppressionDegraded: false
         )
-        let expectedX = screen.maxX - size.width - 8
-        let expectedY = screen.maxY - size.height - 8
-        #expect(pt.x == expectedX)
-        #expect(pt.y == expectedY)
+        #expect(pt.x == screen.maxX - size.width - 9.5)
+        #expect(pt.y == screen.maxY - size.height - 10)
     }
 
     @Test("Tahoe style shifts to upper-left quarter when suppressionDegraded (AC #15 formula)")
@@ -106,7 +104,7 @@ struct HUDWindowControllerPositionTests {
 
     // MARK: - Edge cases
 
-    @Test("Tahoe with zero-size HUD lands at top-right corner minus 8pt")
+    @Test("Tahoe with zero-size HUD lands 9.5 pt in and 10 pt below the menu bar")
     func tahoeZeroSize() {
         let size = NSSize.zero
         let pt = HUDWindowController.computePosition(
@@ -115,8 +113,8 @@ struct HUDWindowControllerPositionTests {
             visibleFrame: screen,
             suppressionDegraded: false
         )
-        #expect(pt.x == screen.maxX - 8)
-        #expect(pt.y == screen.maxY - 8)
+        #expect(pt.x == screen.maxX - 9.5)
+        #expect(pt.y == screen.maxY - 10)
     }
 }
 

@@ -218,17 +218,6 @@ struct BusPlannerScenarioTests {
         assertInvariants(input, r)
     }
 
-    @Test("performance mode yields an empty plan and every app direct")
-    func performanceMode() {
-        var input = base(apps: [F.app("a", pids: [1], configured: true), F.app("b", pids: [2], route: .device("bt"))])
-        input.performanceMode = true
-        let r = BusPlanner.plan(input)
-        #expect(r.plans.isEmpty)
-        #expect(r.errors.isEmpty)
-        #expect(r.dispositions.values.allSatisfy { $0 == .direct })
-        assertInvariants(input, r)
-    }
-
     @Test("listed-apps-only: no rest tap, unlisted apps untouched, empty bus dropped")
     func listedOnly() {
         var input = base(apps: [
@@ -486,14 +475,6 @@ struct BusPlanDiffTests {
         #expect(d.newGeneration[F.key("speakers")] == [.tapProcessesChanged])
     }
 
-    @Test("performance mode removes every bus")
-    func performance() {
-        let a = BusPlanner.plan(input([F.app("a", pids: [1], playsTo: "speakers", configured: true)]))
-        var p = input([F.app("a", pids: [1], playsTo: "speakers", configured: true)])
-        p.performanceMode = true
-        let d = BusPlanDiff.between(a, BusPlanner.plan(p))
-        #expect(d.removed == [F.key("speakers")] && d.added.isEmpty)
-    }
 }
 
 @Suite("SlotMap and containment types")

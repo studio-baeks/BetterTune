@@ -230,7 +230,10 @@ extension AudioEngine {
         input.defaultOutputUID = deviceVolumeMonitor.defaultDeviceUID
         input.activeGroup = busActiveGroupInput()
         input.includeSystemSounds = input.activeGroup != nil ? (activeOutputGroup?.includeSystemSounds ?? true) : true
-        input.performanceMode = performanceState.isActive
+        // Performance mode: input apps are direct (isAutoDirect), instrument devices are protected,
+        // and tonal/heavy DSP is bypassed below. The buses keep playing.
+        let bypass = performanceState.isActive
+        input.protectedDevices = performanceProtectedUIDs
 
         // BetterTune's own process is never tapped (its sounds enter through the internal source).
         var planned: [BusAppInput] = [BusAppInput(identity: Self.busSelfIdentity, processIDs: [BusProcessID(ownProcessID)])]
@@ -243,7 +246,9 @@ extension AudioEngine {
                 isConfigured: busAppIsConfigured(app), hasRecentAudio: true, isListed: true))
             if settingsManager.isIgnored(app.persistenceIdentifier) { direct.insert(identity) }
             if isAutoDirect(app) { autoDirect.insert(identity) }
-            state.apps[identity] = busAppState(app)
+            var appState = busAppState(app)
+            if bypass { appState.bypassTonalDSP() }
+            state.apps[identity] = appState
         }
         input.apps = planned
         input.directApps = direct
@@ -259,9 +264,14 @@ extension AudioEngine {
         master.groupVolume = isDuckedForTestTone ? 0 : 1
         master.eq = settingsManager.masterEQ
         master.leveler.enabled = settingsManager.appSettings.loudnessEqualizationEnabled
+        if bypass { master.bypassTonalDSP() }
         state.master = master
 
-        for device in outputs { state.lanes[device.uid] = busLane(for: device) }
+        for device in outputs {
+            var lane = busLane(for: device)
+            if bypass { lane.settings.bypassTonalDSP(); lane.auChain = AUChainState() }
+            state.lanes[device.uid] = lane
+        }
         return state
     }
 
@@ -295,7 +305,7 @@ extension AudioEngine {
         lane.delayMs = member?.delayMs ?? 0
         lane.channelMode = member?.channelMode ?? .stereo
         lane.invertPolarity = member?.invertPolarity ?? false
-        var gain = member?.trimGain ?? 1
+        var gain = member?.trimGain(atLevel: found?.isActive == true ? groupBalanceLevel : nil) ?? 1
         if member?.isMuted == true { gain = 0 }
         if found?.isActive == true, let solo = soloedDeviceUID, solo != uid,
            found?.group.memberUIDs.contains(solo) == true { gain = 0 }

@@ -1,7 +1,11 @@
 // FineTune/Views/HUD/TahoeStyleHUD.swift
 import SwiftUI
 
-/// 300×72 interactive volume pill with device name, slider, and percentage.
+/// 308×66 interactive volume HUD redrawn after macOS 27.2's own (no label, one glyph,
+/// a 16-segment bar). The Liquid Glass behind it is HUDWindowController's NSGlassEffectView.
+/// The Liquid Glass behind it is an `NSGlassEffectView` that `HUDWindowController` puts
+/// around the hosting view (SwiftUI's glass modifier did not render in the borderless,
+/// non-activating panel).
 struct TahoeStyleHUD: View {
     let sliderFraction: Float
     let mute: Bool
@@ -13,14 +17,18 @@ struct TahoeStyleHUD: View {
 
     static let nameFont: Font = DesignTokens.Typography.rowNameBold
 
-    private static let frameWidth: CGFloat = 300
-    private static let frameHeight: CGFloat = 72
-    private static let cornerRadius: CGFloat = 22
-    private static let percentageWidth: CGFloat = 36
+    static let frameWidth: CGFloat = 308
+    static let frameHeight: CGFloat = 66
+    static let cornerRadius: CGFloat = 33
+    private static let glyphLeading: CGFloat = 16.25
+    private static let barLeading: CGFloat = 62.5
+    private static let barLength: CGFloat = 213.5
 
     // MARK: - State
 
     @State private var dragValue: Double? = nil
+    @State private var isHovering = false
+    @State private var bounce = 0
 
     // MARK: - Derived state
 
@@ -47,10 +55,6 @@ struct TahoeStyleHUD: View {
         }
     }
 
-    private var percentageText: String {
-        "\(displayedPercent)%"
-    }
-
     #if DEBUG
     var waveIconNameForTest: String { waveIconName }
     #endif
@@ -74,63 +78,143 @@ struct TahoeStyleHUD: View {
 
     // MARK: - Body
 
+    /// macOS 27.2's volume HUD redrawn from measurements (Crisp, MIT, docs/osd-notes.md
+    /// "macOS 27.2 capsule shape and content"): no label, one 25.5 pt medium glyph on the
+    /// left, and a 4 pt bar of 16 segments from 62.5 to 276 pt. Drawn at the final size and
+    /// scaled with the window, as the system's content shrinks with its capsule on exit.
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(deviceName.isEmpty ? " " : deviceName)
-                .font(Self.nameFont)
-                .foregroundStyle(DesignTokens.Colors.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 8) {
-                // Hard-swap — symbolEffect(.replace.*) cross-fades the whole wave glyph on every bin change.
-                Image(systemName: displayMute ? "speaker.slash.fill" : waveIconName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(displayMute
-                                     ? DesignTokens.Colors.mutedIndicator
-                                     : DesignTokens.Colors.hudTileActive)
-                    .frame(width: 18, height: 18, alignment: .center)
-
-                LiquidGlassSlider(
-                    value: sliderBinding,
-                    in: 0...1,
-                    showUnityMarker: false
-                )
-                .opacity(displayMute ? 0.5 : 1.0)
-                .scrollWheelStep(sliderBinding, in: 0.0...1.0)
-
-                Text(percentageText)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    .frame(width: Self.percentageWidth, alignment: .trailing)
-            }
+        GeometryReader { geo in
+            row
+                .frame(width: Self.frameWidth, height: Self.frameHeight)
+                .overlay { rim }
+                .scaleEffect(geo.size.width / Self.frameWidth)
+                .frame(width: geo.size.width, height: geo.size.height)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        .frame(width: Self.frameWidth, height: Self.frameHeight)
-        .background {
-            RoundedRectangle(cornerRadius: Self.cornerRadius)
-                .fill(.regularMaterial)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: Self.cornerRadius)
-                .strokeBorder(DesignTokens.Colors.hudBorder, lineWidth: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
+        .frame(minWidth: 1, minHeight: 1)
+        .contentShape(Capsule())
         .onHover { hovering in
+            isHovering = hovering
             onHoverChange?(hovering)
         }
         .onChange(of: sliderFraction) { _, _ in
             // External source pushed a value; drop the sticky drag snapshot.
             dragValue = nil
         }
-        .onChange(of: mute) { _, _ in
+        .onChange(of: mute) { _, isMuted in
             dragValue = nil
+            if isMuted { bounce += 1 }
+        }
+        .onChange(of: displayedPercent) { old, new in
+            if new != old, new == 0 || new == 100 { bounce += 1 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityDescription)
+    }
+
+    private var row: some View {
+        HStack(spacing: 0) {
+            Image(systemName: glyphName)
+                .font(.system(size: 25.5, weight: .medium))
+                .foregroundStyle(Color.white)
+                .symbolEffect(.bounce, value: bounce)
+                .padding(.leading, Self.glyphLeading)
+                .frame(width: Self.barLeading, alignment: .leading)
+            bar
+                .frame(width: Self.barLength)
+            Spacer(minLength: 0)
+        }
+        .offset(y: -0.25)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// The system capsule's light rim: a bright 1 pt line along the straight top and
+    /// bottom edges that falls off toward the round ends (0.51, 0.79, 0.91 and 0.97 of
+    /// full at 20, 25, 30 and 35 pt in), plus a soft glow just inside the edges. Both are
+    /// added light, so they brighten whatever the glass shows.
+    private var rim: some View {
+        let w = Self.frameWidth
+        let ends = Gradient(stops: [
+            .init(color: .white.opacity(0.35), location: 0),
+            .init(color: .white.opacity(0.51), location: 20 / w),
+            .init(color: .white.opacity(0.79), location: 25 / w),
+            .init(color: .white.opacity(0.91), location: 30 / w),
+            .init(color: .white.opacity(0.97), location: 35 / w),
+            .init(color: .white, location: 0.5),
+            .init(color: .white.opacity(0.97), location: 1 - 35 / w),
+            .init(color: .white.opacity(0.91), location: 1 - 30 / w),
+            .init(color: .white.opacity(0.79), location: 1 - 25 / w),
+            .init(color: .white.opacity(0.51), location: 1 - 20 / w),
+            .init(color: .white.opacity(0.35), location: 1)
+        ])
+        let edges = LinearGradient(stops: [
+            .init(color: .white.opacity(0.85), location: 0),
+            .init(color: .white.opacity(0.22), location: 0.5),
+            .init(color: .white.opacity(0.6), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+        return ZStack {
+            Capsule()
+                .strokeBorder(edges, lineWidth: 1)
+                .mask(LinearGradient(gradient: ends, startPoint: .leading, endPoint: .trailing))
+            Capsule()
+                .strokeBorder(edges.opacity(0.35), lineWidth: 5)
+                .blur(radius: 3)
+                .mask(Capsule())
+                .mask(LinearGradient(gradient: ends, startPoint: .leading, endPoint: .trailing))
+        }
+        .blendMode(.plusLighter)
+        .allowsHitTesting(false)
+    }
+
+    /// 0 or muted shows the slashed speaker; the waves follow thirds of the range.
+    private var glyphName: String {
+        displayMute || displayedPercent == 0 ? "speaker.slash.fill" : waveIconName
+    }
+
+    /// The pointer turns the segments into a live slider, as the system HUD does.
+    @ViewBuilder private var bar: some View {
+        if isHovering {
+            Slider(value: sliderBinding, in: 0...1)
+                .controlSize(.small)
+                .tint(.white)
+                .environment(\.controlActiveState, .key)
+                .scrollWheelStep(sliderBinding, in: 0.0...1.0)
+        } else {
+            ZStack(alignment: .leading) {
+                HUDSegmentsShape()
+                    .fill(Color.white.opacity(28.0 / 255))
+                    .blendMode(.plusLighter)
+                HUDSegmentsShape()
+                    .fill(Color.white)
+                    .mask(alignment: .leading) {
+                        Rectangle()
+                            .frame(width: displayMute ? 0 : Self.barLength * CGFloat(displayFloat))
+                            .animation(.easeOut(duration: 0.13), value: displayFloat)
+                    }
+            }
+            .frame(height: 4)
+            .contentShape(Rectangle().inset(by: -8))
+            .scrollWheelStep(sliderBinding, in: 0.0...1.0)
+        }
+    }
+}
+
+/// The bar's 16 segments (12.44 pt, 1 pt gaps), round only at the bar's outer ends.
+struct HUDSegmentsShape: Shape {
+    static let count = 16
+    static let gap: CGFloat = 1
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let radius = rect.height / 2
+        let width = (rect.width - Self.gap * CGFloat(Self.count - 1)) / CGFloat(Self.count)
+        for index in 0..<Self.count {
+            let segment = CGRect(x: rect.minX + CGFloat(index) * (width + Self.gap), y: rect.minY, width: width, height: rect.height)
+            let leading = index == 0 ? radius : 0
+            let trailing = index == Self.count - 1 ? radius : 0
+            path.addRoundedRect(in: segment, cornerRadii: RectangleCornerRadii(
+                topLeading: leading, bottomLeading: leading, bottomTrailing: trailing, topTrailing: trailing))
+        }
+        return path
     }
 }
 

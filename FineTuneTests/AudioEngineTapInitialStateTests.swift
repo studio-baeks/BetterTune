@@ -110,9 +110,11 @@ final class RecordingProcessTapController: ProcessTapControlling {
 // MARK: - Process monitor stub
 
 @MainActor
-final class StubProcessMonitor: AudioProcessMonitoring {
+final class StubProcessMonitor: AudioProcessMonitoring, AudioInputActivityProviding {
     var activeApps: [AudioApp] = []
     var onAppsChanged: (([AudioApp]) -> Void)?
+    var inputRunningPIDs: Set<pid_t> = []
+    var onInputActivityChanged: ((Set<pid_t>) -> Void)?
     func start() {}
     func stop() {}
 }

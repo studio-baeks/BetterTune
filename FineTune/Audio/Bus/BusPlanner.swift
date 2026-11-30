@@ -63,11 +63,6 @@ nonisolated enum BusPlanner {
         let apps = mergedApps(input.apps)
         let directIdentities = input.directApps.union(input.autoDirectApps)
 
-        if input.performanceMode {
-            for app in apps { dispositions[app.identity] = .direct }
-            return BusPlanResult(plans: [], dispositions: dispositions, errors: [])
-        }
-
         // Process ownership: direct apps claim first, so a shared pid is never tapped.
         var claimed = Set<BusProcessID>()
         var pidsOf: [BusAppIdentity: [BusProcessID]] = [:]

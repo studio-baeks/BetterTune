@@ -71,7 +71,6 @@ final class AudioEngine {
     @ObservationIgnored var scheduler: any EngineScheduling = TaskEngineScheduler()
     /// BetterTune: the metronome. Created on first use; no audio runs until it is started.
     @ObservationIgnored private(set) lazy var metronome = MetronomeController(settingsManager: settingsManager)
-    @ObservationIgnored private var healthMonitorPausedForPerformance = false
     /// PIDs whose input stopped recently; they stay direct until the debounce task fires.
     private var autoDirectRetapTasks: [pid_t: EngineScheduledWork] = [:]
     @ObservationIgnored private var lastInputPIDs: Set<pid_t> = []
@@ -395,7 +394,7 @@ final class AudioEngine {
                 if self.permission.status == .authorized {
                     self.processMonitor.start()
                     self.applyPersistedSettings()
-                    if !self.performanceState.isActive { self.startHealthMonitor() }
+                    self.startHealthMonitor()
                     self.logger.info("Audio capture authorized — process monitor started")
                 } else {
                     self.observePermissionGranted()
@@ -410,7 +409,7 @@ final class AudioEngine {
         deviceVolumeMonitor.onVolumeChanged = { [weak self] deviceID, newVolume in
             guard let self else { return }
             guard let deviceUID = self.deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid else { return }
-            let loudnessEnabled = self.settingsManager.appSettings.loudnessCompensationEnabled
+            let loudnessEnabled = self.settingsManager.appSettings.loudnessCompensationEnabled && !self.performanceState.isActive
             for (_, tap) in self.taps {
                 if tap.currentDeviceUID == deviceUID {
                     tap.currentDeviceVolume = newVolume
@@ -682,7 +681,7 @@ final class AudioEngine {
         applyEngineMode()
         applyPersistedSettings()
         startPerformanceSafety()
-        if permission.status == .authorized, !performanceState.isActive, busHost == nil {
+        if permission.status == .authorized, busHost == nil {
             startHealthMonitor()
         }
 
@@ -761,7 +760,7 @@ final class AudioEngine {
         }
         if let tap = taps[app.id] {
             tap.volume = effectiveVolume(for: app.id, deviceUIDs: tap.currentDeviceUIDs)
-            if settingsManager.appSettings.loudnessCompensationEnabled {
+            if settingsManager.appSettings.loudnessCompensationEnabled, !performanceState.isActive {
                 tap.updateLoudnessCompensation(
                     volume: effectiveLoudnessVolume(for: tap),
                     enabled: true
@@ -837,7 +836,7 @@ final class AudioEngine {
         if resolvedUIDs.count > 1 {
             tap.updateLaneSettings(laneSettingsMap(for: pid, deviceUIDs: resolvedUIDs))
         } else if let primaryUID = resolvedUIDs.first {
-            tap.updateDeviceEQ(settingsManager.deviceEQ(for: primaryUID))
+            tap.updateDeviceEQ(performanceState.isActive ? EQSettings(isEnabled: false) : settingsManager.deviceEQ(for: primaryUID))
         }
     }
 
@@ -886,7 +885,7 @@ final class AudioEngine {
             }
             return
         }
-        tap.updateEQSettings(settings)
+        tap.updateEQSettings(performanceState.isActive ? EQSettings(isEnabled: false) : settings)
         settingsManager.setEQSettings(settings, for: app.persistenceIdentifier)
     }
 
@@ -938,14 +937,14 @@ final class AudioEngine {
 
     func setLoudnessCompensationEnabled(_ enabled: Bool) {
         for tap in taps.values {
-            tap.updateLoudnessCompensation(volume: effectiveLoudnessVolume(for: tap), enabled: enabled)
+            tap.updateLoudnessCompensation(volume: effectiveLoudnessVolume(for: tap), enabled: enabled && !performanceState.isActive)
         }
         refreshAllLaneSettings()
     }
 
     func setLoudnessEqualizationEnabled(_ enabled: Bool) {
         var settings = LoudnessEqualizerSettings()
-        settings.enabled = enabled
+        settings.enabled = enabled && !performanceState.isActive
         for tap in taps.values {
             tap.updateLoudnessEqualization(settings)
         }
@@ -969,17 +968,19 @@ final class AudioEngine {
 
     private func tapInitialState(forApp app: AudioApp, deviceUIDs: [String], deviceVolume: Float) -> TapInitialState {
         let primaryDeviceUID = deviceUIDs.first ?? ""
+        let bypass = performanceState.isActive
+        let off = EQSettings(isEnabled: false)
         var loudnessEqSettings = LoudnessEqualizerSettings()
-        loudnessEqSettings.enabled = settingsManager.appSettings.loudnessEqualizationEnabled
+        loudnessEqSettings.enabled = settingsManager.appSettings.loudnessEqualizationEnabled && !bypass
         return TapInitialState(
-            eqSettings: settingsManager.getEQSettings(for: app.persistenceIdentifier),
-            autoEQProfile: autoEQProfileForActivation(deviceUID: primaryDeviceUID),
+            eqSettings: bypass ? off : settingsManager.getEQSettings(for: app.persistenceIdentifier),
+            autoEQProfile: bypass ? nil : autoEQProfileForActivation(deviceUID: primaryDeviceUID),
             autoEQPreampEnabled: settingsManager.autoEQPreampEnabled,
             loudnessVolume: deviceVolume * volumeState.getVolume(for: app.id),
-            loudnessCompensationEnabled: settingsManager.appSettings.loudnessCompensationEnabled,
+            loudnessCompensationEnabled: settingsManager.appSettings.loudnessCompensationEnabled && !bypass,
             loudnessEqualizerSettings: loudnessEqSettings,
-            masterEQ: settingsManager.masterEQ,
-            deviceEQ: settingsManager.deviceEQ(for: primaryDeviceUID),
+            masterEQ: bypass ? off : settingsManager.masterEQ,
+            deviceEQ: bypass ? off : settingsManager.deviceEQ(for: primaryDeviceUID),
             laneSettings: deviceUIDs.count > 1 ? laneSettingsMap(for: app.id, deviceUIDs: deviceUIDs) : [:],
             ioBufferFrames: settingsManager.appSettings.ioBufferFrames
         )
@@ -988,6 +989,10 @@ final class AudioEngine {
     /// Skips AutoEQ entirely for devices that don't allow it (virtual devices).
     /// If the profile isn't loaded yet, triggers an async fetch and applies when ready.
     private func applyAutoEQToTap(_ tap: any ProcessTapControlling) {
+        guard !performanceState.isActive else {
+            tap.updateAutoEQProfile(nil)
+            return
+        }
         guard let deviceUID = tap.currentDeviceUID else { return }
 
         // Skip AutoEQ for non-headphone devices (or if device not found in monitor)
@@ -1222,6 +1227,8 @@ final class AudioEngine {
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
         guard canTap(app) else { return }
+        // Performance mode: never touch a device the instrument path uses.
+        guard performanceProtectedUIDs.isDisjoint(with: deviceUIDs) else { return }
 
         let preferredTapSourceUID = preferredTapSourceDeviceUID(forOutputUIDs: deviceUIDs, isFollowsDefault: followsDefault.contains(app.id))
         do {
@@ -1254,7 +1261,6 @@ final class AudioEngine {
         // BetterTune: default direct list (PS-3) and performance mode (PS-5) come first — neither
         // should ever cost an app its natural audio path.
         autoIgnoreDirectApps()
-        guard !performanceState.isActive else { return }
 
         // Warm the AutoEQ cache for every (app, device) selection so that subsequent
         // tap activations can apply correction synchronously inside activate(initial:)
@@ -1393,6 +1399,7 @@ final class AudioEngine {
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
         guard canTap(app) else { return }
+        guard !performanceProtectedUIDs.contains(deviceUID) else { return }
 
         // BetterTune: a follow-default app on an engaged output group plays on every member.
         if followsDefault.contains(app.id), deviceUID == deviceVolumeMonitor.defaultDeviceUID {
@@ -2233,7 +2240,6 @@ final class AudioEngine {
     /// in-controller recreation throws. A rate change that lands while a tap is already being
     /// recreated queues exactly one more recreation.
     func handleOutputDeviceSampleRateChanged(uid: String, newRate: Double) async {
-        guard !performanceState.isActive else { return }
         let pids = SampleRateChangePlanner.affectedPIDs(
             tapDevices: taps.mapValues(\.currentDeviceUIDs),
             deviceUID: uid
@@ -2378,6 +2384,50 @@ final class AudioEngine {
         if let clockDevice = deviceMonitor.device(for: clock), let volume = deviceVolumeMonitor.volumes[clockDevice.id] {
             syncGroupVolume(to: volume, except: clock)
         }
+        // The group's volume is hardware: keep the software master out of the way so
+        // the members can reach their real maximum.
+        if settingsManager.masterVolume != 1 { setMasterVolume(1) }
+        if settingsManager.isMasterMuted { setMasterMuted(false) }
+    }
+
+    // MARK: Group volume is hardware volume
+
+    private func groupClockDeviceID() -> AudioDeviceID? {
+        guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else { return nil }
+        return deviceMonitor.device(for: clock)?.id
+    }
+
+    /// The group's volume: its members' shared hardware volume (read from the clock), in
+    /// the clock's own units. 100 % is every member's real maximum, 0 % real silence; the
+    /// software master stays at 100 % while a group is on.
+    var groupVolume: Float {
+        groupClockDeviceID().flatMap { deviceVolumeMonitor.volumes[$0] } ?? 1
+    }
+
+    var isGroupMuted: Bool {
+        groupClockDeviceID().flatMap { deviceVolumeMonitor.muteStates[$0] } ?? false
+    }
+
+    /// Volume backend of the group's clock, for slider ↔ value mapping.
+    var groupVolumeBackend: VolumeControlTier {
+        groupClockDeviceID().map { deviceVolumeMonitor.outputVolumeBackend(for: $0) } ?? .hardware
+    }
+
+    /// Sets every member's hardware volume to `value` (clock units).
+    func setGroupVolume(_ value: Float) {
+        guard let clockID = groupClockDeviceID(), let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else { return }
+        if groupVolumeAnchorUID == nil { groupVolumeAnchorUID = clock }
+        let clamped = min(max(value, 0), 1)
+        pendingGroupVolumeEchoes[clock] = clamped
+        deviceVolumeMonitor.setVolume(for: clockID, to: clamped)
+        syncGroupVolume(to: clamped, except: clock)
+    }
+
+    func setGroupMuted(_ muted: Bool) {
+        guard let clockID = groupClockDeviceID(), let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else { return }
+        if groupVolumeAnchorUID == nil { groupVolumeAnchorUID = clock }
+        deviceVolumeMonitor.setMute(for: clockID, to: muted)
+        mirrorGroupMuteChange(deviceUID: clock, isMuted: muted)
     }
 
     private func groupMemberUIDs() -> [String] {
@@ -2598,6 +2648,48 @@ final class AudioEngine {
     }
 
     /// Live member edits (delay/trim/channel/polarity/mute) — cheap enough for slider drags.
+    /// The engaged group's volume as a slider fraction, the axis of the balance points.
+    /// nil while no group is on.
+    var groupBalanceLevel: Double? {
+        guard isOutputGroupEngaged, groupClockDeviceID() != nil else { return nil }
+        return VolumeMapping.sliderFraction(forSystemGain: groupVolume, tier: groupVolumeBackend)
+    }
+
+    /// A member's trim at the current group volume (its flat trim when the group is off).
+    func effectiveMemberTrim(groupID: UUID, deviceUID: String) -> Float {
+        guard let member = settingsManager.outputGroup(id: groupID)?.member(for: deviceUID) else { return 0 }
+        guard activeOutputGroup?.id == groupID, let level = groupBalanceLevel else { return member.trimDB }
+        return member.effectiveTrimDB(atLevel: level)
+    }
+
+    /// Edits a member's trim: auto-keys a balance point at the current group volume while
+    /// the group is on, else sets the flat trim.
+    func setMemberTrim(groupID: UUID, deviceUID: String, db: Float) {
+        guard var member = settingsManager.outputGroup(id: groupID)?.member(for: deviceUID) else { return }
+        if activeOutputGroup?.id == groupID, let level = groupBalanceLevel {
+            member.setTrim(db, atLevel: level)
+        } else {
+            member.trimDB = GroupMember.clampTrim(db)
+        }
+        updateGroupMember(groupID: groupID, member: member)
+    }
+
+    /// Number of balance points on the busiest member.
+    func balancePointCount(groupID: UUID) -> Int {
+        settingsManager.outputGroup(id: groupID)?.members.map(\.trimPoints.count).max() ?? 0
+    }
+
+    /// Clears every member's balance points, keeping today's effective trims as flat values.
+    func resetGroupBalance(groupID: UUID) {
+        guard let group = settingsManager.outputGroup(id: groupID) else { return }
+        let level = activeOutputGroup?.id == groupID ? (groupBalanceLevel ?? 1) : 1
+        for var m in group.members {
+            m.resetTrimPoints(keepingLevel: level)
+            settingsManager.updateGroupMember(groupID: groupID, member: m)
+        }
+        refreshAllLaneSettings()
+    }
+
     func updateGroupMember(groupID: UUID, member: GroupMember) {
         settingsManager.updateGroupMember(groupID: groupID, member: member)
         refreshAllLaneSettings()
@@ -2627,7 +2719,7 @@ final class AudioEngine {
 
     func setMasterEQ(_ eq: EQSettings) {
         settingsManager.setMasterEQ(eq)
-        for tap in taps.values { tap.updateMasterEQ(eq) }
+        for tap in taps.values { tap.updateMasterEQ(performanceState.isActive ? EQSettings(isEnabled: false) : eq) }
         busSync()
     }
 
@@ -2640,7 +2732,7 @@ final class AudioEngine {
     func setDeviceEQ(_ eq: EQSettings, for deviceUID: String) {
         settingsManager.setDeviceEQ(eq, for: deviceUID)
         for tap in taps.values where tap.currentDeviceUIDs == [deviceUID] {
-            tap.updateDeviceEQ(eq)
+            tap.updateDeviceEQ(performanceState.isActive ? EQSettings(isEnabled: false) : eq)
         }
         refreshLaneSettings(containing: deviceUID)
         busSync()
@@ -2675,7 +2767,8 @@ final class AudioEngine {
         let isActiveGroup = group != nil && group?.id == settingsManager.activeOutputGroupID
         let appVolume = volumeState.getVolume(for: pid)
         let master: Float = (followsDefault.contains(pid) && isActiveGroup) ? groupMasterGain : 1
-        let loudnessOn = settingsManager.appSettings.loudnessCompensationEnabled
+        let bypass = performanceState.isActive
+        let loudnessOn = settingsManager.appSettings.loudnessCompensationEnabled && !bypass
         var map: [String: LaneSettings] = [:]
         for uid in deviceUIDs {
             let member = group?.member(for: uid)
@@ -2683,7 +2776,7 @@ final class AudioEngine {
             lane.delayMs = member?.delayMs ?? 0
             lane.channelMode = member?.channelMode ?? .stereo
             lane.invertPolarity = member?.invertPolarity ?? false
-            var gain = member?.trimGain ?? 1
+            var gain = member?.trimGain(atLevel: isActiveGroup ? groupBalanceLevel : nil) ?? 1
             if member?.isMuted == true { gain = 0 }
             if isActiveGroup, let solo = soloedDeviceUID, deviceUIDs.contains(solo), solo != uid { gain = 0 }
             var deviceVolume: Float = 1
@@ -2694,8 +2787,8 @@ final class AudioEngine {
                 }
             }
             lane.gain = gain
-            lane.deviceEQ = settingsManager.deviceEQ(for: uid)
-            lane.autoEQProfile = autoEQProfileForActivation(deviceUID: uid)
+            lane.deviceEQ = bypass ? EQSettings(isEnabled: false) : settingsManager.deviceEQ(for: uid)
+            lane.autoEQProfile = bypass ? nil : autoEQProfileForActivation(deviceUID: uid)
             lane.autoEQPreampEnabled = settingsManager.autoEQPreampEnabled
             lane.loudnessCompensationEnabled = loudnessOn
             lane.loudnessVolume = deviceVolume * appVolume * master
@@ -3048,7 +3141,7 @@ extension AudioEngine {
 
     /// True when BetterTune may create a tap for `app` right now.
     fileprivate func canTap(_ app: AudioApp) -> Bool {
-        !performanceState.isActive && !isAutoDirect(app) && legacyTapsAllowed(for: app.id)
+        !isAutoDirect(app) && legacyTapsAllowed(for: app.id)
     }
 
     // MARK: Direct list (PS-3)
@@ -3098,7 +3191,7 @@ extension AudioEngine {
     /// re-tap delay ago). Drives UI badges.
     func isAutoDirect(_ app: AudioApp) -> Bool {
         AutoDirectPolicy.isHeldDirect(
-            enabled: settingsManager.appSettings.autoDirectInputApps,
+            enabled: autoDirectInputEnabled,
             pid: app.id,
             ownPID: ownProcessID,
             inputPIDs: inputActivity?.inputRunningPIDs ?? [],
@@ -3111,7 +3204,7 @@ extension AudioEngine {
         defer { busSync() }
         let change = AutoDirectPolicy.diff(old: lastInputPIDs, new: pids)
         lastInputPIDs = pids
-        guard settingsManager.appSettings.autoDirectInputApps else { return }
+        guard autoDirectInputEnabled else { return }
 
         for pid in change.started where pid != ownProcessID {
             autoDirectRetapTasks.removeValue(forKey: pid)?.cancel()
@@ -3244,31 +3337,60 @@ extension AudioEngine {
         }
     }
 
-    /// Releases every tap and stops the health monitor. Audio goes straight to macOS.
+    /// Performance mode keeps playback: only input apps and protected devices lose their taps,
+    /// and tonal/heavy DSP is bypassed on the rest.
     private func enterPerformanceMode() {
         logger.info("Performance mode on")
-        if healthMonitorTask != nil {
-            stopHealthMonitor()
-            healthMonitorPausedForPerformance = true
+        lastInputPIDs = inputActivity?.inputRunningPIDs ?? []
+        let protectedUIDs = performanceProtectedUIDs
+        for (pid, tap) in taps where isAutoDirect(tap.app) || !protectedUIDs.isDisjoint(with: tap.currentDeviceUIDs) {
+            releaseTap(forPID: pid)
         }
-        for tap in taps.values {
-            tap.invalidate()
-        }
-        taps.removeAll()
-        appliedPIDs.removeAll()
+        reapplyDSPForPerformance()
         busSync()
         notifyPerformanceMode(entered: true)
     }
 
-    /// Re-applies persisted settings so every app is tapped again.
+    /// Restores DSP exactly and re-applies settings so released apps are tapped again.
     private func exitPerformanceMode() {
         logger.info("Performance mode off")
+        reapplyDSPForPerformance()
         applyPersistedSettings()
-        if healthMonitorPausedForPerformance {
-            healthMonitorPausedForPerformance = false
-            startHealthMonitor()
-        }
         notifyPerformanceMode(entered: false)
+    }
+
+    /// Pushes the effective (bypassed or stored) tonal DSP to every live tap.
+    private func reapplyDSPForPerformance() {
+        let bypass = performanceState.isActive
+        let off = EQSettings(isEnabled: false)
+        var leveler = LoudnessEqualizerSettings()
+        leveler.enabled = settingsManager.appSettings.loudnessEqualizationEnabled && !bypass
+        let loudness = settingsManager.appSettings.loudnessCompensationEnabled && !bypass
+        for (pid, tap) in taps {
+            tap.updateEQSettings(bypass ? off : settingsManager.getEQSettings(for: tap.app.persistenceIdentifier))
+            tap.updateMasterEQ(bypass ? off : settingsManager.masterEQ)
+            let uids = tap.currentDeviceUIDs
+            if uids.count > 1 {
+                tap.updateLaneSettings(laneSettingsMap(for: pid, deviceUIDs: uids))
+            } else if let uid = uids.first {
+                tap.updateDeviceEQ(bypass ? off : settingsManager.deviceEQ(for: uid))
+            }
+            tap.updateLoudnessCompensation(volume: effectiveLoudnessVolume(for: tap), enabled: loudness)
+            tap.updateLoudnessEqualization(leveler)
+            applyAutoEQToTap(tap)
+        }
+    }
+
+    /// Devices that performance mode keeps clear of every tap and aggregate: the configured
+    /// instrument interfaces (and any currently seen in use elsewhere). Empty when inactive.
+    var performanceProtectedUIDs: Set<String> {
+        guard performanceState.isActive else { return [] }
+        return Set(settingsManager.appSettings.performanceModeAutoDeviceUIDs).union(performanceState.autoDeviceUIDs)
+    }
+
+    /// Auto-direct for input apps applies when the setting is on or performance mode is active.
+    var autoDirectInputEnabled: Bool {
+        settingsManager.appSettings.autoDirectInputApps || performanceState.isActive
     }
 
     private func notifyPerformanceMode(entered: Bool) {
@@ -3276,17 +3398,17 @@ extension AudioEngine {
         let title = entered ? "Performance Mode On" : "Performance Mode Off"
         let body: String
         if !entered {
-            body = "BetterTune is processing audio again."
+            body = "Tone processing is back on."
         } else if performanceState.manual {
-            body = "BetterTune stepped aside. Audio plays directly."
+            body = "Input apps play directly; tone processing is off."
         } else if let uid = performanceState.autoDeviceUIDs.sorted().first {
             let name = deviceMonitor.device(for: uid)?.name ?? uid
-            body = "\"\(name)\" is in use by another app. Audio plays directly."
+            body = "\"\(name)\" is in use by another app. Tone processing is off."
         } else if let bundleID = performanceState.autoBundleIDs.sorted().first {
             let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName ?? bundleID
-            body = "\(name) is running. Audio plays directly."
+            body = "\(name) is running. Tone processing is off."
         } else {
-            body = "Audio plays directly."
+            body = "Tone processing is off."
         }
         if let performanceNotifier {
             performanceNotifier(title, body)

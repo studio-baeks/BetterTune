@@ -38,6 +38,16 @@ nonisolated enum LaneChannelMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// A balance checkpoint: the member's trim at one group volume.
+nonisolated struct TrimPoint: Codable, Equatable, Hashable, Sendable {
+    /// Group volume as a slider fraction (0…1).
+    var level: Double
+    var trimDB: Float
+
+    /// Points closer than this are one checkpoint.
+    static let mergeDistance: Double = 0.04
+}
+
 /// One device inside an output group and its lane settings.
 nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Sendable {
     static let maxDelayMs: Double = 1000
@@ -51,6 +61,8 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
     var delayMs: Double = 0
     /// Level trim in dB (−24…+6).
     var trimDB: Float = 0
+    /// Balance checkpoints along the group volume, sorted by level. Empty = flat `trimDB`.
+    var trimPoints: [TrimPoint] = []
     var channelMode: LaneChannelMode = .stereo
     var invertPolarity: Bool = false
     var isMuted: Bool = false
@@ -64,6 +76,7 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         isRequired: Bool = true,
         delayMs: Double = 0,
         trimDB: Float = 0,
+        trimPoints: [TrimPoint] = [],
         channelMode: LaneChannelMode = .stereo,
         invertPolarity: Bool = false,
         isMuted: Bool = false,
@@ -74,6 +87,7 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         self.isRequired = isRequired
         self.delayMs = Self.clampDelay(delayMs)
         self.trimDB = Self.clampTrim(trimDB)
+        self.trimPoints = Self.normalized(trimPoints)
         self.channelMode = channelMode
         self.invertPolarity = invertPolarity
         self.isMuted = isMuted
@@ -85,6 +99,7 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         isRequired = try c.decodeIfPresent(Bool.self, forKey: .isRequired) ?? true
         delayMs = Self.clampDelay(try c.decodeIfPresent(Double.self, forKey: .delayMs) ?? 0)
         trimDB = Self.clampTrim(try c.decodeIfPresent(Float.self, forKey: .trimDB) ?? 0)
+        trimPoints = Self.normalized((try? c.decodeIfPresent([TrimPoint].self, forKey: .trimPoints)) ?? [])
         channelMode = (try? c.decodeIfPresent(LaneChannelMode.self, forKey: .channelMode)) ?? .stereo
         invertPolarity = try c.decodeIfPresent(Bool.self, forKey: .invertPolarity) ?? false
         isMuted = try c.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
@@ -101,8 +116,61 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         return min(max(db, minTrimDB), maxTrimDB)
     }
 
+    /// Sorted, finite, clamped points.
+    static func normalized(_ points: [TrimPoint]) -> [TrimPoint] {
+        points
+            .filter { $0.level.isFinite && $0.trimDB.isFinite }
+            .map { TrimPoint(level: min(max($0.level, 0), 1), trimDB: clampTrim($0.trimDB)) }
+            .sorted { $0.level < $1.level }
+    }
+
+    /// Trim at a group volume: `trimDB` without points, the point's value with one, else
+    /// linear between neighbours and linear beyond the two outermost points. Clamped.
+    func effectiveTrimDB(atLevel level: Double) -> Float {
+        guard !trimPoints.isEmpty else { return trimDB }
+        guard trimPoints.count > 1, level.isFinite else { return Self.clampTrim(trimPoints[0].trimDB) }
+        var lo = 0
+        if level >= trimPoints[trimPoints.count - 1].level {
+            lo = trimPoints.count - 2
+        } else if level > trimPoints[0].level {
+            lo = trimPoints.lastIndex { $0.level <= level } ?? 0
+        }
+        let a = trimPoints[lo], b = trimPoints[lo + 1]
+        let span = b.level - a.level
+        guard span > 1e-9 else { return Self.clampTrim(a.trimDB) }
+        let t = Float((level - a.level) / span)
+        return Self.clampTrim(a.trimDB + (b.trimDB - a.trimDB) * t)
+    }
+
+    /// Auto-key: stores `db` at `level`, replacing a point within the merge distance.
+    /// Without points `trimDB` is the base value and also follows the edit.
+    mutating func setTrim(_ db: Float, atLevel level: Double) {
+        let db = Self.clampTrim(db)
+        if trimPoints.isEmpty { trimDB = db }
+        let level = min(max(level.isFinite ? level : 1, 0), 1)
+        if let i = trimPoints.indices.min(by: { abs(trimPoints[$0].level - level) < abs(trimPoints[$1].level - level) }),
+           abs(trimPoints[i].level - level) <= TrimPoint.mergeDistance {
+            trimPoints[i].trimDB = db
+        } else {
+            trimPoints.append(TrimPoint(level: level, trimDB: db))
+            trimPoints.sort { $0.level < $1.level }
+        }
+    }
+
+    /// Drops the checkpoints and keeps the trim at `level` as the flat value.
+    mutating func resetTrimPoints(keepingLevel level: Double) {
+        trimDB = effectiveTrimDB(atLevel: level)
+        trimPoints = []
+    }
+
     /// Linear gain for `trimDB`.
     var trimGain: Float { powf(10, trimDB / 20) }
+
+    /// Linear gain for the effective trim at a group volume.
+    func trimGain(atLevel level: Double?) -> Float {
+        guard let level else { return trimGain }
+        return powf(10, effectiveTrimDB(atLevel: level) / 20)
+    }
 }
 
 /// What happens when a member of the active group disconnects.

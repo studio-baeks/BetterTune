@@ -67,11 +67,18 @@ private final class SafetyTap: ProcessTapControlling {
 
     func activate(initial: TapInitialState) throws {}
     func invalidate() { invalidations += 1 }
-    func updateEQSettings(_ settings: EQSettings) {}
+    private(set) var eq: EQSettings?
+    private(set) var masterEQ: EQSettings?
+    private(set) var deviceEQ: EQSettings?
+    private(set) var loudnessCompensation: Bool?
+    private(set) var leveler: Bool?
+    func updateEQSettings(_ settings: EQSettings) { eq = settings }
     func updateAutoEQProfile(_ profile: AutoEQProfile?) {}
     func setAutoEQPreampEnabled(_ enabled: Bool) {}
-    func updateLoudnessCompensation(volume: Float, enabled: Bool) {}
-    func updateLoudnessEqualization(_ settings: LoudnessEqualizerSettings) {}
+    func updateLoudnessCompensation(volume: Float, enabled: Bool) { loudnessCompensation = enabled }
+    func updateLoudnessEqualization(_ settings: LoudnessEqualizerSettings) { leveler = settings.enabled }
+    func updateMasterEQ(_ settings: EQSettings) { masterEQ = settings }
+    func updateDeviceEQ(_ settings: EQSettings) { deviceEQ = settings }
     func switchDevice(to newDeviceUID: String, preferredTapSourceDeviceUID: String?, sourceDeviceDead: Bool) async throws {
         currentDeviceUIDs = [newDeviceUID]
     }
@@ -369,24 +376,100 @@ struct EngineAutoDirectTests {
 @Suite("Engine: performance mode (PS-5)")
 @MainActor
 struct EnginePerformanceModeTests {
-    @Test("Manual on releases every tap and creates none; off re-applies settings")
+    @Test("Manual on keeps non-input apps tapped and releases the input app; off re-taps it")
     func manualCycle() {
         let rig = makeRig()
         rig.processes.setApps([rig.player, rig.recorder])
-        #expect(rig.log.live.count == 2)
+        rig.processes.setInput([700])
+        #expect(rig.log.live.map(\.app.id) == [600])
+        let player = rig.log.live(forPID: 600)[0]
 
         rig.engine.setPerformanceMode(true)
         #expect(rig.engine.isPerformanceModeActive)
-        #expect(rig.log.live.isEmpty)
+        #expect(player.invalidations == 0, "the playing app is never torn down")
+        #expect(rig.log.live.map(\.app.id) == [600])
 
-        // New app while active: nothing is created.
-        rig.processes.setApps([rig.player, rig.recorder])
-        rig.engine.applyPersistedSettings()
+        // Input stops while performance mode is on: still direct after the debounce is not needed
+        // to stay tapped-free; a new input app is released at once.
+        rig.processes.setInput([600, 700])
         #expect(rig.log.live.isEmpty)
+        rig.processes.setInput([700])
 
         rig.engine.setPerformanceMode(false)
+        rig.clock.advance(by: 1)
         #expect(!rig.engine.isPerformanceModeActive)
+        #expect(rig.log.live(forPID: 700).isEmpty, "still capturing input")
+        #expect(rig.log.live(forPID: 600).count == 1)
+    }
+
+    @Test("Input apps are direct in performance mode even with the auto-direct setting off")
+    func inputDirectWithoutSetting() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.autoDirectInputApps = false
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player, rig.recorder])
+        rig.processes.setInput([700])
         #expect(rig.log.live.count == 2)
+        rig.engine.setPerformanceMode(true)
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == 1)
+    }
+
+    @Test("Performance mode never taps a configured instrument device and restores it afterwards")
+    func protectedDevice() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoDeviceUIDs = [rig.device.uid]
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        #expect(rig.log.live.count == 1)
+        let first = rig.log.live[0]
+        rig.engine.setPerformanceMode(true)
+        #expect(first.invalidations == 1)
+        let created = rig.log.taps.count
+        rig.engine.applyPersistedSettings()
+        rig.processes.setApps([rig.player, rig.recorder])
+        #expect(rig.log.taps.count == created, "no tap is created on the protected device")
+        #expect(rig.log.live.isEmpty)
+        rig.engine.setPerformanceMode(false)
+        #expect(rig.log.live.count == 2)
+    }
+
+    @Test("Tonal DSP is bypassed while on and restored exactly when off")
+    func dspBypass() {
+        let rig = makeRig()
+        var eq = EQSettings(isEnabled: true)
+        eq.bandGains[0] = 4
+        rig.settings.setEQSettings(eq, for: rig.player.persistenceIdentifier)
+        rig.settings.setMasterEQ(eq)
+        rig.settings.setDeviceEQ(eq, for: rig.device.uid)
+        var s = rig.settings.appSettings
+        s.loudnessCompensationEnabled = true
+        s.loudnessEqualizationEnabled = true
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+
+        rig.engine.setPerformanceMode(true)
+        #expect(tap.invalidations == 0)
+        #expect(tap.eq?.isEnabled == false)
+        #expect(tap.masterEQ?.isEnabled == false)
+        #expect(tap.deviceEQ?.isEnabled == false)
+        #expect(tap.loudnessCompensation == false)
+        #expect(tap.leveler == false)
+
+        // Edits made while on stay stored but stay bypassed on the tap.
+        rig.engine.setEQSettings(eq, for: rig.player)
+        #expect(tap.eq?.isEnabled == false)
+        #expect(rig.settings.getEQSettings(for: rig.player.persistenceIdentifier).isEnabled)
+
+        rig.engine.setPerformanceMode(false)
+        #expect(tap.eq == eq)
+        #expect(tap.masterEQ == eq)
+        #expect(tap.deviceEQ == eq)
+        #expect(tap.loudnessCompensation == true)
+        #expect(tap.leveler == true)
     }
 
     @Test("Toggling is idempotent and reports manual state")
@@ -427,7 +510,7 @@ struct EnginePerformanceModeTests {
         rig.source.bundles = ["com.test.daw"]
         rig.source.fire()
         #expect(rig.engine.isPerformanceModeActive)
-        #expect(rig.log.live.isEmpty)
+        #expect(rig.log.live.count == 1, "playback continues")
 
         rig.source.bundles = []
         rig.source.fire()
@@ -523,7 +606,7 @@ struct EnginePerformanceModeTests {
     }
 
     @Test("Performance mode applies on top of auto-direct and direct rules")
-    func releasesEverythingThenRestoresRules() {
+    func keepsRulesAcrossTheCycle() {
         let rig = makeRig()
         rig.processes.setApps([rig.guitarApp, rig.player, rig.recorder])
         rig.processes.setInput([700])
@@ -570,8 +653,8 @@ struct EngineSampleRateTests {
         #expect(rig.log.live(forPID: 600).count == 1, "a fresh tap replaces the failed one")
     }
 
-    @Test("Nothing happens while performance mode is active")
-    func ignoredInPerformanceMode() async {
+    @Test("Rate changes still recreate taps while performance mode is active")
+    func rateChangeInPerformanceMode() async {
         let rig = makeRig()
         rig.processes.setApps([rig.player])
         let tap = rig.log.live(forPID: 600)[0]
@@ -579,6 +662,6 @@ struct EngineSampleRateTests {
 
         await rig.engine.handleOutputDeviceSampleRateChanged(uid: rig.device.uid, newRate: 96_000)
 
-        #expect(tap.rateRecreations == 0)
+        #expect(tap.rateRecreations == 1)
     }
 }

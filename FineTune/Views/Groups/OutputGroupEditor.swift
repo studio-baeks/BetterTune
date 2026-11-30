@@ -332,8 +332,11 @@ struct OutputGroupEditor: View {
             }
             SettingsRowDivider()
             SettingsRow("Trim", description: "Level of this device against the others") {
-                TrimControl(trimDB: member.trimDB, sliderInset: 20) { db in
-                    updateMember(uid) { $0.trimDB = GroupMember.clampTrim(db) }
+                TrimControl(
+                    trimDB: audioEngine.effectiveMemberTrim(groupID: group.id, deviceUID: uid),
+                    sliderInset: 20
+                ) { db in
+                    audioEngine.setMemberTrim(groupID: group.id, deviceUID: uid, db: db)
                 }
                 .frame(width: 340 - 46 - DesignTokens.Spacing.xs)
             }

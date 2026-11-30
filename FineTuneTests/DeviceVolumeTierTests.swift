@@ -348,7 +348,7 @@ struct SettingsMigrationV10toV11Tests {
     @Test("Re-encode after v10 decode bumps to v14 on a fresh Settings instance")
     func defaultSettingsVersionIsFourteen() {
         let fresh = SettingsManager.Settings()
-        #expect(fresh.version == 17)
+        #expect(fresh.version == 18)
         #expect(fresh.deviceVolumeTierOverride.isEmpty)
     }
 

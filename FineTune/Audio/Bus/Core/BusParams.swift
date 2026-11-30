@@ -167,3 +167,32 @@ final class BusParamStore {
         for entry in cores { if let core = entry.core { body(core) } }
     }
 }
+
+// MARK: - Performance mode bypass
+
+/// Performance mode keeps playback, volume, mute and alignment but drops tonal and heavy
+/// processing. These only change what is handed to the bus; the stored settings stay intact, so
+/// leaving performance mode restores everything exactly.
+extension AppDSPState {
+    nonisolated mutating func bypassTonalDSP() {
+        eq = EQSettings(isEnabled: false)
+        leveler.enabled = false
+        auChain = AUChainState()
+    }
+}
+
+extension MasterDSPState {
+    nonisolated mutating func bypassTonalDSP() {
+        eq = EQSettings(isEnabled: false)
+        leveler.enabled = false
+        auChain = AUChainState()
+    }
+}
+
+extension LaneSettings {
+    nonisolated mutating func bypassTonalDSP() {
+        deviceEQ = EQSettings(isEnabled: false)
+        autoEQProfile = nil
+        loudnessCompensationEnabled = false
+    }
+}

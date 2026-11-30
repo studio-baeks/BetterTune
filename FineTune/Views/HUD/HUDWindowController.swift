@@ -13,6 +13,9 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
     private var panel: NSPanel?
     private var hostingView: NSHostingView<AnyView>?
+    /// Liquid Glass around the Tahoe HUD's hosting view (AppKit's glass renders in this
+    /// borderless, non-activating panel; SwiftUI's `.glassEffect` did not).
+    private var glassView: NSGlassEffectView?
     private var hideTask: Task<Void, Never>?
     private var styleAtLastShow: HUDStyle = .tahoe
 
@@ -120,7 +123,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 )
                 .preferredColorScheme(scheme)
             )
-            size = NSSize(width: 300, height: 72)
+            size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
         case .classic, .off:
             root = AnyView(
                 ClassicStyleHUD(sliderFraction: displayFraction, mute: mute)
@@ -129,22 +132,59 @@ final class HUDWindowController: MediaKeyHUDPresenting {
             size = NSSize(width: 200, height: 200)
         }
 
+        let hv: NSHostingView<AnyView>
         if let existing = hostingView {
             existing.rootView = root
+            hv = existing
         } else {
-            let hv = NSHostingView(rootView: root)
-            hv.frame = NSRect(origin: .zero, size: size)
-            panel.contentView = hv
+            hv = NSHostingView(rootView: root)
             hostingView = hv
+        }
+        hv.frame = NSRect(origin: .zero, size: size)
+        if style == .tahoe {
+            let glass = glassView ?? {
+                let view = NSGlassEffectView()
+                view.cornerRadius = TahoeStyleHUD.cornerRadius
+                view.style = .clear   // the see-through glass of the macOS 26 OSD
+                glassView = view
+                return view
+            }()
+            glass.frame = NSRect(origin: .zero, size: size)
+            glass.autoresizingMask = [.width, .height]
+            hv.autoresizingMask = [.width, .height]
+            if glass.contentView !== hv { glass.contentView = hv }
+            if panel.contentView !== glass { panel.contentView = glass }
+        } else if panel.contentView !== hv {
+            glassView?.contentView = nil
+            panel.contentView = hv
         }
         showDidUpdatePanel = true
 
-        panel.setContentSize(size)
-        panel.setFrameOrigin(position(for: style, size: size))
+        let finalFrame = NSRect(origin: position(for: style, size: size), size: size)
 
         if panel.isVisible {
+            panel.setFrame(finalFrame, display: true)
             panel.orderFrontRegardless()
+        } else if style == .tahoe && !reduceMotionEnabled() {
+            // macOS 27.2: the capsule opens 29 pt narrower and 6 pt shorter and grows down
+            // from a top edge that stays put, fading in (Crisp's osd-notes timing).
+            let start = NSRect(
+                x: finalFrame.midX - (size.width - 29) / 2,
+                y: finalFrame.maxY - (size.height - 6),
+                width: size.width - 29,
+                height: size.height - 6
+            )
+            panel.setFrame(start, display: false)
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.45
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0, 0.55, 0.25, 1)
+                panel.animator().setFrame(finalFrame, display: true)
+                panel.animator().alphaValue = 1.0
+            }
         } else {
+            panel.setFrame(finalFrame, display: false)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
             let duration = reduceMotionEnabled() ? 0.08 : 0.12
@@ -211,7 +251,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
             PerAppHUD(icon: icon, title: title, content: content)
                 .preferredColorScheme(scheme)
         )
-        let size = NSSize(width: 300, height: 72)
+        let size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
 
         if let existing = hostingView {
             existing.rootView = root
@@ -252,10 +292,22 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         hideTask?.cancel()
         hideTask = nil
         guard let panel, panel.isVisible else { return }
-        let duration = reduceMotionEnabled() ? 0.08 : 0.11
+        let isGlassCapsule = glassView != nil && panel.contentView === glassView
+        let duration = reduceMotionEnabled() ? 0.08 : (isGlassCapsule ? 0.4 : 0.11)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            if isGlassCapsule && !reduceMotionEnabled() {
+                // macOS 27.2 closes in to 277 × 61 as it fades, top edge fixed.
+                let frame = panel.frame
+                let shrunk = NSRect(
+                    x: frame.midX - frame.width * (277.0 / 308.0) / 2,
+                    y: frame.maxY - frame.height * (61.0 / 66.0),
+                    width: frame.width * (277.0 / 308.0),
+                    height: frame.height * (61.0 / 66.0)
+                )
+                panel.animator().setFrame(shrunk, display: true)
+            }
             panel.animator().alphaValue = 0.0
         }, completionHandler: {
             MainActor.assumeIsolated { panel.orderOut(nil) }
@@ -279,8 +331,10 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 let y = visibleFrame.maxY - size.height - 8
                 return NSPoint(x: x, y: y)
             } else {
-                let x = visibleFrame.maxX - size.width - 8
-                let y = visibleFrame.maxY - size.height - 8
+                // macOS 27.2's volume HUD: the top-right corner, 9.5 pt from the right
+                // edge and 10 pt below the menu bar.
+                let x = visibleFrame.maxX - 9.5 - size.width
+                let y = visibleFrame.maxY - size.height - 10
                 return NSPoint(x: x, y: y)
             }
         case .classic, .off:

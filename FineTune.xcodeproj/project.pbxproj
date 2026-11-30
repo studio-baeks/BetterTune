@@ -453,7 +453,7 @@
 				);
 				MARKETING_VERSION = 0.1.0;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D ENABLE_TCC_SPI";
-				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTune;
+				PRODUCT_BUNDLE_IDENTIFIER = com.studiobaeks.BetterTune.debug;
 				PRODUCT_MODULE_NAME = FineTune;
 				PRODUCT_NAME = BetterTune;
 				PROVISIONING_PROFILE_SPECIFIER = "";

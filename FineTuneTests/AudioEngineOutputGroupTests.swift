@@ -309,6 +309,37 @@ struct AudioEngineOutputGroupTests {
         #expect(map["hp"]?.gain == 0)
     }
 
+    @Test("balance points: the lane trim follows the group volume, edits auto-key")
+    func balancePointsFollowGroupVolume() {
+        let fix = GroupFixture()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.2
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        let level = fix.engine.groupBalanceLevel
+        #expect(level != nil)
+
+        // Auto-key two checkpoints on the speakers: -6 dB at 20 %, 0 dB at 60 %.
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: -6)
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.6
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.6)
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: 0)
+        #expect(fix.settings.outputGroup(id: group.id)?.member(for: "spk")?.trimPoints.count == 2)
+
+        // Halfway between the points the lane sits at -3 dB.
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.4
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.4)
+        let map = fix.engine.laneSettingsMap(for: fix.app.id, deviceUIDs: ["spk", "hp"])
+        #expect(abs((map["spk"]?.gain ?? 0) - powf(10, -3 / 20)) < 1e-3)
+        #expect(abs(fix.engine.effectiveMemberTrim(groupID: group.id, deviceUID: "spk") - -3) < 1e-3)
+        #expect((map["hp"]?.gain ?? 0) > 0.99)
+
+        // Reset keeps today's trim as the flat value.
+        fix.engine.resetGroupBalance(groupID: group.id)
+        #expect(fix.engine.balancePointCount(groupID: group.id) == 0)
+        #expect(abs((fix.settings.outputGroup(id: group.id)?.member(for: "spk")?.trimDB ?? 0) - -3) < 1e-3)
+    }
+
     @Test("an ad-hoc multi-device app reuses a saved group's member settings")
     func adHocUsesSavedGroup() {
         let fix = GroupFixture()

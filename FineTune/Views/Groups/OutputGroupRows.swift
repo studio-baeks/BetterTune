@@ -98,8 +98,10 @@ struct OutputGroupRows: View {
             unavailableReason: isOn ? nil : reason,
             isExpanded: expandedGroupID == group.id,
             isFocused: focusedGroupID == group.id,
-            masterVolume: audioEngine.masterVolume,
-            isMasterMuted: audioEngine.isMasterMuted,
+            // A group's volume is its members' shared hardware volume, shown on the app
+            // slider scale like the master it replaces.
+            masterVolume: VolumeMapping.sliderToGain(VolumeMapping.sliderFraction(forSystemGain: audioEngine.groupVolume, tier: audioEngine.groupVolumeBackend)),
+            isMasterMuted: audioEngine.isGroupMuted,
             tooltip: pathTooltip(for: group),
             autoEQ: GroupAutoEQPicker(audioEngine: audioEngine, group: group,
                                       importError: autoEQImportError, onImport: onAutoEQImport),
@@ -109,8 +111,11 @@ struct OutputGroupRows: View {
                     expandedGroupID = expandedGroupID == group.id ? nil : group.id
                 }
             },
-            onMasterVolume: { audioEngine.setMasterVolume($0) },
-            onMasterMute: { audioEngine.setMasterMuted($0) },
+            onMasterVolume: { gain in
+                let fraction = VolumeMapping.gainToSlider(gain)
+                audioEngine.setGroupVolume(VolumeMapping.systemGain(forSliderFraction: fraction, tier: audioEngine.groupVolumeBackend))
+            },
+            onMasterMute: { audioEngine.setGroupMuted($0) },
             expandedContent: {
                 if expandedGroupID == group.id {
                     membersPanel(group, isOn: isOn)
@@ -143,6 +148,8 @@ struct OutputGroupRows: View {
                     latency: report,
                     path: report.map { PathLatency(ioMs: ioMs, delayMs: member.delayMs, reportedMs: $0.totalMs) },
                     sampleRate: report?.sampleRate ?? 48_000,
+                    effectiveTrim: audioEngine.effectiveMemberTrim(groupID: group.id, deviceUID: member.deviceUID),
+                    onTrim: { audioEngine.setMemberTrim(groupID: group.id, deviceUID: member.deviceUID, db: $0) },
                     onChange: { audioEngine.updateGroupMember(groupID: group.id, member: $0) },
                     onSolo: {
                         audioEngine.setSoloedDevice(audioEngine.soloedDeviceUID == member.deviceUID ? nil : member.deviceUID)
@@ -152,6 +159,21 @@ struct OutputGroupRows: View {
 
             Divider()
                 .opacity(0.5)
+
+            let balancePoints = audioEngine.balancePointCount(groupID: group.id)
+            if balancePoints > 0 {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text("Balance: \(balancePoints) point\(balancePoints == 1 ? "" : "s")")
+                        .font(DesignTokens.Typography.rowSubtitle)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .help("Trims are keyed along the group volume and blended between points")
+                    GroupActionLink(title: "Reset", symbol: "arrow.counterclockwise") {
+                        audioEngine.resetGroupBalance(groupID: group.id)
+                    }
+                    .help("Clear the balance points and keep today's trims")
+                    Spacer(minLength: 0)
+                }
+            }
 
             HStack(spacing: DesignTokens.Spacing.md) {
                 GroupActionLink(title: "Group settings and alignment test", symbol: "slider.horizontal.3") {
@@ -470,6 +492,8 @@ struct GroupMemberRow: View {
     let latency: DeviceLatencyReport?
     let path: PathLatency?
     let sampleRate: Double
+    let effectiveTrim: Float
+    let onTrim: (Float) -> Void
     let onChange: (GroupMember) -> Void
     let onSolo: () -> Void
 
@@ -559,13 +583,11 @@ struct GroupMemberRow: View {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 rowLabel("Trim")
                 TrimControl(
-                    trimDB: member.trimDB,
+                    trimDB: effectiveTrim,
                     sliderInset: 20,
                     trailingWidth: DesignTokens.Dimensions.delayDistanceWidth
                 ) { db in
-                    var next = member
-                    next.trimDB = GroupMember.clampTrim(db)
-                    onChange(next)
+                    onTrim(db)
                 }
             }
         }

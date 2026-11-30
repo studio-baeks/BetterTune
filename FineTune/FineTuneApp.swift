@@ -179,7 +179,13 @@ struct FineTuneApp: App {
             DispatchQueue.main.async { [coordinator] in coordinator.start() }
             // BetterTune: only the Dock tile keeps FineTune's icon. The bundle icon, which
             // Finder, About, update prompts and System Settings show, is BetterTune's own.
-            DispatchQueue.main.async { NSApp.applicationIconImage = NSImage(named: "DockIcon") }
+            // Draw only the Dock tile: changing applicationIconImage also put FineTune's
+            // icon on notifications and other places that ask the running app for its icon.
+            DispatchQueue.main.async {
+                let tile = NSApp.dockTile
+                tile.contentView = NSImageView(image: NSImage(named: "DockIcon") ?? NSImage())
+                tile.display()
+            }
         }
         _iconCoordinator = State(initialValue: coordinator)
 

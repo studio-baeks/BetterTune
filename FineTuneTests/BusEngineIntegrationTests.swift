@@ -232,27 +232,88 @@ struct BusEngineIntegrationTests {
         #expect(fix.settings.appGroupRoute(for: "com.ikmultimedia.AmpliTube5") == nil)
     }
 
-    @Test("guitar scenario: performance mode leaves no taps and never touches the UMC")
+    @Test("guitar scenario: performance mode keeps the group playing and never touches the UMC")
     func guitarScenario() {
         let fix = BusEngineFixture(apps: [], mode: .bus)
-        fix.processes.activeApps = [fix.music, fix.amp]
+        let rec = AudioApp(id: 300, processObjectIDs: [], name: "Recorder", icon: NSImage(), bundleID: "com.test.recorder")
+        fix.processes.activeApps = [fix.music, fix.amp, rec]
         fix.addProcess(fix.music)
         fix.addProcess(fix.amp, device: "umc")
+        fix.addProcess(rec, device: "umc")
+        var s = fix.settings.appSettings
+        s.performanceModeAutoDeviceUIDs = ["umc"]
+        fix.settings.appSettings = s
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp", delayMs: 23)])
+        #expect(fix.engine.activateOutputGroup(group.id))
         fix.engine.applyPersistedSettings()
+        fix.processes.inputRunningPIDs = [300]
+        fix.processes.onInputActivityChanged?([300])
         fix.settle()
-        #expect(fix.liveKeys == ["spk"])
+        #expect(fix.liveKeys == ["hp+spk"], "\(fix.liveKeys)")
+
         fix.engine.setPerformanceMode(true)
         fix.settle()
-        #expect(fix.hal.liveTaps.isEmpty)
-        #expect(fix.hal.liveAggregates.isEmpty)
+        // Group playback continues on both members with its alignment.
+        #expect(fix.liveKeys == ["hp+spk"], "\(fix.liveKeys)")
+        #expect(fix.host?.store.lane("hp").settings.delayMs == 23)
+        #expect(!fix.hal.liveTaps.isEmpty)
         #expect(fix.legacyTaps == 0)
-        // Whatever happened before, no aggregate ever listed the UMC and nothing was written.
+        // The input app and the Direct-list amp stay direct; the UMC is never touched.
+        let dispositions = fix.host?.controller.lastResult.dispositions ?? [:]
+        #expect(dispositions[BusAppIdentity("com.test.recorder")] == .direct)
+        #expect(dispositions[BusAppIdentity("com.ikmultimedia.AmpliTube5")] == .direct)
         #expect(!fix.uidsOnAggregates().contains("umc"))
+        #expect(!fix.hal.liveTaps.contains { $0.spec.source.rawValue == "umc" })
         #expect(fix.hal.writeLog.writtenDeviceUIDs.isEmpty)
+
         fix.engine.setPerformanceMode(false)
         fix.settle()
-        #expect(fix.liveKeys == ["spk"])
+        #expect(fix.liveKeys == ["hp+spk"], "\(fix.liveKeys)")
+        #expect(!fix.uidsOnAggregates().contains("umc"))
         #expect(!fix.hal.liveTaps.contains { $0.spec.source.rawValue == "umc" })
+        #expect(fix.hal.writeLog.writtenDeviceUIDs.isEmpty)
+    }
+
+    @Test("performance mode bypasses tonal DSP on the bus and restores it exactly")
+    func performanceDSPBypass() {
+        let fix = BusEngineFixture()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        #expect(fix.engine.activateOutputGroup(group.id))
+        fix.settle()
+        let store = fix.host!.store
+        let id = BusAppIdentity("com.apple.Music")
+        var eq = EQSettings(isEnabled: true)
+        eq.bandGains[0] = 3
+        fix.engine.setEQSettings(eq, for: fix.music)
+        fix.engine.setMasterEQ(eq)
+        fix.engine.setDeviceEQ(eq, for: "spk")
+        fix.settings.setAppLevelerEnabled(true, for: "com.apple.Music")
+        var s = fix.settings.appSettings
+        s.loudnessCompensationEnabled = true
+        s.loudnessEqualizationEnabled = true
+        fix.settings.appSettings = s
+        fix.engine.setVolume(for: fix.music, to: 0.5)
+        fix.engine.setMute(for: fix.music, to: false)
+        fix.engine.busSync()
+        #expect(store.app(id).eq.isEnabled && store.master.eq.isEnabled)
+        #expect(store.lane("spk").settings.deviceEQ.isEnabled)
+
+        fix.engine.setPerformanceMode(true)
+        #expect(!store.app(id).eq.isEnabled)
+        #expect(!store.app(id).leveler.enabled)
+        #expect(!store.master.eq.isEnabled)
+        #expect(!store.master.leveler.enabled)
+        #expect(!store.lane("spk").settings.deviceEQ.isEnabled)
+        #expect(!store.lane("spk").settings.loudnessCompensationEnabled)
+        #expect(store.app(id).volume == 0.5, "volume is kept")
+
+        fix.engine.setPerformanceMode(false)
+        #expect(store.app(id).eq.isEnabled)
+        #expect(store.app(id).leveler.enabled)
+        #expect(store.master.eq.isEnabled)
+        #expect(store.master.leveler.enabled)
+        #expect(store.lane("spk").settings.deviceEQ.isEnabled)
+        #expect(store.lane("spk").settings.loudnessCompensationEnabled)
     }
 
     @Test("settings reach the parameter store, not taps")
@@ -306,6 +367,26 @@ struct BusEngineIntegrationTests {
         fix.engine.setDuckedForTestTone(false)
         #expect(store.master.groupVolume == 1)
         #expect(fix.legacyTaps == 0)
+    }
+
+    @Test("bus lane trim follows the group volume between balance points")
+    func busLaneFollowsBalancePoints() {
+        let fix = BusEngineFixture()
+        fix.volume.volumes[BusEngineFixture.spk.id] = 0.2
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        #expect(fix.engine.activateOutputGroup(group.id))
+        fix.settle()
+        let store = fix.host!.store
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: -6)
+        fix.volume.volumes[BusEngineFixture.spk.id] = 0.6
+        fix.volume.onVolumeChanged?(BusEngineFixture.spk.id, 0.6)
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: 0)
+        #expect(abs(store.lane("spk").settings.gain - 1) < 1e-3)
+
+        fix.volume.volumes[BusEngineFixture.spk.id] = 0.4
+        fix.volume.onVolumeChanged?(BusEngineFixture.spk.id, 0.4)
+        #expect(abs(store.lane("spk").settings.gain - powf(10, -3 / 20)) < 1e-3)
+        #expect(abs(store.lane("hp").settings.gain - 1) < 1e-3)
     }
 
     @Test("the metronome reaches both lanes with lane delay and member mute applied")
@@ -426,7 +507,7 @@ struct BusEngineIntegrationTests {
         let data = try JSONEncoder().encode(s)
         let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: data)
         #expect(decoded.appGroupRoutes["com.apple.Music"] == id)
-        #expect(decoded.version == 17)
+        #expect(decoded.version == 18)
         let old = try JSONDecoder().decode(SettingsManager.Settings.self, from: Data("{\"version\": 16}".utf8))
         #expect(old.appGroupRoutes.isEmpty)
         let bad = try JSONDecoder().decode(SettingsManager.Settings.self, from: Data("{\"appGroupRoutes\": 5}".utf8))

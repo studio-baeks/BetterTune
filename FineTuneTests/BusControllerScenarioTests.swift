@@ -26,7 +26,6 @@ final class BusRig {
     private(set) var defaultUID: String
     var directApps: Set<String> = []
     var autoDirect: Set<String> = []
-    var performanceMode = false
     var activeGroup: [String]?
     var protected: Set<String> = []
     private(set) var log: [(time: TimeInterval, event: BusController.Event)] = []
@@ -68,7 +67,6 @@ final class BusRig {
             activeGroup: activeGroup.map { BusGroupInput(memberUIDs: $0.filter(devices.contains)) },
             directApps: Set(directApps.map(BusAppIdentity.init)),
             autoDirectApps: Set(autoDirect.map(BusAppIdentity.init)),
-            performanceMode: performanceMode,
             protectedDevices: protected)
         for (name, spec) in apps.sorted(by: { $0.key < $1.key }) {
             input.apps.append(BusAppInput(
@@ -352,23 +350,6 @@ struct BusControllerScenarioTests {
         expectClean(rig)
     }
 
-    @Test("performance mode removes every bus and turning it off rebuilds")
-    func performanceMode() {
-        let rig = BusRig()
-        rig.setApp("music", pids: [10]) { $0.configured = true }
-        rig.settle()
-        rig.performanceMode = true
-        rig.sync()
-        rig.settle()
-        #expect(rig.hal.liveObjectCount == 0)
-        #expect(rig.hal.rawLevel("spk") > 0)
-        rig.performanceMode = false
-        rig.sync()
-        rig.settle()
-        #expect(rig.controller.livePlans.count == 1)
-        expectClean(rig)
-    }
-
     @Test("direct apps are never captured and protected devices are never written")
     func directAndProtected() {
         let rig = BusRig(devices: ["spk", "umc"])
@@ -508,7 +489,7 @@ struct BusControllerScenarioTests {
                     rig.hal.setRate("spk", rig.hal.config.sampleRate * (rng.next() % 2 == 0 ? 2 : 1))
                     rig.controller.sampleRateChanged("spk")
                 }
-            case 10: rig.performanceMode.toggle(); rig.sync()
+            case 10: break
             case 11: if rig.devices.contains("usb") { rig.setDefault(rig.defaultUID == "usb" ? "spk" : "usb") }
             default: break
             }
@@ -516,7 +497,6 @@ struct BusControllerScenarioTests {
         }
         rig.hal.clearFailures()
         if lost.contains("bt") { rig.restoreDevice("bt") }
-        rig.performanceMode = false
         rig.sync()
         rig.controller.retryFailed()
         rig.settle()
