@@ -6,6 +6,8 @@ import os
 struct DeviceDetailSheet: View {
     let device: AudioDevice
     let transportType: TransportType
+    /// Input devices show the inspector grid only; the software-volume override is output-only.
+    let isInputDevice: Bool
     let autoDetectedTier: VolumeControlTier
     let currentOverride: VolumeControlTier?
     let onOverrideChange: (VolumeControlTier?) -> Void
@@ -21,10 +23,12 @@ struct DeviceDetailSheet: View {
         autoDetectedTier: VolumeControlTier,
         currentOverride: VolumeControlTier?,
         onOverrideChange: @escaping (VolumeControlTier?) -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        isInputDevice: Bool = false
     ) {
         self.device = device
         self.transportType = transportType
+        self.isInputDevice = isInputDevice
         self.autoDetectedTier = autoDetectedTier
         self.currentOverride = currentOverride
         self.onOverrideChange = onOverrideChange
@@ -33,8 +37,22 @@ struct DeviceDetailSheet: View {
             initialValue: DeviceInspectorViewModel(
                 deviceID: device.id,
                 uid: device.uid,
-                transportType: transportType
+                transportType: transportType,
+                isInputDevice: isInputDevice
             )
+        )
+    }
+
+    /// Inspector for an input device: transport, sample rate, format, UID and hog-mode banner.
+    init(inputDevice device: AudioDevice, transportType: TransportType, onDismiss: @escaping () -> Void = {}) {
+        self.init(
+            device: device,
+            transportType: transportType,
+            autoDetectedTier: .hardware,
+            currentOverride: nil,
+            onOverrideChange: { _ in },
+            onDismiss: onDismiss,
+            isInputDevice: true
         )
     }
 
@@ -59,7 +77,7 @@ struct DeviceDetailSheet: View {
                 hogModeRow(hogLine)
             }
 
-            if Self.shouldShowToggle(autoTier: autoDetectedTier) {
+            if Self.shouldShowToggle(autoTier: autoDetectedTier, isInputDevice: isInputDevice) {
                 separator
                 softwareToggle
                 calloutText
@@ -183,8 +201,9 @@ struct DeviceDetailSheet: View {
         }
     }
 
-    /// Hidden when auto-tier is already `.software` — no alternative backend to switch to.
-    static func shouldShowToggle(autoTier: VolumeControlTier) -> Bool {
-        autoTier != .software
+    /// Hidden when auto-tier is already `.software` (no alternative backend to switch to) and
+    /// for input devices (the override only applies to output volume).
+    static func shouldShowToggle(autoTier: VolumeControlTier, isInputDevice: Bool = false) -> Bool {
+        !isInputDevice && autoTier != .software
     }
 }

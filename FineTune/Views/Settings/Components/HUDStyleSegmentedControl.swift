@@ -32,6 +32,7 @@ private struct HUDStyleOption: View {
         switch style {
         case .tahoe: return "Tahoe"
         case .classic: return "Classic"
+        case .off: return "Off"
         }
     }
 
@@ -59,6 +60,7 @@ private struct HUDStyleOption: View {
         switch style {
         case .tahoe: tahoeThumbnail
         case .classic: classicThumbnail
+        case .off: offThumbnail
         }
     }
 
@@ -85,6 +87,21 @@ private struct HUDStyleOption: View {
                         }
                 }
                 .padding(.horizontal, 5)
+            }
+    }
+
+    private var offThumbnail: some View {
+        let tint = isSelected ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary
+        return RoundedRectangle(cornerRadius: 8)
+            .fill(Color.primary.opacity(0.04))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(tint.opacity(0.5), style: StrokeStyle(lineWidth: 0.75, dash: [3, 2]))
+            }
+            .overlay {
+                Text("Off")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(tint)
             }
     }
 

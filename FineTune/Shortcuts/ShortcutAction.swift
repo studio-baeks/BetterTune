@@ -11,6 +11,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
     case targetAppVolumeUp = "frontmostAppVolumeUp"
     case targetAppVolumeDown = "frontmostAppVolumeDown"
     case targetAppMuteToggle = "frontmostAppMuteToggle"
+    case toggleOutputGroup
+    case nextOutputGroup
 
     var displayName: String {
         switch self {
@@ -18,6 +20,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
         case .targetAppVolumeUp: "App Volume Up"
         case .targetAppVolumeDown: "App Volume Down"
         case .targetAppMuteToggle: "App Mute"
+        case .toggleOutputGroup: "Toggle Output Group"
+        case .nextOutputGroup: "Next Output Group"
         }
     }
 
@@ -27,7 +31,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
     var supportsRepeat: Bool {
         switch self {
         case .targetAppVolumeUp, .targetAppVolumeDown: true
-        case .togglePopup, .targetAppMuteToggle: false
+        case .togglePopup, .targetAppMuteToggle, .toggleOutputGroup, .nextOutputGroup: false
         }
     }
 }

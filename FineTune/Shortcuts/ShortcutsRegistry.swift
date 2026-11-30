@@ -52,7 +52,12 @@ final class ShortcutsRegistry {
     private let resolver: any TargetAppResolving
     private let audioEngine: any AudioEngineDispatching
     private let hud: any PerAppHUDPresenting
+    private let groupController: (any OutputGroupControlling)?
+    private let defaults: UserDefaults
     private var didStart = false
+
+    /// UserDefaults key for the group the group shortcuts last turned on or saw on.
+    static let lastGroupDefaultsKey = "lastUsedOutputGroupID"
 
     /// Software-emulated key-repeat timing. Carbon hot keys don't auto-repeat,
     /// so holding the chord runs this loop. Values match macOS keyboard defaults.
@@ -66,13 +71,17 @@ final class ShortcutsRegistry {
         popupController: any MenuBarPopupControlling,
         resolver: any TargetAppResolving,
         audioEngine: any AudioEngineDispatching,
-        hud: any PerAppHUDPresenting
+        hud: any PerAppHUDPresenting,
+        groupController: (any OutputGroupControlling)? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.settings = settings
         self.popupController = popupController
         self.resolver = resolver
         self.audioEngine = audioEngine
         self.hud = hud
+        self.groupController = groupController ?? (audioEngine as? any OutputGroupControlling)
+        self.defaults = defaults
     }
 
     /// Stable `KeyboardShortcuts.Name` per action. The raw string is part of
@@ -93,6 +102,51 @@ final class ShortcutsRegistry {
             adjustTargetVolume(direction: -1)
         case .targetAppMuteToggle:
             toggleTargetMute()
+        case .toggleOutputGroup:
+            toggleOutputGroup()
+        case .nextOutputGroup:
+            nextOutputGroup()
+        }
+    }
+
+    // MARK: - Output group dispatch
+
+    private var lastUsedGroupID: UUID? {
+        get { defaults.string(forKey: Self.lastGroupDefaultsKey).flatMap(UUID.init(uuidString:)) }
+        set { defaults.set(newValue?.uuidString, forKey: Self.lastGroupDefaultsKey) }
+    }
+
+    private func toggleOutputGroup() {
+        guard let engine = groupController else { return }
+        let active = engine.activeOutputGroup?.id
+        if let active { lastUsedGroupID = active }
+        let plan = OutputGroupShortcutPlanner.toggle(
+            available: availableGroupIDs(engine),
+            active: active,
+            lastUsed: lastUsedGroupID
+        )
+        perform(plan, on: engine)
+    }
+
+    private func nextOutputGroup() {
+        guard let engine = groupController else { return }
+        let active = engine.activeOutputGroup?.id
+        if let active { lastUsedGroupID = active }
+        perform(OutputGroupShortcutPlanner.next(available: availableGroupIDs(engine), active: active), on: engine)
+    }
+
+    private func availableGroupIDs(_ engine: any OutputGroupControlling) -> [UUID] {
+        engine.outputGroups.filter { engine.isOutputGroupAvailable($0) }.map(\.id)
+    }
+
+    private func perform(_ plan: OutputGroupShortcutPlan, on engine: any OutputGroupControlling) {
+        switch plan {
+        case .activate(let id):
+            if engine.activateOutputGroup(id) { lastUsedGroupID = id }
+        case .deactivate:
+            engine.deactivateOutputGroup()
+        case .none:
+            break
         }
     }
 
@@ -229,6 +283,8 @@ final class ShortcutsRegistry {
         case .targetAppVolumeUp: "frontmost-app-volume-up"
         case .targetAppVolumeDown: "frontmost-app-volume-down"
         case .targetAppMuteToggle: "frontmost-app-mute-toggle"
+        case .toggleOutputGroup: "toggle-output-group"
+        case .nextOutputGroup: "next-output-group"
         }
     }
 }

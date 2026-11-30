@@ -7,6 +7,14 @@ struct GeneralTab: View {
     let onResetAll: () -> Void
 
     @State private var showResetConfirmation = false
+    @State private var showImportConfirmation = false
+    @State private var importResult: ImportResult?
+
+    private struct ImportResult: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+    }
 
     var body: some View {
         ScrollView {
@@ -90,6 +98,20 @@ struct GeneralTab: View {
     private var dataSection: some View {
         SettingsSection("Data") {
             SettingsRow(
+                "Import from FineTune",
+                description: FineTuneImporter.isAvailable()
+                    ? "Bring over app volumes, EQ, presets, devices and preferences"
+                    : "No FineTune settings found on this Mac"
+            ) {
+                Button("Import from FineTune…") {
+                    showImportConfirmation = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!FineTuneImporter.isAvailable())
+            }
+            SettingsRowDivider()
+            SettingsRow(
                 "Reset All Settings",
                 description: "Clear all volumes, EQ, and device routings"
             ) {
@@ -102,6 +124,35 @@ struct GeneralTab: View {
                 .tint(.red)
                 .controlSize(.small)
             }
+        }
+        .confirmationDialog(
+            "Import settings from FineTune?",
+            isPresented: $showImportConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Import") { runImport() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This replaces matching per-app and device settings. Output groups and other BetterTune-only settings are kept.")
+        }
+        .alert(item: $importResult) { result in
+            Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
+        }
+    }
+
+    private func runImport() {
+        do {
+            let summary = try FineTuneImporter.performImport(settings: settings)
+            var message = summary.isEmpty
+                ? "Nothing to import."
+                : summary.lines.map { "• \($0)" }.joined(separator: "\n")
+            if !summary.isEmpty { message += "\n\nRestart BetterTune to apply everything." }
+            importResult = ImportResult(title: "Imported your FineTune settings", message: message)
+        } catch {
+            importResult = ImportResult(
+                title: "Import failed",
+                message: (error as? LocalizedError)?.errorDescription ?? "Something went wrong."
+            )
         }
     }
 }

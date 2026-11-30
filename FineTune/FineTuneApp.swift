@@ -112,9 +112,22 @@ struct FineTuneApp: App {
             OrphanedTapCleanup.destroyOrphanedDevices()
         }
 
+        // First run: no BetterTune settings file yet. Checked before SettingsManager loads.
+        let isFirstLaunch = !hostingTests && FineTuneImporter.isFirstLaunch()
         let settings = hostingTests
             ? SettingsManager(directory: FileManager.default.temporaryDirectory.appendingPathComponent("BetterTuneTestHost-\(UUID().uuidString)"))
             : SettingsManager()
+        var importedFineTune = false
+        if isFirstLaunch && FineTuneImporter.isAvailable() {
+            // Must run before AutoEQProfileManager so copied profile files are picked up.
+            if (try? FineTuneImporter.performImport(settings: settings)) != nil {
+                importedFineTune = true
+            }
+        }
+        if isFirstLaunch {
+            settings.flushSync()  // creates the file so the first-run path is one-time
+            DispatchQueue.main.async { FineTuneImporter.presentRunningAlertIfNeeded() }
+        }
         let profileManager = AutoEQProfileManager()
         let permission = AudioRecordingPermission()
         let engine = AudioEngine(
@@ -134,30 +147,6 @@ struct FineTuneApp: App {
         let hud = HUDWindowController(settingsManager: settings, mediaKeyStatus: statusService, popupVisibility: popupService)
         let feedbackPlayer = VolumeFeedbackPlayer()
 
-        // Wire the interactive Tahoe slider back to the device volume monitor.
-        // Mirrors the mute semantics applied for media-key drags (auto-unmute
-        // when ramping above 0 from muted; auto-mute when dragging down to 0)
-        // so the HUD slider and F11/F12 behave identically.
-        hud.volumeWriter = { [weak engine] sliderFraction in
-            guard let engine else { return }
-            let volumeMonitor = engine.deviceVolumeMonitor
-            let deviceID = volumeMonitor.defaultDeviceID
-            guard deviceID.isValid else { return }
-            let tier = volumeMonitor.outputVolumeBackend(for: deviceID)
-            let currentMute = volumeMonitor.muteStates[deviceID] ?? false
-            let willBeSilent = sliderFraction <= 0.001
-            if currentMute && !willBeSilent {
-                volumeMonitor.setMute(for: deviceID, to: false)
-            } else if !currentMute && willBeSilent {
-                volumeMonitor.setMute(for: deviceID, to: true)
-            }
-            let gain = VolumeMapping.systemGain(forSliderFraction: sliderFraction, tier: tier)
-            volumeMonitor.setVolume(for: deviceID, to: gain)
-            feedbackPlayer.requestFeedback(
-                gain: VolumeFeedback.gain(tier: tier, sliderFraction: sliderFraction)
-            )
-        }
-
         let monitor = MediaKeyMonitor(
             decoder: IOKitMediaKeyDecoder(),
             audioEngine: engine,
@@ -168,6 +157,10 @@ struct FineTuneApp: App {
             mediaKeyStatus: statusService
         )
         monitor.feedbackPlayer = feedbackPlayer
+        // The interactive Tahoe slider drives the same target as the keys (group master or device).
+        hud.volumeWriter = { [weak monitor] sliderFraction in
+            monitor?.applyHUDSlider(sliderFraction)
+        }
         _accessibility = State(initialValue: accessibilityService)
         _mediaKeyStatus = State(initialValue: statusService)
         _popupVisibility = State(initialValue: popupService)
@@ -260,9 +253,12 @@ struct FineTuneApp: App {
         UNUserNotificationCenter.current().delegate = _appDelegate.wrappedValue
 
         // Request notification authorization (for device disconnect alerts)
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, error in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { [importedFineTune] granted, error in
             if let error {
                 logger.error("Notification authorization error: \(error.localizedDescription)")
+            }
+            if granted && importedFineTune {
+                FineTuneImporter.postImportedNotification()
             }
             // If not granted, notifications will silently not appear - acceptable behavior
         }

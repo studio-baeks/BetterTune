@@ -925,6 +925,96 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    /// Applies settings parsed from FineTune. Per-app and per-device entries replace matching
+    /// keys; everything BetterTune-only (output groups, master bus, opt-outs of other apps, input
+    /// lock) is left alone. Re-applying the same payload gives the same result.
+    @discardableResult
+    func applyFineTuneImport(_ p: FineTuneImportPayload) -> FineTuneImportSummary {
+        settings.appVolumes.merge(p.appVolumes) { _, new in new }
+        settings.appBoosts.merge(p.appBoosts) { _, new in new }
+        settings.appMutes.merge(p.appMutes) { _, new in new }
+        settings.appEQSettings.merge(p.appEQSettings) { _, new in new }
+        settings.appDeviceRouting.merge(p.appDeviceRouting) { _, new in new }
+        settings.appDeviceSelectionMode.merge(p.appDeviceSelectionMode) { _, new in new }
+        settings.appSelectedDeviceUIDs.merge(p.appSelectedDeviceUIDs) { _, new in new }
+
+        // Ignored apps become direct apps; direct wins over pinned and clears any opt-out.
+        settings.ignoredApps.formUnion(p.ignoredApps)
+        settings.ignoredAppInfo.merge(p.ignoredAppInfo) { _, new in new }
+        settings.pinnedApps.subtract(p.ignoredApps)
+        for id in p.ignoredApps {
+            settings.pinnedAppInfo.removeValue(forKey: id)
+            settings.directAppOptOuts.remove(id)
+        }
+        let newPins = p.pinnedApps.subtracting(settings.ignoredApps)
+        settings.pinnedApps.formUnion(newPins)
+        for id in newPins {
+            if let info = p.pinnedAppInfo[id] { settings.pinnedAppInfo[id] = info }
+        }
+
+        settings.deviceAutoEQ.merge(p.deviceAutoEQ) { _, new in new }
+        settings.favoriteAutoEQProfiles.formUnion(p.favoriteAutoEQProfiles)
+        if let preamp = p.autoEQPreampEnabled { settings.autoEQPreampEnabled = preamp }
+
+        for preset in p.userEQPresets {
+            if let index = settings.userEQPresets.firstIndex(where: { $0.id == preset.id }) {
+                var updated = preset
+                updated.name = uniquePresetName(preset.name, excluding: preset.id)
+                settings.userEQPresets[index] = updated
+            } else {
+                var added = preset
+                let trimmed = preset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                added.name = uniquePresetName(trimmed.isEmpty ? "Untitled" : trimmed)
+                settings.userEQPresets.append(added)
+            }
+        }
+
+        // Priority: FineTune's order first, then devices only BetterTune knew about.
+        if !p.outputDevicePriority.isEmpty {
+            settings.outputDevicePriority = Self.mergedImportOrder(imported: p.outputDevicePriority, existing: settings.outputDevicePriority)
+        }
+        if !p.inputDevicePriority.isEmpty {
+            settings.inputDevicePriority = Self.mergedImportOrder(imported: p.inputDevicePriority, existing: settings.inputDevicePriority)
+        }
+        settings.hiddenOutputDeviceUIDs.formUnion(p.hiddenOutputDeviceUIDs)
+        settings.hiddenInputDeviceUIDs.formUnion(p.hiddenInputDeviceUIDs)
+        settings.deviceIconOverrides.merge(p.deviceIconOverrides) { _, new in new }
+        settings.deviceVolumeTierOverride.merge(p.deviceVolumeTierOverride) { _, new in new }
+
+        settings.ddcVolumes.merge(p.ddcVolumes) { _, new in new }
+        settings.ddcMuteStates.merge(p.ddcMuteStates) { _, new in new }
+        settings.ddcSavedVolumes.merge(p.ddcSavedVolumes) { _, new in new }
+        settings.softwareDeviceVolumes.merge(p.softwareDeviceVolumes) { _, new in new }
+        settings.softwareDeviceMuteStates.merge(p.softwareDeviceMuteStates) { _, new in new }
+        settings.softwareDeviceSavedVolumes.merge(p.softwareDeviceSavedVolumes) { _, new in new }
+
+        // App preferences go through the normal path so launch-at-login logic is untouched
+        // (the patch never sets it) and lockInputDevice stays as the user had it.
+        if !p.appSettings.isEmpty {
+            var next = settings.appSettings
+            p.appSettings.apply(to: &next)
+            settings.appSettings = next
+        }
+
+        scheduleSave()
+
+        var summary = FineTuneImportSummary()
+        summary.appCount = p.perAppIdentifiers.count
+        summary.deviceCount = p.deviceIdentifiers.count
+        summary.presetCount = p.userEQPresets.count
+        summary.directAppCount = p.ignoredApps.count
+        summary.pinnedAppCount = p.pinnedApps.subtracting(p.ignoredApps).count
+        summary.appSettingsImported = !p.appSettings.isEmpty
+        return summary
+    }
+
+    private static func mergedImportOrder(imported: [String], existing: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for uid in imported + existing where seen.insert(uid).inserted { out.append(uid) }
+        return out
+    }
+
     // MARK: - App-Wide Settings
 
     var appSettings: AppSettings {

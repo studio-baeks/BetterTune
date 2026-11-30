@@ -178,6 +178,8 @@ struct ShortcutsRegistryTests {
         #expect(ShortcutAction.targetAppVolumeDown.supportsRepeat == true)
         #expect(ShortcutAction.targetAppMuteToggle.supportsRepeat == false)
         #expect(ShortcutAction.togglePopup.supportsRepeat == false)
+        #expect(ShortcutAction.toggleOutputGroup.supportsRepeat == false)
+        #expect(ShortcutAction.nextOutputGroup.supportsRepeat == false)
     }
 
     @Test("name(for: .togglePopup) is the stable persistence identifier")
@@ -187,6 +189,8 @@ struct ShortcutsRegistryTests {
         #expect(registry.name(for: .targetAppVolumeUp).rawValue == "frontmost-app-volume-up")
         #expect(registry.name(for: .targetAppVolumeDown).rawValue == "frontmost-app-volume-down")
         #expect(registry.name(for: .targetAppMuteToggle).rawValue == "frontmost-app-mute-toggle")
+        #expect(registry.name(for: .toggleOutputGroup).rawValue == "toggle-output-group")
+        #expect(registry.name(for: .nextOutputGroup).rawValue == "next-output-group")
     }
 
     // MARK: - start: load path

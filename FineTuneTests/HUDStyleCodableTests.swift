@@ -31,9 +31,42 @@ struct HUDStyleCodableTests {
         #expect(s == "\"classic\"")
     }
 
-    @Test("HUDStyle.allCases has exactly 2 entries")
+    @Test("off encodes as \"off\"")
+    func offRawEncoding() throws {
+        let data = try JSONEncoder().encode(HUDStyle.off)
+        #expect(String(data: data, encoding: .utf8) == "\"off\"")
+    }
+
+    @Test("HUDStyle.allCases has exactly 3 entries, off last")
     func allCasesCount() {
-        #expect(HUDStyle.allCases.count == 2)
+        #expect(HUDStyle.allCases == [.tahoe, .classic, .off])
+    }
+
+    @Test("Unknown raw value decodes as .tahoe instead of throwing")
+    func unknownRawValueFallsBack() throws {
+        let decoded = try JSONDecoder().decode(HUDStyle.self, from: Data("\"hologram\"".utf8))
+        #expect(decoded == .tahoe)
+    }
+
+    @Test("AppSettings with an unknown hudStyle still decodes")
+    @MainActor
+    func appSettingsToleratesUnknownHUDStyle() throws {
+        let json = """
+        { "hudStyle": "from-the-future", "mediaKeyControlEnabled": false }
+        """
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+        #expect(decoded.hudStyle == .tahoe)
+        #expect(decoded.mediaKeyControlEnabled == false)
+    }
+
+    @Test("AppSettings with hudStyle=off round-trips")
+    @MainActor
+    func appSettingsOffRoundTrip() throws {
+        var settings = AppSettings()
+        settings.hudStyle = .off
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.hudStyle == .off)
     }
 
     @Test("id property matches rawValue")

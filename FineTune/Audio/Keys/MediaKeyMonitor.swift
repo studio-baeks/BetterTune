@@ -221,8 +221,33 @@ final class MediaKeyMonitor {
 
     // MARK: - Event handling
 
-    /// Applies a decoded `MediaKeyEvent` to the default output device.
+    /// Applies a decoded `MediaKeyEvent` to the engaged output group's master volume, or to the
+    /// default output device when no group is engaged.
     func handle(_ event: MediaKeyEvent, shiftHeld: Bool = false, optionHeld: Bool = false) {
+        let playFeedback: (Float) -> Void = { gain in
+            self.feedbackPlayer?.requestFeedback(
+                gain: gain,
+                shiftHeld: shiftHeld,
+                optionHeld: optionHeld
+            )
+        }
+
+        if case .group(_, let name) = currentTarget() {
+            let engine = audioEngine
+            handleCore(
+                event: event,
+                deviceID: AudioDeviceID(kAudioObjectUnknown),
+                tier: .software,
+                deviceName: name,
+                currentVolume: engine.masterVolume,
+                currentMute: engine.isMasterMuted,
+                setVolume: { _, vol in engine.setMasterVolume(vol) },
+                setMute: { _, mute in engine.setMasterMuted(mute) },
+                playFeedback: playFeedback
+            )
+            return
+        }
+
         let volumeMonitor = audioEngine.deviceVolumeMonitor
         let deviceID = volumeMonitor.defaultDeviceID
         guard deviceID.isValid else {
@@ -240,14 +265,46 @@ final class MediaKeyMonitor {
             currentMute: volumeMonitor.muteStates[deviceID] ?? false,
             setVolume: { id, vol in volumeMonitor.setVolume(for: id, to: vol) },
             setMute:   { id, mute in volumeMonitor.setMute(for: id, to: mute) },
-            playFeedback: { gain in
-                self.feedbackPlayer?.requestFeedback(
-                    gain: gain,
-                    shiftHeld: shiftHeld,
-                    optionHeld: optionHeld
-                )
-            }
+            playFeedback: playFeedback
         )
+    }
+
+    /// Current routing decision for the volume keys and the HUD slider.
+    func currentTarget() -> MediaKeyTarget {
+        MediaKeyRouting.target(
+            isGroupEngaged: audioEngine.isOutputGroupEngaged,
+            activeGroup: audioEngine.activeOutputGroup
+        )
+    }
+
+    /// Applies a HUD slider drag (slider fraction in [0, 1]) to whatever the keys control, with
+    /// the same mute edge rules as the keys.
+    func applyHUDSlider(_ sliderFraction: Double) {
+        let fraction = max(0, min(1, sliderFraction.isFinite ? sliderFraction : 0))
+        switch currentTarget() {
+        case .group:
+            let engine = audioEngine
+            if let mute = MediaKeyRouting.muteChange(currentMute: engine.isMasterMuted, sliderFraction: fraction) {
+                engine.setMasterMuted(mute)
+            }
+            engine.setMasterVolume(VolumeMapping.systemGain(forSliderFraction: fraction, tier: .software))
+            feedbackPlayer?.requestFeedback(
+                gain: VolumeFeedback.gain(tier: .software, sliderFraction: fraction)
+            )
+        case .device:
+            let volumeMonitor = audioEngine.deviceVolumeMonitor
+            let deviceID = volumeMonitor.defaultDeviceID
+            guard deviceID.isValid else { return }
+            let tier = volumeMonitor.outputVolumeBackend(for: deviceID)
+            let currentMute = volumeMonitor.muteStates[deviceID] ?? false
+            if let mute = MediaKeyRouting.muteChange(currentMute: currentMute, sliderFraction: fraction) {
+                volumeMonitor.setMute(for: deviceID, to: mute)
+            }
+            volumeMonitor.setVolume(for: deviceID, to: VolumeMapping.systemGain(forSliderFraction: fraction, tier: tier))
+            feedbackPlayer?.requestFeedback(
+                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction)
+            )
+        }
     }
 
     /// `.ddc` tier coalesces repeats to an 80 ms floor; hardware/software pass them through.

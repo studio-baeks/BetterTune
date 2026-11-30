@@ -673,9 +673,6 @@ struct MenuBarPopupView: View {
                 }
             },
             onToggleExpand: {
-                // Input devices have no per-device detail to show —
-                // only output devices carry a volume-tier override.
-                guard !showingInputDevices else { return }
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     expandedDeviceUID = (expandedDeviceUID == device.uid) ? nil : device.uid
                 }
@@ -691,20 +688,23 @@ struct MenuBarPopupView: View {
                 audioEngine.settingsManager.setDeviceIconOverride(for: device.uid, to: symbol)
             },
             expandedContent: {
-                // Only render when actually expanded. Input devices skip
-                // the expand, so this is never hit for them.
-                if !showingInputDevices && expandedDeviceUID == device.uid {
-                    DeviceDetailSheet(
-                        device: device,
-                        transportType: device.id.readTransportType(),
-                        autoDetectedTier: deviceVolumeMonitor.autoDetectedOutputVolumeBackend(for: device.id),
-                        currentOverride: audioEngine.settingsManager.getDeviceVolumeTierOverride(for: device.uid),
-                        onOverrideChange: { newTier in
-                            audioEngine.settingsManager.setDeviceVolumeTierOverride(for: device.uid, to: newTier)
-                            deviceVolumeMonitor.applyTierOverrideChange(for: device.id)
-                        },
-                        onDismiss: {}
-                    )
+                if expandedDeviceUID == device.uid {
+                    if showingInputDevices {
+                        // Inputs get the inspector grid only; the volume-tier override is output-only.
+                        DeviceDetailSheet(inputDevice: device, transportType: device.id.readTransportType())
+                    } else {
+                        DeviceDetailSheet(
+                            device: device,
+                            transportType: device.id.readTransportType(),
+                            autoDetectedTier: deviceVolumeMonitor.autoDetectedOutputVolumeBackend(for: device.id),
+                            currentOverride: audioEngine.settingsManager.getDeviceVolumeTierOverride(for: device.uid),
+                            onOverrideChange: { newTier in
+                                audioEngine.settingsManager.setDeviceVolumeTierOverride(for: device.uid, to: newTier)
+                                deviceVolumeMonitor.applyTierOverrideChange(for: device.id)
+                            },
+                            onDismiss: {}
+                        )
+                    }
                 }
             }
         )

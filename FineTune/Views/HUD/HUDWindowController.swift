@@ -84,6 +84,10 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         }
 
         let style = settingsManager.appSettings.hudStyle
+        guard style != .off else {
+            logger.debug("Skipping HUD show: HUD style is off")
+            return
+        }
         let appearance = settingsManager.appSettings.appearance
         styleAtLastShow = style
         let panel = ensurePanel()
@@ -115,7 +119,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 .preferredColorScheme(scheme)
             )
             size = NSSize(width: 300, height: 72)
-        case .classic:
+        case .classic, .off:
             root = AnyView(
                 ClassicStyleHUD(sliderFraction: displayFraction, mute: mute)
                     .preferredColorScheme(scheme)
@@ -185,6 +189,10 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         showCallCount += 1
         showDidUpdatePanel = false
 
+        guard settingsManager.appSettings.hudStyle != .off else {
+            logger.debug("Skipping per-app HUD: HUD style is off")
+            return
+        }
         guard !popupVisibility.isVisible else {
             logger.debug("Skipping per-app HUD: popup is visible")
             return
@@ -273,7 +281,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 let y = visibleFrame.maxY - size.height - 8
                 return NSPoint(x: x, y: y)
             }
-        case .classic:
+        case .classic, .off:
             let x = visibleFrame.midX - size.width / 2
             let y = visibleFrame.minY + 140
             return NSPoint(x: x, y: y)

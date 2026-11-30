@@ -32,14 +32,23 @@ enum MenuBarIconStyle: String, Codable, CaseIterable, Identifiable {
 
 // MARK: - HUD Style
 
-/// Style of the on-screen HUD shown when media keys drive FineTune's volume.
+/// Style of the on-screen HUD shown when media keys drive BetterTune's volume.
 /// `.tahoe` renders a small top-right pill; `.classic` renders a center-bottom panel
-/// with 16 segment tiles matching Apple's pre-Tahoe HUD aesthetic.
+/// with 16 segment tiles matching Apple's pre-Tahoe HUD aesthetic; `.off` shows nothing
+/// (the keys still change the volume).
 enum HUDStyle: String, Codable, CaseIterable, Identifiable {
     case tahoe
     case classic
+    case off
 
     var id: String { rawValue }
+
+    /// Unknown raw values (a newer build's settings, hand edits) decode as `.tahoe`
+    /// instead of failing the whole settings file.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = HUDStyle(rawValue: raw) ?? .tahoe
+    }
 }
 
 // MARK: - Appearance Preference

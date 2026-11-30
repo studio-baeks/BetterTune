@@ -18,6 +18,7 @@ final class DeviceInspectorViewModel {
     private let deviceID: AudioDeviceID
     private let uid: String
     private let transportType: TransportType
+    private let isInputDevice: Bool
     private var hogModeListener: AudioObjectPropertyListenerBlock?
     private var sampleRateListener: AudioObjectPropertyListenerBlock?
     private var errorClearTask: Task<Void, Never>?
@@ -27,11 +28,12 @@ final class DeviceInspectorViewModel {
         category: "DeviceInspectorViewModel"
     )
 
-    init(deviceID: AudioDeviceID, uid: String, transportType: TransportType) {
+    init(deviceID: AudioDeviceID, uid: String, transportType: TransportType, isInputDevice: Bool = false) {
         self.deviceID = deviceID
         self.uid = uid
         self.transportType = transportType
-        self.info = Self.snapshot(deviceID: deviceID, uid: uid, transportType: transportType)
+        self.isInputDevice = isInputDevice
+        self.info = Self.snapshot(deviceID: deviceID, uid: uid, transportType: transportType, isInputDevice: isInputDevice)
         self.hogModeOwnerName = Self.resolveHogModeOwnerName(self.info.hogModeOwner)
     }
 
@@ -69,14 +71,15 @@ final class DeviceInspectorViewModel {
     // MARK: - Refresh
 
     private func refresh() {
-        info = Self.snapshot(deviceID: deviceID, uid: uid, transportType: transportType)
+        info = Self.snapshot(deviceID: deviceID, uid: uid, transportType: transportType, isInputDevice: isInputDevice)
         hogModeOwnerName = Self.resolveHogModeOwnerName(info.hogModeOwner)
     }
 
     private static func snapshot(
         deviceID: AudioDeviceID,
         uid: String,
-        transportType: TransportType
+        transportType: TransportType,
+        isInputDevice: Bool
     ) -> DeviceInspectorInfo {
         let sampleRate = (try? deviceID.readNominalSampleRate()) ?? 0
         let available = deviceID.readAvailableSampleRates()
@@ -84,7 +87,9 @@ final class DeviceInspectorViewModel {
             kAudioDevicePropertyNominalSampleRate,
             scope: kAudioObjectPropertyScopeGlobal
         )
-        let asbd = deviceID.readPhysicalFormat()
+        let asbd = deviceID.readPhysicalFormat(
+            scope: isInputDevice ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput
+        )
         let hogOwner = deviceID.readHogModeOwner()
 
         return DeviceInspectorInfo(
