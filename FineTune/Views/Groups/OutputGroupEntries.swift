@@ -116,16 +116,49 @@ struct OutputGroupEditEntry: View {
 
 /// "GROUPS": groups that cannot turn on now. Built like the PAIRED section (edit mode only,
 /// after the device list); each row is dimmed and says what is missing.
-struct UnavailableGroupsSection: View {
+/// The GROUPS section of edit mode: a header with a "+" at the right end (new group, editor
+/// opens under the header), then the groups that cannot play right now. Available groups are
+/// part of the device priority list.
+struct GroupsEditSection: View {
     let audioEngine: AudioEngine
     @Binding var editorTarget: GroupEditorTarget?
 
+    @State private var draft: GroupDraft?
+    @State private var isAddHovered = false
+
+    private var isNewOpen: Bool { editorTarget == .new }
+
     var body: some View {
         let groups = audioEngine.unavailableOutputGroups
-        if !groups.isEmpty {
-            SectionHeader(title: "Groups")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, DesignTokens.Spacing.xs)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeader(title: "Groups")
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        if !isNewOpen { draft = newDraft() }
+                        editorTarget = isNewOpen ? nil : .new
+                    }
+                } label: {
+                    Image(systemName: isNewOpen ? "xmark" : "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isAddHovered || isNewOpen ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
+                        .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .rowButtonHover(width: DesignTokens.Dimensions.editSlot - 4, height: DesignTokens.Dimensions.editSlot - 4)
+                .onHover { isAddHovered = $0 }
+                .help("New Group")
+                .accessibilityLabel("New Group")
+                .padding(.trailing, DesignTokens.Spacing.sm)
+            }
+            .padding(.top, DesignTokens.Spacing.sm)
+
+            if isNewOpen {
+                GroupEditorHost(draft: draft ?? newDraft(), audioEngine: audioEngine, editorTarget: $editorTarget)
+            }
+
             ForEach(groups) { group in
                 UnavailableGroupRow(
                     group: group,
@@ -145,6 +178,17 @@ struct UnavailableGroupsSection: View {
             }
         }
     }
+
+    private func newDraft() -> GroupDraft {
+        let devices = audioEngine.prioritySortedOutputDevices.filter {
+            !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
+        }
+        return GroupDraft(
+            existingNames: audioEngine.outputGroups.map(\.name),
+            defaultUID: audioEngine.displayedDefaultOutputUID,
+            orderedUIDs: devices.map(\.uid)
+        )
+    }
 }
 
 struct UnavailableGroupRow<Expanded: View>: View {
@@ -159,6 +203,8 @@ struct UnavailableGroupRow<Expanded: View>: View {
     var body: some View {
         ExpandableGlassRow(isExpanded: isExpanded) {
             HStack(spacing: DesignTokens.Spacing.sm) {
+                EditRowLeadSpacer()
+
                 Image(systemName: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.secondary)
@@ -176,10 +222,12 @@ struct UnavailableGroupRow<Expanded: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(0.55)
 
+                EditRowSlot { EmptyView() }
+
                 Button(action: onToggleEdit) {
                     Image(systemName: isExpanded ? "xmark" : "pencil")
                         .font(.system(size: 12))
-                        .frame(minWidth: DesignTokens.Dimensions.minTouchTarget, minHeight: DesignTokens.Dimensions.minTouchTarget)
+                        .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

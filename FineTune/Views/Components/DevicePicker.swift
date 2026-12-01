@@ -227,7 +227,7 @@ struct DevicePicker: View {
                         .font(.system(size: 11, weight: .medium))
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))

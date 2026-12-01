@@ -20,7 +20,9 @@ struct AppEditRow: View {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
-                .frame(width: 16)
+                .frame(width: DesignTokens.Dimensions.editHandleWidth)
+
+            EditRowLeadSpacer(handle: false)
 
             // App icon
             Image(nsImage: icon)
@@ -36,6 +38,9 @@ struct AppEditRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(isIgnored ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textPrimary)
 
+            // Two trailing slots like the device rows: the first stays empty, the pin is in the last.
+            EditRowSlot { EmptyView() }
+
             // Pin toggle
             if !isIgnored {
                 Button {
@@ -45,10 +50,6 @@ struct AppEditRow: View {
                         .font(.system(size: 12))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(pinColor)
-                        .frame(
-                            minWidth: DesignTokens.Dimensions.minTouchTarget,
-                            minHeight: DesignTokens.Dimensions.minTouchTarget
-                        )
                         .contentShape(Rectangle())
                         .scaleEffect(isPinHovered ? 1.1 : 1.0)
                 }
@@ -56,6 +57,9 @@ struct AppEditRow: View {
                 .onHover { isPinHovered = $0 }
                 .help(isPinned ? "Unpin app" : "Pin app")
                 .animation(DesignTokens.Animation.quick, value: isPinHovered)
+                .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
+            } else {
+                EditRowSlot { EmptyView() }
             }
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)

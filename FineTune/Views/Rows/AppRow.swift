@@ -119,12 +119,12 @@ struct AppRow: View {
                 VUMeter(level: audioLevel, isMuted: isMutedExternal || volume == 0)
                     .padding(.trailing, 6)
 
-                // App icon; a boost above 1x shows as stacked chevrons on its corner.
+                // App icon; a boost above 1x shows as a badge on its corner.
                 Image(nsImage: app.icon)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .boostBadge(boost)
                     .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
@@ -186,7 +186,7 @@ struct AppRow: View {
                 onRenameUserPreset: onRenameUserPreset,
                 effectsIdentifier: app.persistenceIdentifier,
                 effectsOwnerName: app.name
-            ) {
+            ) { width in
                 AppOutputPicker(
                     devices: devices,
                     deviceIconOverrides: deviceIconOverrides,
@@ -198,7 +198,8 @@ struct AppRow: View {
                     onDeviceSelected: onDeviceSelected,
                     onDevicesSelected: onDevicesSelected,
                     onDeviceModeChange: onDeviceModeChange,
-                    onSelectFollowDefault: onSelectFollowDefault
+                    onSelectFollowDefault: onSelectFollowDefault,
+                    triggerWidth: width
                 )
                 .disabled(statusNote?.disablesControls == true)
             }

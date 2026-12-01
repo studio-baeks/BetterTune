@@ -2,6 +2,7 @@
 import AudioToolbox
 import SwiftUI
 import UniformTypeIdentifiers
+import os
 
 struct MenuBarPopupView: View {
     /// BetterTune: macOS alert volume, shown as the first row of the Apps section.
@@ -370,10 +371,8 @@ struct MenuBarPopupView: View {
 
             // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
             if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
-
                 appsSection(scrollProxy: scrollProxy)
+                    .padding(.top, DesignTokens.Spacing.xs)
                     .appDropTarget(.apps, active: $appDropTarget, enabled: isEditingDevicePriority, handler: handleAppDrop)
                     .opacity(isEditingDevicePriority && !audioEngine.settingsManager.isAppsSectionVisible ? 0.5 : 1)
             }
@@ -381,10 +380,8 @@ struct MenuBarPopupView: View {
             // Direct apps (never tapped)
             if isEditingDevicePriority
                 || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
-
                 directSection
+                    .padding(.top, DesignTokens.Spacing.xs)
                     .appDropTarget(.direct, active: $appDropTarget, enabled: isEditingDevicePriority, handler: handleAppDrop)
             }
 
@@ -491,7 +488,15 @@ struct MenuBarPopupView: View {
 
     @ViewBuilder
     private var devicesSection: some View {
-        devicesContent
+        // Same header as Sounds and Direct, so every list in the popup is labelled.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeader(title: "Devices")
+                Spacer()
+            }
+            .padding(.bottom, DesignTokens.Spacing.xs)
+            devicesContent
+        }
     }
 
     private var devicesContent: some View {
@@ -511,9 +516,7 @@ struct MenuBarPopupView: View {
 
                 // Paired Bluetooth devices (output tab only)
                 if !showingInputDevices {
-                    NewGroupRow(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
-
-                    UnavailableGroupsSection(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
+                    GroupsEditSection(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
 
                     if !isBluetoothOn {
                         Text("Turn on Bluetooth to connect devices")
@@ -528,13 +531,15 @@ struct MenuBarPopupView: View {
                         if !filteredPaired.isEmpty {
                             SectionHeader(title: "Paired")
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, DesignTokens.Spacing.xs)
+                                .padding(.top, DesignTokens.Spacing.sm)
 
+                            let duplicateNames = Set(Dictionary(grouping: filteredPaired, by: \.name).filter { $0.value.count > 1 }.keys)
                             ForEach(filteredPaired) { device in
                                 PairedDeviceRow(
                                     device: device,
                                     isConnecting: audioEngine.bluetoothDeviceMonitor.connectingIDs.contains(device.id),
                                     errorMessage: audioEngine.bluetoothDeviceMonitor.connectionErrors[device.id],
+                                    subtitle: duplicateNames.contains(device.name) ? "\u{2026}" + device.id.suffix(5) : nil,
                                     onConnect: {
                                         audioEngine.bluetoothDeviceMonitor.connect(device: device)
                                     }

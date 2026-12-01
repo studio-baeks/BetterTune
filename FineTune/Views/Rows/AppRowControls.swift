@@ -166,6 +166,7 @@ struct AppOutputPicker: View {
     let onDevicesSelected: (Set<String>) -> Void
     let onDeviceModeChange: (DeviceSelectionMode) -> Void
     let onSelectFollowDefault: () -> Void
+    var triggerWidth: CGFloat = 105
 
     var body: some View {
         DevicePicker(
@@ -181,7 +182,7 @@ struct AppOutputPicker: View {
             onDevicesSelected: onDevicesSelected,
             onSelectFollowDefault: onSelectFollowDefault,
             showModeToggle: true,
-            triggerWidth: DesignTokens.Dimensions.panelFieldWidth
+            triggerWidth: triggerWidth
         )
     }
 }

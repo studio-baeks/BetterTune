@@ -17,7 +17,7 @@ scripts/release.sh <version> [--publish] [--dry-run]
 7. The cask in the Homebrew tap gets the new `version` and `sha256`.
 8. With `--publish`: the GitHub release is created with the DMG attached, then the appcast commit and the tap commit are pushed.
 
-Without `--publish` nothing leaves the Mac. The script commits `appcast.xml` in this repo and the cask in the tap locally. With `--dry-run` it builds and signs everything but leaves `appcast.xml`, the tap and GitHub alone: the would-be appcast and cask are written to `build/release/<version>/` and shown as diffs.
+Without `--publish` nothing leaves the Mac. The script commits `appcast.xml` in this repo and the cask in the tap locally. With `--dry-run` it builds and signs everything but leaves `appcast.xml`, the tap and GitHub alone: the would-be appcast and cask are written to `build/release.noindex/<version>/` and shown as diffs.
 
 ### Cutting a release
 
@@ -29,7 +29,7 @@ scripts/release.sh 0.2.0 --publish --notes notes.md
 
 Requirements: Xcode 26, `gh` logged in with push access to `studio-baeks/BetterTune` and `studio-baeks/homebrew-tap`, a clean working tree, and HEAD already pushed (the release tag is created on it). The Homebrew tap is expected at `~/Projects/Side Projects/homebrew-tap` (override with `BETTERTUNE_TAP_DIR`). Pre-release versions such as `0.2.0-beta.1` are published as GitHub pre-releases.
 
-Output of a run is under `build/release/<version>/` (ignored by git): `BetterTune.app`, `BetterTune.dmg`, `archive.log`, the appcast item and the cask. Delete the folder when you are done.
+Output of a run is under `build/release.noindex/<version>/` (ignored by git): `BetterTune.app`, `BetterTune.dmg`, `archive.log`, the appcast item and the cask. Delete the folder when you are done.
 
 ### Release notes
 
@@ -49,7 +49,7 @@ The keychain is on the user keychain search list (added to it, nothing replaced)
 
 Why a stable identity matters: macOS ties the System Audio Recording permission to the app's designated requirement. With a stable certificate that requirement is the same in every release (`identifier "com.studiobaeks.BetterTune" and certificate root = H"34a1e606..."`), so users keep their permission across updates. If the certificate is ever replaced, every user is asked again.
 
-Hardened runtime stays on. The release build adds one entitlement, `com.apple.security.cs.disable-library-validation`, generated into `build/release/<version>/release.entitlements` from `FineTune/FineTune.entitlements`. Without a Team ID, library validation would refuse the embedded Sparkle frameworks. The source entitlements file is not changed.
+Hardened runtime stays on. The release build adds one entitlement, `com.apple.security.cs.disable-library-validation`, generated into `build/release.noindex/<version>/release.entitlements` from `FineTune/FineTune.entitlements`. Without a Team ID, library validation would refuse the embedded Sparkle frameworks. The source entitlements file is not changed.
 
 Check a built app:
 
@@ -73,7 +73,7 @@ The private key file holds the base64 of the 32-byte Ed25519 seed, which is the 
 Manual signing and verification:
 
 ```bash
-SPARKLE=build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin
+SPARKLE=build/DerivedData.noindex/SourcePackages/artifacts/sparkle/Sparkle/bin
 "$SPARKLE/sign_update" --ed-key-file "$HOME/Personal/BetterTune Keys/sparkle_ed25519_private.key" BetterTune.dmg
 "$SPARKLE/sign_update" --ed-key-file "$HOME/Personal/BetterTune Keys/sparkle_ed25519_private.key" --verify BetterTune.dmg <signature>
 ```

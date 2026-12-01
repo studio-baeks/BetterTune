@@ -46,9 +46,11 @@ struct GroupNumberField: View {
                     .font(DesignTokens.Typography.percentage)
                     .foregroundStyle(isHovered ? DesignTokens.Colors.textPrimary : textColor)
             }
-            Text(unit)
-                .font(DesignTokens.Typography.percentage)
-                .foregroundStyle(DesignTokens.Colors.textTertiary)
+            if !unit.isEmpty {
+                Text(unit)
+                    .font(DesignTokens.Typography.percentage)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+            }
         }
         .padding(.horizontal, isEditing ? 6 : 4)
         .padding(.vertical, isEditing ? 2 : 1)
@@ -171,6 +173,8 @@ struct DelayControl: View {
     let sampleRate: Double
     let onChange: (Double) -> Void
     var showsDistance: Bool = true
+    /// Lay out as a sub-row of the row grid (a group member card) instead of one inline line.
+    var asSubRow = false
 
     @State private var dragPosition: Double?
 
@@ -194,6 +198,43 @@ struct DelayControl: View {
     }
 
     var body: some View {
+        if asSubRow { gridBody } else { inlineBody }
+    }
+
+    /// A group member card line: label, − / + around the bar, the value with its unit. The
+    /// distance the delay stands for goes into the tooltip.
+    private var gridBody: some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            PanelLabel("Delay").frame(width: 40, alignment: .leading)
+            stepButton(symbol: "minus", direction: -1)
+            LiquidGlassSlider(value: sliderBinding, onEditingChanged: { editing in
+                if !editing { dragPosition = nil }
+            })
+            .delayScrollWheel(scrollBinding, sampleRate: sampleRate)
+            .accessibilityLabel("Delay")
+            .accessibilityValue("\(DelayMath.fieldText(forMs: delayMs)) milliseconds")
+            stepButton(symbol: "plus", direction: 1)
+            delayField
+        }
+        .frame(height: DesignTokens.Dimensions.rowContentHeight - 6)
+        .help("Distance sound travels in this time: \(DelayMath.distanceText(forMs: delayMs)) (1 ms = 34.3 cm)")
+    }
+
+    private var delayField: some View {
+        GroupNumberField(
+            displayText: DelayMath.fieldText(forMs: delayMs),
+            unit: "ms",
+            width: 74,
+            accessibilityLabel: "Edit delay",
+            onCommit: { text in
+                guard let ms = DelayMath.parseDelay(text) else { return false }
+                onChange(ms)
+                return true
+            }
+        )
+    }
+
+    private var inlineBody: some View {
         HStack(spacing: DesignTokens.Spacing.xs) {
             stepButton(symbol: "minus", direction: -1)
 
@@ -261,6 +302,8 @@ struct TrimControl: View {
     var sliderInset: CGFloat = 0
     /// Empty space after the field, matching the distance readout of a `DelayControl` row.
     var trailingWidth: CGFloat = 0
+    /// Lay out as a sub-row of the row grid (a group member card) instead of one inline line.
+    var asSubRow = false
     let onChange: (Float) -> Void
 
     @State private var dragValue: Double?
@@ -279,6 +322,40 @@ struct TrimControl: View {
     }
 
     var body: some View {
+        if asSubRow { gridBody } else { inlineBody }
+    }
+
+    /// A group member card line: label, the bar, the value with its unit.
+    private var gridBody: some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            PanelLabel("Trim").frame(width: 40, alignment: .leading)
+            Color.clear.frame(width: 16, height: 1)
+            LiquidGlassSlider(
+                value: sliderBinding,
+                in: Double(GroupMember.minTrimDB)...Double(GroupMember.maxTrimDB),
+                onEditingChanged: { editing in
+                    if !editing { dragValue = nil }
+                }
+            )
+            .accessibilityLabel("Trim")
+            .accessibilityValue("\(DelayMath.trimText(trimDB)) decibels")
+            Color.clear.frame(width: 16, height: 1)
+            GroupNumberField(
+                displayText: DelayMath.trimText(trimDB),
+                unit: "dB",
+                width: 74,
+                accessibilityLabel: "Edit trim",
+                onCommit: { text in
+                    guard let db = DelayMath.parseTrim(text) else { return false }
+                    onChange(db)
+                    return true
+                }
+            )
+        }
+        .frame(height: DesignTokens.Dimensions.rowContentHeight - 6)
+    }
+
+    private var inlineBody: some View {
         HStack(spacing: DesignTokens.Spacing.xs) {
             LiquidGlassSlider(
                 value: sliderBinding,
@@ -327,16 +404,14 @@ struct GroupLaneChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(isOn ? Color.white : DesignTokens.Colors.textSecondary)
-                .frame(width: 22, height: 18)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(isOn ? tint : (isHovered ? DesignTokens.Colors.glassFillStrong : DesignTokens.Colors.glassFill))
-                )
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(isOn ? tint : (isHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault))
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6).fill(isOn ? tint.opacity(0.18) : Color.clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .rowButtonHover(width: 22, height: 22)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.4)
         .onHover { isHovered = $0 }

@@ -1,116 +1,113 @@
 // FineTune/Views/Components/PanelGrid.swift
-// The grid every expanded panel (app, alert, device, group member) follows: one label
-// column on the left, all controls starting at the same x, one height per line.
+// Building blocks of the expanded panels (app, alert, device, group member). They follow
+// FineTune's own EQ panel: one recessed card, small 0.7x switches, 11 pt picker text,
+// FineTune's dropdown pickers, 12 pt between lines.
 import SwiftUI
 
-extension DesignTokens.Dimensions {
-    /// Left inset of a panel: lines up with the icon column of the row above.
-    static let panelInset: CGFloat = rowVUColumn + 14
-    /// Width of the label column.
-    static let panelLabelWidth: CGFloat = 62
-    /// Width of the dropdown fields (Output, Correction, Preset).
-    static let panelFieldWidth: CGFloat = 210
-    /// Height of a one-line panel row.
-    static let panelRowHeight: CGFloat = 24
-}
-
-/// One line of a panel: a quiet label, then the controls.
-struct PanelRow<Content: View>: View {
-    var label: String = ""
-    var help: String?
-    var alignment: VerticalAlignment = .center
+/// FineTune's recessed card: what the EQ panel sits in under an app row.
+struct PanelCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: alignment, spacing: DesignTokens.Spacing.sm) {
-            Text(label)
-                .font(DesignTokens.Typography.pickerText)
-                .foregroundStyle(DesignTokens.Colors.textSecondary)
-                .lineLimit(1)
-                .frame(width: DesignTokens.Dimensions.panelLabelWidth,
-                       height: DesignTokens.Dimensions.panelRowHeight, alignment: .leading)
-            content
-                .frame(maxWidth: .infinity, minHeight: DesignTokens.Dimensions.panelRowHeight, alignment: .leading)
-        }
-        .padding(.leading, DesignTokens.Dimensions.panelInset)
-        .help(help ?? "")
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(DesignTokens.Colors.recessedBackground)
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, DesignTokens.Spacing.xs)
+            .padding(.bottom, DesignTokens.Spacing.xs)
     }
 }
 
-/// Hairline between two groups of lines, inset like the lines themselves.
-struct PanelSeparator: View {
+/// A switch with its label, like the EQ header's.
+struct PanelSwitchLabel: View {
+    let title: String
+    @Binding var isOn: Bool
+
     var body: some View {
-        Rectangle()
-            .fill(DesignTokens.Colors.separator)
-            .frame(height: 0.5)
-            .padding(.leading, DesignTokens.Dimensions.panelInset)
-            .padding(.vertical, DesignTokens.Spacing.sm)
+        HStack(spacing: 6) {
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .scaleEffect(0.7)
+                .labelsHidden()
+            Text(title)
+                .font(DesignTokens.Typography.pickerText)
+                .foregroundStyle(.primary)
+        }
     }
 }
 
-/// Small caption under a line, in the control column.
+/// A secondary-coloured label, like "Preset".
+struct PanelLabel: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(DesignTokens.Typography.pickerText)
+            .foregroundStyle(DesignTokens.Colors.textSecondary)
+    }
+}
+
+/// One quiet line under a line of the panel.
 struct PanelNote: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            Color.clear.frame(width: DesignTokens.Dimensions.panelLabelWidth, height: 1)
-            Text(text)
-                .font(DesignTokens.Typography.caption)
-                .foregroundStyle(DesignTokens.Colors.textTertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.leading, DesignTokens.Dimensions.panelInset)
+        Text(text)
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(DesignTokens.Colors.textTertiary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The on/off switch of a panel line.
-struct PanelSwitch: View {
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle("", isOn: $isOn)
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .labelsHidden()
-    }
-}
-
-/// 1x 2x 3x 4x segmented selector; the selected segment is filled.
-struct BoostSelector: View {
+/// Volume boost as one round button that shows the boost chevrons (neutral at 1x, accent above):
+/// a click goes to the next level, the context menu lists all four.
+struct BoostButton: View {
     let level: BoostLevel
     let onChange: (BoostLevel) -> Void
 
+    static let size: CGFloat = 26
+
+    private var count: Int {
+        switch level {
+        case .x1, .x2: 1
+        case .x3: 2
+        case .x4: 3
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(BoostLevel.allCases, id: \.self) { option in
-                let isSelected = option == level
-                Button { onChange(option) } label: {
-                    Text(option.label)
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : DesignTokens.Colors.textSecondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(DesignTokens.Colors.accentPrimary)
-                            }
-                        }
-                        .contentShape(Rectangle())
+        let boosted = level != .x1
+        Button {
+            onChange(level.next)
+        } label: {
+            VStack(spacing: 0.8) {
+                ForEach(0..<count, id: \.self) { _ in
+                    BoostChevronShape()
+                        .stroke(boosted ? Color.white : DesignTokens.Colors.textPrimary,
+                                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .frame(width: 8, height: 4)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            .frame(width: Self.size, height: Self.size)
+            .background(Circle().fill(boosted ? DesignTokens.Colors.accentPrimary
+                                              : DesignTokens.Colors.textQuaternary.opacity(0.25)))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            ForEach(BoostLevel.allCases, id: \.self) { option in
+                Button(option.label) { onChange(option) }
             }
         }
-        .padding(2)
-        .frame(width: DesignTokens.Dimensions.panelFieldWidth, height: 24)
-        .background { RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius).fill(.regularMaterial) }
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
-                .strokeBorder(DesignTokens.Colors.glassRowBorder, lineWidth: 0.5)
-        }
-        .animation(.snappy(duration: 0.18), value: level)
-        .help("Volume boost")
-        .accessibilityLabel("Volume boost")
+        .help("Volume boost: \(level.label) (click for the next, right-click to pick)")
+        .accessibilityLabel("Volume boost \(level.label)")
     }
 }

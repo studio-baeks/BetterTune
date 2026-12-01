@@ -1,7 +1,6 @@
 // FineTune/FineTuneApp.swift
 import SwiftUI
 import UserNotifications
-import FluidMenuBarExtra
 import AppKit
 import os
 
@@ -177,7 +176,6 @@ struct FineTuneApp: App {
         // Defer start() so NSApplication.shared is fully bootstrapped before we walk NSApp.windows.
         if !hostingTests {
             DispatchQueue.main.async { [coordinator] in coordinator.start() }
-            _ = NSWindow.installPopupResizeWithoutAnimation
             // BetterTune: only the Dock tile keeps FineTune's icon. The bundle icon, which
             // Finder, About, update prompts and System Settings show, is BetterTune's own.
             // Draw only the Dock tile: changing applicationIconImage also put FineTune's

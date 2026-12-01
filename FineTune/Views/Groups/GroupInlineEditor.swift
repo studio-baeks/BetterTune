@@ -57,7 +57,8 @@ struct GroupInlineEditor: View {
                 }
             }
 
-            optionRow("Clock device") {
+            // The base device's clock drives the group; the other members follow it.
+            optionRow("Base device (clock)") {
                 Picker("", selection: Binding<String?>(
                     get: { draft.clockDeviceUID },
                     set: { draft.setClock($0) }
@@ -68,6 +69,7 @@ struct GroupInlineEditor: View {
                     }
                 }
             }
+            .help("The group plays on this device's clock and the other members follow it. Auto picks built-in speakers first, then a wired device, and Bluetooth last.")
             optionRow("When a device disconnects") {
                 Picker("", selection: Binding(get: { draft.onMemberLoss }, set: { draft.onMemberLoss = $0 })) {
                     ForEach(MemberLossPolicy.allCases, id: \.self) { Text($0.title).tag($0) }

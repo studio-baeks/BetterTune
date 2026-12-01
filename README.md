@@ -190,7 +190,7 @@ From the command line, without a developer certificate:
 
 ```bash
 xcodebuild -project FineTune.xcodeproj -scheme FineTune -configuration Debug \
-  -derivedDataPath build/DerivedData \
+  -derivedDataPath build/DerivedData.noindex \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
 ```
 

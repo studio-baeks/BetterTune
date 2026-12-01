@@ -116,7 +116,7 @@ struct InactiveAppRow: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .boostBadge(boost)
                     .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
@@ -169,7 +169,7 @@ struct InactiveAppRow: View {
                 onRenameUserPreset: onRenameUserPreset,
                 effectsIdentifier: appInfo.persistenceIdentifier,
                 effectsOwnerName: appInfo.displayName
-            ) {
+            ) { width in
                 AppOutputPicker(
                     devices: devices,
                     deviceIconOverrides: deviceIconOverrides,
@@ -181,7 +181,8 @@ struct InactiveAppRow: View {
                     onDeviceSelected: onDeviceSelected,
                     onDevicesSelected: onDevicesSelected,
                     onDeviceModeChange: onDeviceModeChange,
-                    onSelectFollowDefault: onSelectFollowDefault
+                    onSelectFollowDefault: onSelectFollowDefault,
+                    triggerWidth: width
                 )
             }
         }

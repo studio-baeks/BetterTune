@@ -20,6 +20,8 @@ struct EQPanelView: View {
     /// Lays the header and bands on the panel grid (label column + controls), with no
     /// surface of its own; the host panel supplies the effects rows.
     var usesPanelGrid = false
+    /// Panel grid: the switch's own binding when it does more than the EQ (a device's correction).
+    var panelSwitch: Binding<Bool>?
 
     @Environment(\.effectsUI) private var effectsUI
 
@@ -63,50 +65,80 @@ struct EQPanelView: View {
         if usesPanelGrid { gridBody } else { legacyBody }
     }
 
-    private var presetPicker: some View {
-        EQPresetPicker(
-            selectedItem: selectedPickerItem,
-            userPresets: userPresets,
-            onBuiltInSelected: onPresetSelected,
-            onUserPresetSelected: onUserPresetSelected,
-            onDeleteUserPreset: onDeleteUserPreset,
-            onRenameUserPreset: onRenameUserPreset,
-            width: DesignTokens.Dimensions.panelFieldWidth
-        )
-    }
-
+    /// Inside a host's recessed card (app, device, group member): the same header and bands as
+    /// FineTune's own EQ panel, without a surface of its own.
     private var gridBody: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            PanelRow(label: showsToggle ? "EQ" : "Preset") {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    if isRenaming {
-                        renamePresetField.frame(width: DesignTokens.Dimensions.panelFieldWidth)
-                    } else if isSaving {
-                        savePresetField.frame(width: DesignTokens.Dimensions.panelFieldWidth)
-                    } else {
-                        presetPicker
-                        if currentUserPreset != nil {
-                            renameButton
-                        } else if isCustomCurve {
-                            saveButton
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if showsToggle {
-                        PanelSwitch(isOn: $settings.isEnabled)
-                            .onChange(of: settings.isEnabled) { _, _ in onSettingsChanged(settings) }
-                    }
-                }
-            }
-            .zIndex(1)  // Ensure dropdown renders above sliders
-
-            PanelRow {
-                bands
-            }
-            .padding(.top, DesignTokens.Spacing.xs)
+        VStack(spacing: 12) {
+            headerBar
+            bands
         }
         .animation(DesignTokens.Animation.quick, value: isSaving)
         .animation(DesignTokens.Animation.quick, value: isRenaming)
+    }
+
+    private var headerBar: some View {
+        // Header: Toggle left, save field or spacer in middle, Preset right
+        HStack {
+            // EQ toggle on left
+            if showsToggle {
+                HStack(spacing: 6) {
+                    if let panelSwitch {
+                        Toggle("", isOn: panelSwitch)
+                            .toggleStyle(.switch)
+                            .scaleEffect(0.7)
+                            .labelsHidden()
+                            .help("Turns the correction and the equalizer on or off")
+                    } else {
+                        Toggle("", isOn: $settings.isEnabled)
+                            .toggleStyle(.switch)
+                            .scaleEffect(0.7)
+                            .labelsHidden()
+                            .onChange(of: settings.isEnabled) { _, _ in
+                                onSettingsChanged(settings)
+                            }
+                    }
+                    Text("EQ")
+                        .font(DesignTokens.Typography.pickerText)
+                        .foregroundStyle(.primary)
+                }
+
+            }
+
+            if isRenaming {
+                renamePresetField
+                    .transition(.blurReplace.combined(with: .opacity))
+            } else if isSaving {
+                savePresetField
+                    .transition(.blurReplace.combined(with: .opacity))
+            } else {
+                Spacer()
+
+                if currentUserPreset != nil {
+                    renameButton
+                        .transition(.blurReplace.combined(with: .opacity))
+                } else if isCustomCurve {
+                    saveButton
+                        .transition(.blurReplace.combined(with: .opacity))
+                }
+            }
+
+            // Preset picker on right (always visible)
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Text("Preset")
+                    .font(DesignTokens.Typography.pickerText)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+
+                EQPresetPicker(
+                    selectedItem: selectedPickerItem,
+                    userPresets: userPresets,
+                    onBuiltInSelected: onPresetSelected,
+                    onUserPresetSelected: onUserPresetSelected,
+                    onDeleteUserPreset: onDeleteUserPreset,
+                    onRenameUserPreset: onRenameUserPreset
+                )
+            }
+        }
+        .zIndex(1)  // Ensure dropdown renders above sliders
     }
 
     private var bands: some View {
@@ -135,80 +167,9 @@ struct EQPanelView: View {
     private var legacyBody: some View {
         // Entire EQ panel content inside recessed background
         VStack(spacing: 12) {
-            // Header: Toggle left, save field or spacer in middle, Preset right
-            HStack {
-                // EQ toggle on left
-                if showsToggle {
-                    HStack(spacing: 6) {
-                        Toggle("", isOn: $settings.isEnabled)
-                            .toggleStyle(.switch)
-                            .scaleEffect(0.7)
-                            .labelsHidden()
-                            .onChange(of: settings.isEnabled) { _, _ in
-                                onSettingsChanged(settings)
-                            }
-                        Text("EQ")
-                            .font(DesignTokens.Typography.pickerText)
-                            .foregroundStyle(.primary)
-                    }
+            headerBar
 
-                }
-
-                if isRenaming {
-                    renamePresetField
-                        .transition(.blurReplace.combined(with: .opacity))
-                } else if isSaving {
-                    savePresetField
-                        .transition(.blurReplace.combined(with: .opacity))
-                } else {
-                    Spacer()
-
-                    if currentUserPreset != nil {
-                        renameButton
-                            .transition(.blurReplace.combined(with: .opacity))
-                    } else if isCustomCurve {
-                        saveButton
-                            .transition(.blurReplace.combined(with: .opacity))
-                    }
-                }
-
-                // Preset picker on right (always visible)
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text("Preset")
-                        .font(DesignTokens.Typography.pickerText)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-
-                    EQPresetPicker(
-                        selectedItem: selectedPickerItem,
-                        userPresets: userPresets,
-                        onBuiltInSelected: onPresetSelected,
-                        onUserPresetSelected: onUserPresetSelected,
-                        onDeleteUserPreset: onDeleteUserPreset,
-                        onRenameUserPreset: onRenameUserPreset
-                    )
-                }
-            }
-            .zIndex(1)  // Ensure dropdown renders above sliders
-
-            HStack(spacing: 0) {
-                ForEach(0..<10, id: \.self) { index in
-                    EQSliderView(
-                        frequency: frequencyLabels[index],
-                        gain: Binding(
-                            get: { settings.bandGains[index] },
-                            set: { newValue in
-                                settings.bandGains[index] = newValue
-                                onSettingsChanged(settings)
-                            }
-                        )
-                    )
-                    .frame(width: 26, height: 100)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .opacity(settings.isEnabled ? 1.0 : 0.3)
-            .allowsHitTesting(settings.isEnabled)
-            .animation(.easeInOut(duration: 0.2), value: settings.isEnabled)
+            bands
 
             if let effectsUI, case .app(let identifier)? = effectsLocation {
                 AppEffectsSection(identifier: identifier, name: effectsOwnerName, model: effectsUI)

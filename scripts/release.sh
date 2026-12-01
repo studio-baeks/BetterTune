@@ -39,7 +39,7 @@ KEYS_DIR="${BETTERTUNE_KEYS_DIR:-$HOME/Personal/BetterTune Keys}"
 TAP_DIR="${BETTERTUNE_TAP_DIR:-$HOME/Projects/Side Projects/homebrew-tap}"
 SPARKLE_VERSION="2.8.1"
 MIN_MACOS="26.0"
-DERIVED="$ROOT/build/DerivedData"
+DERIVED="$ROOT/build/DerivedData.noindex"
 APPCAST="$ROOT/appcast.xml"
 APPCAST_MARKER="<!-- BETTERTUNE-APPCAST-ITEMS -->"
 
@@ -76,7 +76,7 @@ done
 TAG="v$VERSION"
 PRERELEASE=0; [[ "$VERSION" == *-* ]] && PRERELEASE=1
 
-OUT="$ROOT/build/release/$VERSION"
+OUT="$ROOT/build/release.noindex/$VERSION"
 ARCHIVE="$OUT/$APP_NAME.xcarchive"
 STAGE="$OUT/dmg-stage"
 DMG="$OUT/$DMG_NAME"

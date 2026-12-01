@@ -20,50 +20,62 @@ struct EffectsChainEditor: View {
     private var controller: EffectsController { model.controller }
     private var enabled: Bool { model.controlsEnabled }
 
+    private var addButton: some View {
+        Button {
+            showingBrowser = true
+        } label: {
+            Label("Add Effect", systemImage: "plus")
+                .font(DesignTokens.Typography.pickerText)
+                .foregroundStyle(DesignTokens.Colors.interactiveDefault)
+        }
+        .buttonStyle(.plain)
+        .disabled(!controller.canAddPlugin(to: location))
+        .popover(isPresented: $showingBrowser, arrowEdge: .bottom) {
+            PluginBrowserView(controller: controller) { info in
+                controller.addPlugin(info, to: location)
+                showingBrowser = false
+            }
+        }
+        .accessibilityLabel("Add effect")
+    }
+
+    private var bypassedBadge: some View {
+        Text("Bypassed")
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(DesignTokens.Colors.mutedIndicator)
+    }
+
+    @ViewBuilder
+    private var slotList: some View {
+        let slots = controller.slots(for: location)
+        if slots.isEmpty {
+            Text("No effects")
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .padding(.vertical, 2)
+        } else {
+            VStack(spacing: 2) {
+                ForEach(slots) { slot in
+                    row(for: slot)
+                }
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
             HStack {
-                if !inPanel {
-                    Text("Effects")
-                        .font(DesignTokens.Typography.pickerText)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                }
-                if controller.effectsBypassed {
-                    Text("Bypassed")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.mutedIndicator)
-                }
-                if !inPanel { Spacer() }
-                Button {
-                    showingBrowser = true
-                } label: {
-                    Label("Add Effect", systemImage: "plus")
-                        .font(DesignTokens.Typography.pickerText)
-                        .foregroundStyle(DesignTokens.Colors.interactiveDefault)
-                }
-                .buttonStyle(.plain)
-                .disabled(!controller.canAddPlugin(to: location))
-                .popover(isPresented: $showingBrowser, arrowEdge: .bottom) {
-                    PluginBrowserView(controller: controller) { info in
-                        controller.addPlugin(info, to: location)
-                        showingBrowser = false
-                    }
-                }
-                .accessibilityLabel("Add effect")
+                Text("Effects")
+                    .font(DesignTokens.Typography.pickerText)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if controller.effectsBypassed { bypassedBadge }
+                Spacer()
+                addButton
             }
-
-            let slots = controller.slots(for: location)
-            if slots.isEmpty {
-                Text("No effects")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    .padding(.vertical, 2)
+            if inPanel {
+                if !controller.slots(for: location).isEmpty { slotList }
             } else {
-                VStack(spacing: 2) {
-                    ForEach(slots) { slot in
-                        row(for: slot)
-                    }
-                }
+                slotList
             }
         }
         .disabled(!enabled)
@@ -273,51 +285,62 @@ private struct GatingNote: View {
     }
 }
 
-/// Balance, leveler and effects of one app, as lines of the app panel grid.
+/// Balance, leveler and effects of one app, as sub-rows of the row grid.
 struct AppEffectsSection: View {
     let identifier: String
     let name: String
     let model: EffectsUIModel
+    /// The popup's panels show the balance only; the leveler and the effects chain stay in
+    /// the code and the settings but are hidden for now.
+    var showsLevelerAndEffects = true
+
+    private static func balanceText(_ value: Float) -> String {
+        let percent = BalanceMapping.percent(for: value)
+        if percent == 0 { return "Center" }
+        return percent < 0 ? "L \(-percent)" : "R \(percent)"
+    }
 
     var body: some View {
         let enabled = model.controlsEnabled
         let balance = Binding(
             get: { model.settings.appBalance(for: identifier) },
             set: { model.settings.setAppBalance($0, for: identifier) })
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            PanelRow(label: "Balance", help: "Double-click the slider to centre") {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text("L")
-                        .font(DesignTokens.Typography.eqLabel)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    BalanceSlider(value: balance, isEnabled: enabled)
-                    Text("R")
-                        .font(DesignTokens.Typography.eqLabel)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    Text(BalanceMapping.label(for: balance.wrappedValue))
-                        .font(DesignTokens.Typography.percentage)
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
+        let fraction = Binding<Double>(
+            get: { BalanceMapping.fraction(for: balance.wrappedValue) },
+            set: { balance.wrappedValue = BalanceMapping.value(forFraction: $0) })
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                PanelLabel("Balance")
+                    .frame(width: 52, alignment: .leading)
+                LiquidGlassSlider(value: fraction, showUnityMarker: true, bipolar: true)
+                    .onTapGesture(count: 2) { balance.wrappedValue = 0 }
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.4)
+                    .accessibilityLabel("Balance")
+                    .accessibilityValue(BalanceMapping.label(for: balance.wrappedValue))
+                Text(Self.balanceText(balance.wrappedValue))
+                    .font(DesignTokens.Typography.percentage)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .frame(width: 48, alignment: .trailing)
             }
-            PanelRow(label: "Leveler") {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text("Evens out loud and quiet passages")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    PanelSwitch(isOn: Binding(
-                        get: { model.settings.isAppLevelerEnabled(for: identifier) },
-                        set: { model.settings.setAppLevelerEnabled($0, for: identifier) }))
-                        .disabled(!enabled)
-                }
-                .opacity(enabled ? 1 : 0.45)
+            .frame(height: DesignTokens.Dimensions.rowContentHeight - 6)
+            .help("Double-click the slider to centre")
+            if showsLevelerAndEffects {
+            HStack {
+                PanelSwitchLabel(title: "Leveler", isOn: Binding(
+                    get: { model.settings.isAppLevelerEnabled(for: identifier) },
+                    set: { model.settings.setAppLevelerEnabled($0, for: identifier) }))
+                Spacer()
+                Text("Evens out loud and quiet passages")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    .lineLimit(1)
             }
-            PanelRow(label: "Effects", alignment: .top) {
-                EffectsChainEditor(location: .app(identifier), ownerName: name, model: model, inPanel: true)
-            }
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.45)
+            EffectsChainEditor(location: .app(identifier), ownerName: name, model: model, inPanel: true)
             if !enabled { PanelNote(text: EffectsGating.requiresBusNote) }
+            }
         }
     }
 }

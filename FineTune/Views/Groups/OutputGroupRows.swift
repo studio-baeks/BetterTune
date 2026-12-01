@@ -138,7 +138,6 @@ struct OutputGroupRows: View {
                 let device = audioEngine.deviceMonitor.device(for: member.deviceUID)
                 let report = latencyByUID[member.deviceUID]
                 let eqKey = "\(group.id)|\(member.deviceUID)"
-                if index > 0 { PanelSeparator() }
                 GroupMemberRow(
                     member: member,
                     name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? "Disconnected device",
@@ -175,13 +174,11 @@ struct OutputGroupRows: View {
                 }
             }
 
-            PanelSeparator()
-
             let balancePoints = audioEngine.balancePointCount(groupID: group.id)
             if balancePoints > 0 {
                 HStack(spacing: DesignTokens.Spacing.sm) {
                     Text("Balance: \(balancePoints) point\(balancePoints == 1 ? "" : "s")")
-                        .font(DesignTokens.Typography.rowSubtitle)
+                        .font(DesignTokens.Typography.pickerText)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .help("Trims are keyed along the group volume and blended between points")
                     GroupActionLink(title: "Reset", symbol: "arrow.counterclockwise") {
@@ -190,11 +187,11 @@ struct OutputGroupRows: View {
                     .help("Clear the balance points and keep today's trims")
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, DesignTokens.Dimensions.panelInset)
+                .padding(.horizontal, 14)
                 .padding(.bottom, DesignTokens.Spacing.sm)
             }
 
-            HStack(spacing: DesignTokens.Spacing.md) {
+            HStack(spacing: DesignTokens.Spacing.sm) {
                 GroupActionLink(title: "Group settings and alignment test", symbol: "slider.horizontal.3") {
                     onOpenSettings(group.id)
                 }
@@ -208,10 +205,8 @@ struct OutputGroupRows: View {
                     .help("Set delays from the latency each device reports")
                 }
             }
-            .padding(.leading, DesignTokens.Dimensions.panelInset)
-            .padding(.trailing, DesignTokens.Spacing.xs)
+            .padding(.horizontal, 14)
         }
-        .padding(.top, DesignTokens.Spacing.md)
         .padding(.bottom, DesignTokens.Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -447,60 +442,6 @@ struct GroupExpandButton: View {
 
 // MARK: - New group row and hint
 
-/// Subtle "New Group" row at the end of the output device list in edit mode; the draft
-/// editor expands right under it.
-struct NewGroupRow: View {
-    let audioEngine: AudioEngine
-    @Binding var editorTarget: GroupEditorTarget?
-    @State private var isHovered = false
-
-    @State private var draft: GroupDraft?
-
-    private var isOpen: Bool { editorTarget == .new }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    if !isOpen { draft = newDraft() }
-                    editorTarget = isOpen ? nil : .new
-                }
-            } label: {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 28, height: 28)
-                    Text("New Group")
-                        .font(DesignTokens.Typography.rowName)
-                    Spacer()
-                }
-                .foregroundStyle(isHovered || isOpen ? DesignTokens.Colors.textSecondary : DesignTokens.Colors.textTertiary)
-                .padding(.horizontal, DesignTokens.Spacing.sm)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isHovered = $0 }
-            .help("Create a group of output devices")
-
-            if isOpen {
-                GroupEditorHost(draft: draft ?? newDraft(),audioEngine: audioEngine, editorTarget: $editorTarget)
-            }
-        }
-    }
-
-    private func newDraft() -> GroupDraft {
-        let devices = audioEngine.prioritySortedOutputDevices.filter {
-            !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
-        }
-        return GroupDraft(
-            existingNames: audioEngine.outputGroups.map(\.name),
-            defaultUID: audioEngine.displayedDefaultOutputUID,
-            orderedUIDs: devices.map(\.uid)
-        )
-    }
-}
-
 /// One-line discovery hint under the device list.
 struct GroupsHint: View {
     var body: some View {
@@ -561,30 +502,22 @@ struct GroupMemberRow<EQPanel: View>: View {
     private static func ms(_ value: Double) -> String { String(format: "%.1f", value) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            header
-                .padding(.leading, DesignTokens.Dimensions.panelInset)
+        VStack(alignment: .leading, spacing: 0) {
+            PanelCard {
+                header
 
-            Group {
-                // Delay and Trim share the panel grid: label, then the controls.
-                PanelRow(label: "Delay") {
-                    DelayControl(delayMs: member.delayMs, sampleRate: sampleRate) { ms in
+                Group {
+                    DelayControl(delayMs: member.delayMs, sampleRate: sampleRate, onChange: { ms in
                         var next = member
                         next.delayMs = GroupMember.clampDelay(ms)
                         onChange(next)
-                    }
-                }
-                PanelRow(label: "Trim") {
-                    TrimControl(
-                        trimDB: effectiveTrim,
-                        sliderInset: 20,
-                        trailingWidth: DesignTokens.Dimensions.delayDistanceWidth
-                    ) { db in
+                    }, asSubRow: true)
+                    TrimControl(trimDB: effectiveTrim, asSubRow: true) { db in
                         onTrim(db)
                     }
                 }
+                .opacity(isConnected ? 1 : 0.6)
             }
-            .opacity(isConnected ? 1 : 0.6)
 
             if isEQOpen {
                 eqPanel
@@ -593,24 +526,16 @@ struct GroupMemberRow<EQPanel: View>: View {
         }
     }
 
+    /// The member: device badge, bold name and state, then M / S as round toggles and the EQ
+    /// button at the right.
     private var header: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            Group {
-                if let icon {
-                    Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit)
-                } else {
-                    Image(systemName: "speaker.wave.2")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 18, height: 18)
-            .frame(width: DesignTokens.Dimensions.rowIconSlot)
-            .padding(.trailing, 2)
+            DeviceBadge(icon: icon, isSelected: false, fallbackSymbol: "speaker.wave.2.fill")
+                .opacity(isConnected ? 1 : 0.6)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
-                    .font(DesignTokens.Typography.pickerText)
+                    .font(DesignTokens.Typography.rowName)
                     .lineLimit(1)
                 // One quiet caption: state, clock, and the reported latency.
                 Text(caption)
@@ -645,9 +570,9 @@ struct GroupMemberRow<EQPanel: View>: View {
             )
 
             EQToggleButton(isExpanded: isEQOpen, isActive: isEQActive, action: onToggleEQ)
-                .rowTrailingSlot()
+                .frame(width: DesignTokens.Dimensions.rowTrailingSlot, height: DesignTokens.Dimensions.rowTrailingSlot)
         }
-        .frame(height: DesignTokens.Dimensions.rowContentHeight)
+        .frame(minHeight: 32)
     }
 
     private var caption: String {

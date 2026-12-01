@@ -7,6 +7,8 @@ struct PairedDeviceRow: View {
     let device: PairedBluetoothDevice
     let isConnecting: Bool
     let errorMessage: String?
+    /// Tells two paired devices with the same name apart (the end of the address).
+    var subtitle: String?
     let onConnect: () -> Void
 
     var body: some View {
@@ -14,17 +16,29 @@ struct PairedDeviceRow: View {
             // DeviceBadge in unselected state — matches DeviceRow's leading
             // element so the name column stays aligned across paired and
             // connected device rows. Connect-in-progress dims the badge.
+            EditRowLeadSpacer()
+
             DeviceBadge(icon: device.icon, isSelected: false)
                 .opacity(isConnecting ? 0.5 : 1.0)
+                .scaleEffect(DesignTokens.Dimensions.iconSize / 28)
+                .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
 
             // Device name
-            Text(device.name)
-                .font(DesignTokens.Typography.rowName)
-                .foregroundStyle(isConnecting
-                    ? DesignTokens.Colors.textSecondary
-                    : DesignTokens.Colors.textPrimary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(device.name)
+                    .font(DesignTokens.Typography.rowName)
+                    .foregroundStyle(isConnecting
+                        ? DesignTokens.Colors.textSecondary
+                        : DesignTokens.Colors.textPrimary)
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(DesignTokens.Typography.rowSubtitle)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Inline error (between name and button)
             if let error = errorMessage {
@@ -39,10 +53,7 @@ struct PairedDeviceRow: View {
             if isConnecting {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(
-                        minWidth: DesignTokens.Dimensions.minTouchTarget,
-                        minHeight: DesignTokens.Dimensions.minTouchTarget
-                    )
+                    .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
             } else {
                 Button("Connect") {
                     onConnect()

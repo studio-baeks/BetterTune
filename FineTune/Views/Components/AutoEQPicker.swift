@@ -19,6 +19,7 @@ struct AutoEQPicker: View {
     var onPreampToggle: (() -> Void)?
     /// When set, the trigger is a labelled field (the unified panel) instead of the wand icon.
     var fieldTitle: String?
+    var fieldWidth: CGFloat = 210
 
     @State private var isExpanded = false
     @State private var isButtonHovered = false
@@ -89,7 +90,7 @@ struct AutoEQPicker: View {
             }
             .padding(.horizontal, DesignTokens.Spacing.sm)
             .padding(.vertical, 4)
-            .frame(width: 210)
+            .frame(width: fieldWidth)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

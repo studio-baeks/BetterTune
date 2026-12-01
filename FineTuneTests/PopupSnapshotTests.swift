@@ -61,7 +61,7 @@ private struct SnapshotScene: View {
                 AlertVolumeRow(
                     controller: AlertVolumeController(read: { 70 }, write: { _ in }),
                     deviceVolumeMonitor: DeviceVolumeMonitor(deviceMonitor: AudioDeviceMonitor(), settingsManager: engine.settingsManager),
-                    devices: devices, boost: .x2, onBoostChange: { _ in },
+                    devices: devices, boost: .x4, onBoostChange: { _ in },
                     eqSettings: EQSettings(), userPresets: [], onEQChange: { _ in },
                     onUserPresetSelected: { _ in }, onSavePreset: { _, _ in },
                     onDeleteUserPreset: { _ in }, onRenameUserPreset: { _, _ in },
@@ -112,8 +112,7 @@ private struct SnapshotScene: View {
                         ) { EmptyView() }
                     }
                 }
-                NewGroupRow(audioEngine: engine, editorTarget: $editorTarget)
-                UnavailableGroupsSection(audioEngine: engine, editorTarget: $editorTarget)
+                GroupsEditSection(audioEngine: engine, editorTarget: $editorTarget)
                 AppEditRow(icon: app.icon, name: app.name, isIgnored: false, isPinned: true,
                            persistenceID: app.persistenceIdentifier, onMove: {}, onTogglePin: {})
             } else {

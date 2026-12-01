@@ -1,6 +1,6 @@
 // FineTune/Views/Rows/AppExpandedPanel.swift
-// The panel under an app or alert row, on the shared panel grid: Output, Boost, EQ with
-// its bands, then Balance, Leveler and Effects. One surface (the row's), no nested card.
+// The panel under an app or alert row, in FineTune's EQ panel style: one recessed card with the Output picker and boost button,
+// the EQ with its bands, then Balance, Leveler and Effects.
 import SwiftUI
 
 struct AppExpandedPanel<Output: View>: View {
@@ -16,16 +16,19 @@ struct AppExpandedPanel<Output: View>: View {
     /// Identifier of the per-app effects (balance, leveler, plugin chain).
     let effectsIdentifier: String
     let effectsOwnerName: String
-    @ViewBuilder let output: Output
+    @ViewBuilder let output: (CGFloat) -> Output
 
     @Environment(\.effectsUI) private var effectsUI
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            PanelRow(label: "Output") { output }
-            PanelRow(label: "Boost") { BoostSelector(level: boost, onChange: onBoostChange) }
-
-            PanelSeparator()
+        PanelCard {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                PanelLabel("Output")
+                Spacer(minLength: DesignTokens.Spacing.sm)
+                output(150)
+                BoostButton(level: boost, onChange: onBoostChange)
+            }
+            .zIndex(1)
 
             EQPanelView(
                 settings: $eq,
@@ -47,11 +50,9 @@ struct AppExpandedPanel<Output: View>: View {
             )
 
             if let effectsUI {
-                PanelSeparator()
-                AppEffectsSection(identifier: effectsIdentifier, name: effectsOwnerName, model: effectsUI)
+                AppEffectsSection(identifier: effectsIdentifier, name: effectsOwnerName, model: effectsUI,
+                                  showsLevelerAndEffects: false)
             }
         }
-        .padding(.top, DesignTokens.Spacing.sm)
-        .padding(.bottom, DesignTokens.Spacing.xs)
     }
 }

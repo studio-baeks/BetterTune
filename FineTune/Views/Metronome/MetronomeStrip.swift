@@ -244,7 +244,10 @@ struct MetronomeTabView: View {
             }
             .font(DesignTokens.Typography.pickerText)
         }
-        .menuStyle(.borderlessButton)
+        // `.borderlessButton` turns the label into a popup button title and moves the chevron
+        // image in front of the text; `.button` + `.plain` draws the label as laid out.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .font(DesignTokens.Typography.pickerText)
         .fixedSize()

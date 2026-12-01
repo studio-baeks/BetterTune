@@ -76,17 +76,7 @@ struct DeviceEffectsPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            PanelRow(label: "EQ") {
-                HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text(groupID == nil ? "Correction and equalizer" : "This member, while the group plays")
-                        .font(DesignTokens.Typography.caption)
-                        .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    Spacer(minLength: 0)
-                    PanelSwitch(isOn: switchBinding)
-                        .help("Turns the correction and the equalizer on or off")
-                }
-            }
+        PanelCard {
             if device?.allowsAutoEQ ?? true {
                 correctionRow
                 if groupID != nil {
@@ -108,17 +98,18 @@ struct DeviceEffectsPanel: View {
                 onSavePreset: { name, eq in settings.createUserPreset(name: name, settings: eq) },
                 onDeleteUserPreset: { id in settings.deleteUserPreset(id: id) },
                 onRenameUserPreset: { id, newName in settings.updateUserPreset(id: id, name: newName) },
-                showsToggle: false,
                 showsBackground: false,
-                usesPanelGrid: true
+                usesPanelGrid: true,
+                panelSwitch: switchBinding
             )
         }
-        .padding(.top, DesignTokens.Spacing.sm)
         .onAppear { eq = readEQ() }
     }
 
     private var correctionRow: some View {
-        PanelRow(label: "Correction") {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            PanelLabel("Correction")
+            Spacer(minLength: DesignTokens.Spacing.sm)
             AutoEQPicker(
                 profileManager: manager,
                 profileName: selection != nil ? correctionName : nil,
@@ -146,7 +137,8 @@ struct DeviceEffectsPanel: View {
                 onCorrectionToggle: { audioEngine.setAutoEQEnabled(for: deviceUID, enabled: $0) },
                 preampEnabled: audioEngine.autoEQPreampEnabled,
                 onPreampToggle: { audioEngine.setAutoEQPreampEnabled(!audioEngine.autoEQPreampEnabled) },
-                fieldTitle: correctionName
+                fieldTitle: correctionName,
+                fieldWidth: 150
             )
         }
     }

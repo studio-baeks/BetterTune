@@ -31,6 +31,12 @@ Third-party components
   Sparkle              https://sparkle-project.org                   MIT license
                        Used for signed automatic updates.
 
+  FluidMenuBarExtra    https://github.com/wadetregaskis/FluidMenuBarExtra
+                       MIT license, copyright (c) 2022 Lukas Romsicki.
+                       Fork of Romsicki's package, vendored in
+                       FineTune/Vendor/FluidMenuBarExtra (with its license file)
+                       for the menu bar popup window.
+
   AutoEQ               https://github.com/jaakkopasanen/AutoEq       MIT license
                        Headphone correction profiles and the ParametricEQ
                        format that BetterTune reads.

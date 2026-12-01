@@ -16,10 +16,27 @@ extension View {
     }
 }
 
-/// Stacked chevrons on an app icon's corner while its boost is above 1x: one for 2x, two
-/// for 3x, three for 4x (the glyph of `BoostChevrons`).
-struct BoostBadge: View {
+/// A "^" with a right-angle apex, stroked (no fill).
+struct BoostChevronShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        return path
+    }
+}
+
+/// macOS-style boost badge on an app icon: an accent circle at the bottom-right corner with
+/// white chevrons (one for 2x, two for 3x, three for 4x). The icon is cut out around the
+/// circle, so it reads on any row background (hover, expanded panel, glass).
+struct BoostBadgeModifier: ViewModifier {
     let level: BoostLevel
+
+    static let diameter: CGFloat = 15
+    static let ring: CGFloat = 2
+    /// The circle's centre sits this far inside the icon's bottom-right corner.
+    static let inset: CGFloat = 4
 
     private var count: Int {
         switch level {
@@ -30,25 +47,54 @@ struct BoostBadge: View {
         }
     }
 
-    var body: some View {
-        if count > 0 {
-            VStack(spacing: -3) {
+    func body(content: Content) -> some View {
+        if count == 0 {
+            content
+        } else {
+            content
+                .mask {
+                    GeometryReader { proxy in
+                        let hole = Self.diameter + Self.ring * 2
+                        Rectangle()
+                            .overlay {
+                                Circle()
+                                    .frame(width: hole, height: hole)
+                                    .position(x: proxy.size.width - Self.inset, y: proxy.size.height - Self.inset)
+                                    .blendMode(.destinationOut)
+                            }
+                            .compositingGroup()
+                    }
+                }
+                .overlay {
+                    GeometryReader { proxy in
+                        badge.position(x: proxy.size.width - Self.inset, y: proxy.size.height - Self.inset)
+                    }
+                }
+                .accessibilityLabel("Volume boost \(level.label)")
+        }
+    }
+
+    private var badge: some View {
+        let chevronWidth: CGFloat = 6.5
+        let gap: CGFloat = 2.6
+        return ZStack {
+            Circle().fill(DesignTokens.Colors.accentPrimary)
+            VStack(spacing: gap - chevronWidth / 2) {
                 ForEach(0..<count, id: \.self) { _ in
-                    Image(systemName: "chevron.compact.up")
-                        .font(.system(size: 11, weight: .heavy))
+                    BoostChevronShape()
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: chevronWidth, height: chevronWidth / 2)
                 }
             }
-            .foregroundStyle(DesignTokens.Colors.accentPrimary)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(Color.white)
-                    .shadow(color: .black.opacity(0.3), radius: 1, y: 0.5)
-            )
-            .offset(x: 5, y: 4)
-            .accessibilityLabel("Volume boost \(level.label)")
         }
+        .frame(width: Self.diameter, height: Self.diameter)
+    }
+}
+
+extension View {
+    /// Boost badge on an app icon (nothing at 1x).
+    func boostBadge(_ level: BoostLevel) -> some View {
+        modifier(BoostBadgeModifier(level: level))
     }
 }
 
@@ -89,5 +135,36 @@ struct RowLevelMeter: View {
     private func stop() {
         timer?.invalidate()
         timer = nil
+    }
+}
+
+// MARK: - Edit-mode columns
+// Every edit-mode row (devices, groups, paired devices, sounds, direct) uses the same columns:
+// [handle 16][number 16][icon 22][name flex][slot 28][slot 28], so icons, names and the
+// right-hand controls (eye, info, pencil, pin, Connect) line up from section to section.
+
+extension DesignTokens.Dimensions {
+    static let editHandleWidth: CGFloat = 16
+    static let editNumberWidth: CGFloat = 16
+    static let editSlot: CGFloat = 28
+}
+
+/// Empty stand-ins for the drag handle and the priority number of rows that have neither.
+struct EditRowLeadSpacer: View {
+    var handle = true
+    var number = true
+
+    var body: some View {
+        if handle { Color.clear.frame(width: DesignTokens.Dimensions.editHandleWidth, height: 1) }
+        if number { Color.clear.frame(width: DesignTokens.Dimensions.editNumberWidth, height: 1) }
+    }
+}
+
+/// One of the two trailing slots of an edit-mode row (empty when `content` is `EmptyView`).
+struct EditRowSlot<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content.frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
     }
 }

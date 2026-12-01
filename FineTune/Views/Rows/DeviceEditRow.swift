@@ -62,7 +62,7 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
-                .frame(width: 16)
+                .frame(width: DesignTokens.Dimensions.editHandleWidth)
 
             EditablePriority(
                 index: priorityIndex,
@@ -95,8 +95,10 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             .accessibilityLabel(isExpanded ? "Collapse device details" : "Expand device details")
 
             hideToggleButton
+                .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
 
             infoButton
+                .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
     }

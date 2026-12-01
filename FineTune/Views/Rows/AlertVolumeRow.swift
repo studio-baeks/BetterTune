@@ -73,7 +73,7 @@ struct AlertVolumeRow: View {
                             .foregroundStyle(Color.white)
                     }
                     .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .boostBadge(boost)
                     .rowIconSlot()
                 Text("Alert Volume")
                     .font(DesignTokens.Typography.rowName)
@@ -110,7 +110,7 @@ struct AlertVolumeRow: View {
                 onRenameUserPreset: onRenameUserPreset,
                 effectsIdentifier: AudioApp.alertSourceIdentifier,
                 effectsOwnerName: "Alert Sounds"
-            ) {
+            ) { width in
                 DevicePicker(
                     devices: devices,
                     deviceIconOverrides: deviceIconOverrides,
@@ -128,7 +128,7 @@ struct AlertVolumeRow: View {
                     onDevicesSelected: { _ in },
                     onSelectFollowDefault: { deviceVolumeMonitor.setSystemFollowDefault() },
                     showModeToggle: false,
-                    triggerWidth: DesignTokens.Dimensions.panelFieldWidth
+                    triggerWidth: width
                 )
                 .help("Where alert sounds play")
             }
