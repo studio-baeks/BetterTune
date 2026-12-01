@@ -19,6 +19,7 @@ final class FluidMenuBarExtraStatusItem: NSObject, NSWindowDelegate {
 
     private var localEventMonitor: EventMonitor?
     private var globalEventMonitor: EventMonitor?
+    private var dismissGate = PopupDismissGate()
 
     var alignment: PopUpAlignment
     var screenClippingBehaviour: ScreenClippingBehaviour {
@@ -141,6 +142,9 @@ final class FluidMenuBarExtraStatusItem: NSObject, NSWindowDelegate {
 
         // Tells the system to persist the menu bar in full screen mode.
         DistributedNotificationCenter.default().post(name: .beginMenuTracking, object: nil)
+        // A fade that is still running from an earlier close must not hide this popup.
+        dismissGate.cancel()
+        window.alphaValue = 1
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -172,6 +176,8 @@ final class FluidMenuBarExtraStatusItem: NSObject, NSWindowDelegate {
     }
     
     func dismissWindow() {
+        // The fade ends in orderOut, which resigns key and comes back here: one dismissal only.
+        guard window.isVisible, let token = dismissGate.begin() else { return }
         // Tells the system to cancel persisting the menu bar in full screen mode.
         DistributedNotificationCenter.default().post(name: .endMenuTracking, object: nil)
 
@@ -182,9 +188,11 @@ final class FluidMenuBarExtraStatusItem: NSObject, NSWindowDelegate {
             window.animator().alphaValue = 0
 
         } completionHandler: { [weak self] in
-            self?.window.orderOut(nil)
-            self?.window.alphaValue = 1
-            self?.setButtonHighlighted(to: false)
+            guard let self, self.dismissGate.generation == token, self.dismissGate.isDismissing else { return }
+            self.window.orderOut(nil)
+            _ = self.dismissGate.finish(token)
+            self.window.alphaValue = 1
+            self.setButtonHighlighted(to: false)
         }
     }
 
@@ -204,44 +212,18 @@ final class FluidMenuBarExtraStatusItem: NSObject, NSWindowDelegate {
         }
 
         let statusItemFrame = statusItemWindow.frame
-        var newFrame = CGRect(origin: statusItemFrame.origin, size: size ?? window.frame.size)
-
-        newFrame.origin.y -= newFrame.height
-
+        let alignmentCode: Int
         switch alignment {
-        case .left:
-            // Note: Offset by window border size to align with highlighted button.
-            newFrame.origin.x -= Metrics.windowBorderSize
-        case .centre:
-            newFrame.origin.x += (statusItemFrame.width / 2) - (newFrame.width / 2)
-        case .right:
-            // Note: Offset by window border size to align with highlighted button.
-            newFrame.origin.x += statusItemFrame.width - newFrame.width + Metrics.windowBorderSize
+        case .left: alignmentCode = -1
+        case .centre: alignmentCode = 0
+        case .right: alignmentCode = 1
         }
-
-        if let screen = statusItemWindow.screen {
-            if newFrame.maxX > screen.visibleFrame.maxX {
-                switch (alignment, screenClippingBehaviour) {
-                case (.left, .reverseAlignment):
-                    newFrame.origin.x = statusItemFrame.maxX - newFrame.width + Metrics.windowBorderSize
-                default:
-                    newFrame.origin.x = screen.visibleFrame.maxX - newFrame.width - Metrics.windowBorderSize
-                }
-            }
-
-            if newFrame.minX < screen.visibleFrame.minX {
-                switch (alignment, screenClippingBehaviour) {
-                case (.right, .reverseAlignment):
-                    newFrame.origin.x = statusItemFrame.minX - Metrics.windowBorderSize
-
-                    if newFrame.maxX > screen.visibleFrame.maxX {
-                        fallthrough
-                    }
-                default:
-                    newFrame.origin.x = screen.visibleFrame.minX + Metrics.windowBorderSize
-                }
-            }
-        }
+        var reverse = false
+        if case .reverseAlignment = screenClippingBehaviour { reverse = true }
+        let newFrame = PopupPlacement.frame(
+            statusItemFrame: statusItemFrame, size: size ?? window.frame.size,
+            alignment: alignmentCode, reverse: reverse,
+            visibleFrame: statusItemWindow.screen?.visibleFrame, border: Metrics.windowBorderSize)
 
         guard newFrame != window.frame else {
             return

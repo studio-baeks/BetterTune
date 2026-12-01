@@ -105,6 +105,13 @@ nonisolated struct CrossfadeState: @unchecked Sendable {
         secondarySamplesProcessed >= Self.minimumWarmupSamples
     }
 
+    /// After the warmup/fade wait ends (possibly by timeout): may the secondary replace the primary?
+    /// Only when it finished the fade or at least rendered its warmup; a secondary whose IO proc
+    /// never ran (slow USB or Bluetooth start) would leave the app silent.
+    var shouldPromoteAfterWait: Bool {
+        isCrossfadeComplete || isWarmupComplete
+    }
+
     /// Checks if the crossfade animation is complete (progress reached 1.0)
     var isCrossfadeComplete: Bool {
         progress >= 1.0

@@ -64,7 +64,7 @@ struct SettingsJSONTests {
         #expect(decoded.version == 9)
         #expect(decoded.appVolumes.isEmpty)
         #expect(decoded.appMutes.isEmpty)
-        #expect(decoded.systemSoundsFollowsDefault == true)
+        #expect(decoded.systemSoundsFollowsDefault == nil)
         #expect(decoded.autoEQPreampEnabled == true)
         #expect(decoded.hiddenOutputDeviceUIDs.isEmpty)
         #expect(decoded.hiddenInputDeviceUIDs.isEmpty)
@@ -479,5 +479,32 @@ struct PopupSectionVisibilityTests {
         second.setAppsSectionVisible(false)
         second.flushSync()
         #expect(!SettingsManager(directory: dir).isAppsSectionVisible)
+    }
+}
+
+
+@Suite("SettingsManager — lenient dictionary decoding")
+@MainActor
+struct LenientDictionaryDecodingTests {
+    @Test("One bad dictionary entry keeps the rest and backs up the original file")
+    func badEntryKeepsRestAndBacksUp() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json = #"{"version":19,"deviceEQSettings":{"good":{"bandGains":[3,0,0,0,0,0,0,0,0,0],"isEnabled":true},"bad":{"bandGains":"oops"}},"deviceVolumeTierOverride":{"a":"software","b":"futureTier"}}"#
+        let original = Data(json.utf8)
+        try original.write(to: dir.appendingPathComponent("settings.json"))
+
+        let manager = SettingsManager(directory: dir)
+
+        #expect(manager.deviceEQ(for: "good").bandGains.first == 3)
+        #expect(manager.deviceEQ(for: "bad").bandGains.first != 3)
+        #expect(manager.getDeviceVolumeTierOverride(for: "a") != nil)
+        #expect(manager.getDeviceVolumeTierOverride(for: "b") == nil)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        let backups = files.filter { $0.hasPrefix("settings.backup") }
+        #expect(backups.count == 1)
+        if let name = backups.first {
+            #expect(try Data(contentsOf: dir.appendingPathComponent(name)) == original)
+        }
     }
 }

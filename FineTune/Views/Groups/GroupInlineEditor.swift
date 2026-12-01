@@ -24,7 +24,7 @@ struct GroupInlineEditor: View {
         audioEngine.deviceMonitor.device(for: uid)?.name
             ?? audioEngine.deviceDisplayName(for: uid)
             ?? GroupDeviceNames.name(for: uid)
-            ?? "Disconnected device"
+            ?? String(localized: "Disconnected device")
     }
 
     private var rows: [DeviceRow] {
@@ -115,7 +115,8 @@ struct GroupInlineEditor: View {
     }
 
     private func save() {
-        if let group = draft.makeGroup() { onSave(group) }
+        let latest = audioEngine.outputGroups.first { $0.id == draft.id }
+        if let group = draft.makeGroup(merging: latest) { onSave(group) }
     }
 
     private func deviceRow(_ row: DeviceRow) -> some View {
@@ -155,7 +156,7 @@ struct GroupInlineEditor: View {
         .frame(minHeight: 24)
     }
 
-    private func optionRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func optionRow<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         HStack {
             Text(title)
                 .font(DesignTokens.Typography.caption)

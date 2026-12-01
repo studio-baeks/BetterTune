@@ -36,6 +36,9 @@ final class AutoEQProfileManager {
             profiles[profile.id] = profile
         }
 
+        // A background refresh of a stale cache replaces the catalog after the first index.
+        self.fetcher.onCatalogUpdated = { [weak self] in self?.rebuildSearchIndex() }
+
         // Load catalog from cache/GitHub
         Task { @MainActor in
             await self.fetcher.loadCatalog()

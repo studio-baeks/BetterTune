@@ -26,17 +26,17 @@ nonisolated enum TestSignalKind: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .clickTrain: "Clicks"
-        case .alternatingClicks: "Alternating"
-        case .pinkNoise: "Pink noise"
+        case .clickTrain: String(localized: "Clicks")
+        case .alternatingClicks: String(localized: "Alternating")
+        case .pinkNoise: String(localized: "Pink noise")
         }
     }
 
     var detail: String {
         switch self {
-        case .clickTrain: "Clicks on all devices at once. Adjust until they sound like one."
-        case .alternatingClicks: "One click per device, in turn. Listen for gaps and overlaps."
-        case .pinkNoise: "Mono noise on all devices. It hisses when misaligned and focuses to one point when aligned."
+        case .clickTrain: String(localized: "Clicks on all devices at once. Adjust until they sound like one.")
+        case .alternatingClicks: String(localized: "One click per device, in turn. Listen for gaps and overlaps.")
+        case .pinkNoise: String(localized: "Mono noise on all devices. It hisses when misaligned and focuses to one point when aligned.")
         }
     }
 
@@ -342,13 +342,17 @@ nonisolated final class BusTestSignalRenderer: @unchecked Sendable {
 nonisolated private final class TestSignalSession: @unchecked Sendable {
     let renderer: TestSignalRenderer
     var resources: TapResources
+    /// Lane device UIDs (aggregates flattened to their sub-devices, streamless devices dropped).
     let deviceUIDs: [String]
+    /// The group members the session was started for, before flattening.
+    let memberUIDs: [String]
     let startedAt: Date
 
-    init(renderer: TestSignalRenderer, resources: TapResources, deviceUIDs: [String]) {
+    init(renderer: TestSignalRenderer, resources: TapResources, deviceUIDs: [String], memberUIDs: [String]) {
         self.renderer = renderer
         self.resources = resources
         self.deviceUIDs = deviceUIDs
+        self.memberUIDs = memberUIDs
         startedAt = Date()
     }
 
@@ -399,12 +403,12 @@ final class TestSignalPlayer {
 
         let connected = connectedMembers(of: group, engine: engine)
         guard !connected.isEmpty else {
-            lastError = "None of this group's devices are connected."
+            lastError = String(localized: "None of this group's devices are connected.")
             restoreMaster()
             return
         }
         guard connected.count >= kind.minimumMembers else {
-            lastError = "Alternating clicks need at least two connected devices."
+            lastError = String(localized: "Alternating clicks need at least two connected devices.")
             restoreMaster()
             return
         }
@@ -418,18 +422,22 @@ final class TestSignalPlayer {
             }) {
                 busRenderer = renderer
                 busStartedAt = Date()
+                // A stop scheduled by the previous bus tone's teardown must not kill this one.
+                busStopToken += 1
                 installTerminationObserver()
                 activeKind = kind
                 activeGroupID = group.id
                 secondsRemaining = Int(Self.maxDuration)
                 startTicking(groupID: group.id)
+                // A duck left by an aggregate test would silence the bus-fed tone.
+                restoreMaster()
                 logger.info("Test signal \(kind.rawValue, privacy: .public) on the group bus")
                 return
             }
         }
 
         do {
-            let session = try makeSession(kind: kind, deviceUIDs: connected, engine: engine)
+            let session = try makeSession(kind: kind, group: group, deviceUIDs: connected, engine: engine)
             self.session = session
         } catch {
             logger.error("Test signal failed to start: \(error.localizedDescription, privacy: .public)")
@@ -456,6 +464,14 @@ final class TestSignalPlayer {
         tearDown(restoreMaster: true)
     }
 
+    /// Bumped whenever a new bus tone starts, which invalidates stops scheduled by earlier teardowns.
+    private var busStopToken = 0
+
+    /// Whether a deferred bus stop may still run: no newer bus tone has started since it was scheduled.
+    static func deferredBusStopApplies(scheduled: Int, current: Int, busActive: Bool) -> Bool {
+        scheduled == current && !busActive
+    }
+
     private func tearDown(restoreMaster shouldRestore: Bool) {
         tickTask?.cancel()
         tickTask = nil
@@ -469,8 +485,14 @@ final class TestSignalPlayer {
             busStartedAt = nil
             renderer.requestStop()
             // Let the 10 ms fade-out reach the lanes before the source stops.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak engine] in
-                MainActor.assumeIsolated { engine?.stopBusInternal() }
+            let token = busStopToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak engine] in
+                MainActor.assumeIsolated {
+                    guard let self,
+                          Self.deferredBusStopApplies(scheduled: token, current: self.busStopToken,
+                                                      busActive: self.busRenderer != nil) else { return }
+                    engine?.stopBusInternal()
+                }
             }
         }
         if let session {
@@ -529,7 +551,7 @@ final class TestSignalPlayer {
             }
             secondsRemaining = max(0, Int((Self.maxDuration - elapsed).rounded(.up)))
             if !engine.outputGroups.contains(where: { $0.id == groupID }) {
-                lastError = "The group was removed."
+                lastError = String(localized: "The group was removed.")
                 stop()
             }
             return
@@ -543,26 +565,32 @@ final class TestSignalPlayer {
         secondsRemaining = max(0, Int((Self.maxDuration - elapsed).rounded(.up)))
 
         guard let group = engine.outputGroups.first(where: { $0.id == groupID }) else {
-            lastError = "The group was removed."
+            lastError = String(localized: "The group was removed.")
             stop()
             return
         }
         let connected = connectedMembers(of: group, engine: engine)
         let expected = session.deviceUIDs
-        if Set(connected) != Set(expected) {
-            lastError = "A device was connected or disconnected."
+        if Self.membershipChanged(connected: connected, sessionMembers: session.memberUIDs) {
+            lastError = String(localized: "A device was connected or disconnected.")
             stop()
             return
         }
 
         // Follow live edits (delay, trim, channel, polarity, mute, solo, EQ).
-        let map = engine.laneSettingsMap(for: -1, deviceUIDs: expected)
+        let map = engine.laneSettingsMap(for: -1, deviceUIDs: expected, group: group)
         guard map != lastLaneMap else { return }
         lastLaneMap = map
         session.renderer.lanes.apply { map[$0] ?? .neutral }
     }
 
     // MARK: Aggregate
+
+    /// Whether the group's connected members differ from those the session started with.
+    /// Compared as members, not lane UIDs: an aggregate member is flattened into sub-devices.
+    nonisolated static func membershipChanged(connected: [String], sessionMembers: [String]) -> Bool {
+        Set(connected) != Set(sessionMembers)
+    }
 
     /// Connected members, clock device first, then group order.
     private func connectedMembers(of group: OutputGroup, engine: AudioEngine) -> [String] {
@@ -574,7 +602,7 @@ final class TestSignalPlayer {
         return [clock] + connected.filter { $0 != clock }
     }
 
-    private func makeSession(kind: TestSignalKind, deviceUIDs requested: [String], engine: AudioEngine) throws -> TestSignalSession {
+    private func makeSession(kind: TestSignalKind, group: OutputGroup, deviceUIDs requested: [String], engine: AudioEngine) throws -> TestSignalSession {
         func deviceID(_ uid: String) -> AudioDeviceID? {
             if let id = engine.deviceMonitor.device(for: uid)?.id { return id }
             guard let all = try? AudioObjectID.readDeviceList() else { return nil }
@@ -589,7 +617,7 @@ final class TestSignalPlayer {
         )
         let uids = plan.subDeviceUIDs
         guard let clockID = deviceID(plan.clockDeviceUID) else {
-            throw TestSignalError.message("The clock device is unavailable.")
+            throw TestSignalError.message(String(localized: "The clock device is unavailable."))
         }
 
         // Drift-correct only members that do not share the clock's hardware domain.
@@ -622,14 +650,14 @@ final class TestSignalPlayer {
         var aggID: AudioObjectID = .unknown
         let createErr = AudioHardwareCreateAggregateDevice(description as CFDictionary, &aggID)
         guard createErr == noErr else {
-            throw TestSignalError.message("Could not create the test device (error \(createErr)).")
+            throw TestSignalError.message(String(localized: "Could not create the test device (error \(createErr))."))
         }
         resources.aggregateDeviceID = aggID
         CrashGuard.trackDevice(aggID)
 
         do {
             guard aggID.waitUntilReady(timeout: 2.0) else {
-                throw TestSignalError.message("The test device did not become ready.")
+                throw TestSignalError.message(String(localized: "The test device did not become ready."))
             }
 
             let sampleRate = (try? aggID.readNominalSampleRate()) ?? (try? clockID.readNominalSampleRate()) ?? 48_000
@@ -639,13 +667,13 @@ final class TestSignalPlayer {
                 preferredStereo: { deviceID($0)?.preferredStereoChannelIndices() ?? (0, 1) }
             )
             guard !layout.lanes.isEmpty else {
-                throw TestSignalError.message("The group's devices have no stereo outputs.")
+                throw TestSignalError.message(String(localized: "The group's devices have no stereo outputs."))
             }
             if !layout.matches(bufferChannelCounts: aggID.outputStreamChannelCounts()) {
                 logger.warning("Test lane layout does not match the aggregate's streams; some devices may stay silent")
             }
 
-            let map = engine.laneSettingsMap(for: -1, deviceUIDs: layout.lanes.map(\.deviceUID))
+            let map = engine.laneSettingsMap(for: -1, deviceUIDs: layout.lanes.map(\.deviceUID), group: group)
             let frameSize = aggID.readBufferFrameSize()
             let maxFrames = min(16_384, max(4_096, Int(frameSize) * 2))
             let lanes = LaneSet(layout: layout, sampleRate: sampleRate, settings: { map[$0] ?? .neutral }, maxFrames: maxFrames)
@@ -658,15 +686,15 @@ final class TestSignalPlayer {
                 renderer.render(into: outOutputData)
             }
             guard ioErr == noErr else {
-                throw TestSignalError.message("Could not create the test IO proc (error \(ioErr)).")
+                throw TestSignalError.message(String(localized: "Could not create the test IO proc (error \(ioErr))."))
             }
             Self.disableAllInputStreams(aggregateID: aggID, procID: resources.deviceProcID, logger: logger)
 
             let startErr = AudioDeviceStart(aggID, resources.deviceProcID)
             guard startErr == noErr else {
-                throw TestSignalError.message("Could not start the test device (error \(startErr)).")
+                throw TestSignalError.message(String(localized: "Could not start the test device (error \(startErr))."))
             }
-            return TestSignalSession(renderer: renderer, resources: resources, deviceUIDs: layout.lanes.map(\.deviceUID))
+            return TestSignalSession(renderer: renderer, resources: resources, deviceUIDs: layout.lanes.map(\.deviceUID), memberUIDs: requested)
         } catch {
             resources.destroy()
             throw error

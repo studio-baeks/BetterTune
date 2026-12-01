@@ -10,6 +10,12 @@ protocol OutputGroupControlling: AnyObject {
     func isOutputGroupAvailable(_ group: OutputGroup) -> Bool
     @discardableResult func activateOutputGroup(_ id: UUID) -> Bool
     func deactivateOutputGroup()
+    /// The group most recently turned on from anywhere (shortcut, popup, URL) this session.
+    var lastActiveOutputGroupID: UUID? { get }
+}
+
+extension OutputGroupControlling {
+    var lastActiveOutputGroupID: UUID? { nil }
 }
 
 extension AudioEngine: OutputGroupControlling {}

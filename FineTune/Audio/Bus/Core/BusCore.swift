@@ -83,6 +83,8 @@ nonisolated final class BusCore: @unchecked Sendable {
     let internalToken: UInt64 = BusCore.nextToken()
     /// One bit per lane: the device is gone, the lane is skipped (output stays zero).
     private let deadLanes = Atomic<UInt32>(0)
+    /// 0 planned, 1 cancelled (the controller gave up waiting), 2 copying on the old audio thread.
+    private let transplantState = Atomic<UInt32>(0)
 
     private static let tokenCounter = Atomic<UInt64>(0)
     private static func nextToken() -> UInt64 { tokenCounter.add(1, ordering: .relaxed).newValue }
@@ -229,7 +231,7 @@ nonisolated final class BusCore: @unchecked Sendable {
     }
 
     /// Generation gate for the whole bus (0 warm-up silent, 1 live), ramped in the master.
-    func setGate(_ gate: Float) { master.setGate(gate) }
+    func setGate(_ gate: Float, snap: Bool = false) { master.setGate(gate, snap: snap) }
 
     // MARK: - Main thread: AU chains and PDC
 
@@ -293,6 +295,13 @@ nonisolated final class BusCore: @unchecked Sendable {
         for (i, lane) in lanes.enumerated() { laneSource[i] = old.laneIndex[lane.deviceUID] ?? -1 }
         restPaired = restStrip != nil && old.restStrip != nil
         plannedOld = ObjectIdentifier(old)
+        transplantState.store(0, ordering: .releasing)
+    }
+
+    /// Main thread: gives up a requested transplant so a late command on the old audio thread
+    /// becomes a no-op. False when the copy already started: keep waiting for its done event.
+    func cancelTransplant() -> Bool {
+        transplantState.compareExchange(expected: 0, desired: 1, ordering: .acquiringAndReleasing).exchanged
     }
 
     /// Asks `old`'s audio thread (one mailbox command, handled inside its callback) to copy its
@@ -315,6 +324,7 @@ nonisolated final class BusCore: @unchecked Sendable {
     /// Runs the planned copy. Called on `old`'s audio thread (mailbox command) or directly.
     fileprivate func executeTransplant(from old: BusCore) {
         guard plannedOld == ObjectIdentifier(old) else { return }
+        guard transplantState.compareExchange(expected: 0, desired: 2, ordering: .acquiringAndReleasing).exchanged else { return }
         var i = 0
         while i < stripCount {
             let source = stripSource[i]

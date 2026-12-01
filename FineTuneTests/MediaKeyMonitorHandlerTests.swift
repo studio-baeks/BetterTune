@@ -67,6 +67,27 @@ struct MediaKeyMonitorHandlerTests {
         return (monitor, hud, popup, settings)
     }
 
+    // MARK: - Unmute on the software tier
+
+    @Test("volume-up from muted resumes from the restored volume, not a single step from zero")
+    func volumeUpFromMutedSoftware() {
+        let (monitor, _, _, _) = makeMonitor()
+        var volume: Float = 0
+        var written: Float?
+        monitor.handleCore(
+            event: .volumeUp(isRepeat: false),
+            deviceID: 1,
+            tier: .software,
+            deviceName: "HDMI",
+            currentVolume: 0,
+            currentMute: true,
+            setVolume: { _, v in written = v; volume = v },
+            setMute: { _, muted in if !muted { volume = 0.36 } },   // software unmute restores the saved volume
+            readVolume: { _ in volume }
+        )
+        #expect((written ?? 0) >= 0.36)
+    }
+
     // MARK: - Volume step arithmetic
 
     @Test("volumeUp on software tier steps in slider domain (x² taper)")

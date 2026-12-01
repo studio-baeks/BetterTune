@@ -61,7 +61,7 @@ nonisolated final class AUOffloadPipeline: @unchecked Sendable {
     ///   - context: the plugin's render context. After `init` only the worker touches it.
     ///   - startsThread: false lets a test drive the worker with `runPending()`.
     ///   - workgroup: the bus IO workgroup the worker joins (design 9.6), if known.
-    init(context: OpaquePointer, maxFrames: Int, startsThread: Bool = true, workgroup: WorkGroup? = nil) {
+    init(context: OpaquePointer, maxFrames: Int, startsThread: Bool = true, workgroup: IOWorkgroup? = nil) {
         self.context = context
         self.maxFrames = maxFrames
         let slots = Self.slotCount
@@ -170,14 +170,14 @@ nonisolated final class AUOffloadPipeline: @unchecked Sendable {
 
     // MARK: Worker
 
-    private func runLoop(workgroup: WorkGroup?) {
-        let token = workgroup?.join()
+    private func runLoop(workgroup: IOWorkgroup?) {
+        let leave = workgroup?.joinCurrentThread()
         while !stopRequested.load(ordering: .sequentiallyConsistent) {
             runPending()
             let wait = mach_timespec_t(tv_sec: 0, tv_nsec: Self.idleWakeNanoseconds)
             semaphore_timedwait(wakeSemaphore, wait)
         }
-        if let workgroup, let token { workgroup.leave(token: token) }
+        leave?()
         exited.store(true, ordering: .sequentiallyConsistent)
         semaphore_signal(exitSemaphore)
     }

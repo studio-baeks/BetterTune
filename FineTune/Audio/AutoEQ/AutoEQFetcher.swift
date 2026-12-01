@@ -23,18 +23,31 @@ final class AutoEQFetcher {
 
     // MARK: - Cache Paths
 
-    private static var cacheDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("BetterTune")
+    private let cacheDirectory: URL
+    private let dataLoader: (URL) async throws -> (Data, URLResponse)
+
+    /// Called after a background refresh replaced the catalog (so search can be reindexed).
+    var onCatalogUpdated: (() -> Void)?
+
+    init(cacheDirectory: URL? = nil,
+         dataLoader: ((URL) async throws -> (Data, URLResponse))? = nil) {
+        self.cacheDirectory = cacheDirectory
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+                .appendingPathComponent("BetterTune")
+        self.dataLoader = dataLoader ?? { try await URLSession.shared.data(from: $0) }
     }
 
-    private static var catalogCacheURL: URL {
+    private var catalogCacheURL: URL {
         cacheDirectory.appendingPathComponent("autoeq-catalog.json")
     }
 
-    private static var fetchedProfilesDirectory: URL {
+    private var fetchedProfilesDirectory: URL {
         cacheDirectory.appendingPathComponent("AutoEQ").appendingPathComponent("fetched")
     }
+
+    /// A parsed index smaller than this is treated as a bad response (captive portal,
+    /// format change), never as the catalog.
+    static let minimumPlausibleCatalogSize = 100
 
     /// Source priority for deduplication (lower index = preferred).
     private static let sourcePriority = [
@@ -71,23 +84,35 @@ final class AutoEQFetcher {
     func refreshCatalogFromGitHub() async {
         catalogState = .loading
         do {
-            let (data, response) = try await URLSession.shared.data(from: Self.indexURL)
+            let (data, response) = try await dataLoader(Self.indexURL)
             guard let httpResponse = response as? HTTPURLResponse,
                   httpResponse.statusCode == 200 else {
-                catalogState = .error("Failed to fetch catalog")
+                catalogState = .error(String(localized: "Failed to fetch catalog"))
                 logger.error("Catalog fetch returned non-200 status")
                 return
             }
 
             guard let text = String(data: data, encoding: .utf8) else {
-                catalogState = .error("Invalid catalog data")
+                catalogState = .error(String(localized: "Invalid catalog data"))
                 return
             }
 
             let entries = Self.parseIndexMarkdown(text)
 
+            // Keep the good catalog when the response is not a real index.
+            guard entries.count >= Self.minimumPlausibleCatalogSize else {
+                logger.error("Catalog fetch returned only \(entries.count) entries; ignoring")
+                if catalog.isEmpty {
+                    catalogState = .error(String(localized: "Empty catalog"))
+                } else {
+                    catalogState = .loaded
+                }
+                return
+            }
+
             catalog = entries
             catalogState = .loaded
+            onCatalogUpdated?()
             logger.info("Fetched \(entries.count) catalog entries from GitHub")
 
             // Cache to disk
@@ -95,7 +120,7 @@ final class AutoEQFetcher {
         } catch {
             // Keep existing cached catalog if we have one
             if catalog.isEmpty {
-                catalogState = .error("Network error: \(error.localizedDescription)")
+                catalogState = .error(String(localized: "Network error: \(error.localizedDescription)"))
             }
             logger.error("Catalog fetch failed: \(error.localizedDescription)")
         }
@@ -122,7 +147,7 @@ final class AutoEQFetcher {
             throw FetchError.invalidURL
         }
 
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await dataLoader(url)
         guard let httpResponse = response as? HTTPURLResponse,
               httpResponse.statusCode == 200 else {
             throw FetchError.profileNotFound(entry.name)
@@ -160,39 +185,39 @@ final class AutoEQFetcher {
 
     /// Check if a profile is already cached locally.
     func hasCachedProfile(id: String) -> Bool {
-        let file = Self.fetchedProfilesDirectory.appendingPathComponent("\(id).txt")
+        let file = fetchedProfilesDirectory.appendingPathComponent("\(id).txt")
         return FileManager.default.fileExists(atPath: file.path)
     }
 
     // MARK: - INDEX.md Parsing
 
     /// Parse INDEX.md markdown into catalog entries with deduplication.
-    /// Keeps the highest-priority source for each headphone name.
+    /// Keeps the highest-priority source for each catalog id (slug), so ids stay unique.
     static func parseIndexMarkdown(_ text: String) -> [AutoEQCatalogEntry] {
         // Pattern: - [Name](./relative/path) by Source
         // or:      - [Name](./relative/path) by Source on Rig
         let lines = text.components(separatedBy: .newlines)
 
-        // name → (entry, priority)
-        var bestByName: [String: (entry: AutoEQCatalogEntry, priority: Int)] = [:]
-        bestByName.reserveCapacity(lines.count)
+        // id → (entry, priority)
+        var bestByID: [String: (entry: AutoEQCatalogEntry, priority: Int)] = [:]
+        bestByID.reserveCapacity(lines.count)
 
         for line in lines {
             guard let entry = parseCatalogLine(line) else { continue }
 
-            let normalizedName = entry.name.lowercased()
+            let key = entry.id
             let priority = sourcePriorityIndex(entry.measuredBy)
 
-            if let existing = bestByName[normalizedName] {
+            if let existing = bestByID[key] {
                 if priority < existing.priority {
-                    bestByName[normalizedName] = (entry, priority)
+                    bestByID[key] = (entry, priority)
                 }
             } else {
-                bestByName[normalizedName] = (entry, priority)
+                bestByID[key] = (entry, priority)
             }
         }
 
-        return bestByName.values
+        return bestByID.values
             .map(\.entry)
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -258,11 +283,16 @@ final class AutoEQFetcher {
     // MARK: - Catalog Cache
 
     private func loadCatalogFromCache() -> [AutoEQCatalogEntry]? {
-        let url = Self.catalogCacheURL
+        let url = catalogCacheURL
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
             let data = try Data(contentsOf: url)
-            return try JSONDecoder().decode([AutoEQCatalogEntry].self, from: data)
+            let decoded = try JSONDecoder().decode([AutoEQCatalogEntry].self, from: data)
+            guard decoded.count >= Self.minimumPlausibleCatalogSize else {
+                logger.warning("Ignoring implausible catalog cache with \(decoded.count) entries")
+                return nil
+            }
+            return decoded
         } catch {
             logger.warning("Failed to load catalog cache: \(error.localizedDescription)")
             return nil
@@ -270,7 +300,7 @@ final class AutoEQFetcher {
     }
 
     private func saveCatalogToCache(_ entries: [AutoEQCatalogEntry]) {
-        let url = Self.catalogCacheURL
+        let url = catalogCacheURL
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(entries)
@@ -281,7 +311,7 @@ final class AutoEQFetcher {
     }
 
     private func isCatalogCacheStale() -> Bool {
-        let url = Self.catalogCacheURL
+        let url = catalogCacheURL
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let modified = attrs[.modificationDate] as? Date else {
             return true
@@ -292,7 +322,7 @@ final class AutoEQFetcher {
     // MARK: - Profile Cache
 
     private func cacheProfileText(_ text: String, id: String) {
-        let dir = Self.fetchedProfilesDirectory
+        let dir = fetchedProfilesDirectory
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let file = dir.appendingPathComponent("\(id).txt")
@@ -303,7 +333,7 @@ final class AutoEQFetcher {
     }
 
     private func loadCachedProfile(id: String, name: String, measuredBy: String) -> AutoEQProfile? {
-        let file = Self.fetchedProfilesDirectory.appendingPathComponent("\(id).txt")
+        let file = fetchedProfilesDirectory.appendingPathComponent("\(id).txt")
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         guard let profile = AutoEQParser.parse(text: text, name: name, source: .fetched, id: id) else { return nil }
         return AutoEQProfile(
@@ -327,10 +357,10 @@ final class AutoEQFetcher {
 
         var errorDescription: String? {
             switch self {
-            case .invalidURL: return "Invalid profile URL"
-            case .profileNotFound(let name): return "Profile not found: \(name)"
-            case .invalidData: return "Invalid profile data"
-            case .parseFailed(let name): return "Failed to parse profile: \(name)"
+            case .invalidURL: return String(localized: "Invalid profile URL")
+            case .profileNotFound(let name): return String(localized: "Profile not found: \(name)")
+            case .invalidData: return String(localized: "Invalid profile data")
+            case .parseFailed(let name): return String(localized: "Failed to parse profile: \(name)")
             }
         }
     }

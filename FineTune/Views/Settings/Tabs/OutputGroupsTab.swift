@@ -47,7 +47,7 @@ struct OutputGroupsTab: View {
             Button("Delete Group", role: .destructive) { delete(id) }
             Button("Cancel", role: .cancel) {}
         } message: { id in
-            Text("\"\(groups.first { $0.id == id }?.name ?? "This group")\" will be removed. Your devices are not affected.")
+            Text("\"\(groups.first { $0.id == id }?.name ?? String(localized: "This group"))\" will be removed. Your devices are not affected.")
         }
     }
 

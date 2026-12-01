@@ -33,6 +33,8 @@ protocol URLHandlerEngine {
     func setSystemOutput(deviceUID: String) -> Bool
     /// Turns the active group off and picks the highest-priority connected output device.
     func setSystemOutputToPriorityDefault() -> Bool
+    /// True when an output device with this UID is currently connected.
+    func isOutputDeviceConnected(uid: String) -> Bool
 }
 
 /// How a `set-volumes` percentage maps onto app gain and boost tier.
@@ -54,6 +56,10 @@ extension AudioEngine {
     func setSystemOutput(deviceUID: String) -> Bool {
         guard let device = deviceMonitor.device(for: deviceUID), device.id.isDeviceAlive() else { return false }
         return setDefaultOutputDevice(device.id)
+    }
+
+    func isOutputDeviceConnected(uid: String) -> Bool {
+        deviceMonitor.device(for: uid) != nil
     }
 
     func setSystemOutputToPriorityDefault() -> Bool {
@@ -302,13 +308,20 @@ final class URLHandler {
     /// Set output device for an app
     /// URL format: bettertune://set-device?app=com.a&device=<deviceUID>
     private func handleSetDevice(queryItems: [URLQueryItem]) {
-        guard let appIdentifier = queryItems.first(where: { $0.name == "app" })?.value else {
+        guard let appIdentifier = value(of: "app", in: queryItems) else {
             logger.error("set-device: missing app parameter")
             return
         }
 
-        guard let deviceUID = queryItems.first(where: { $0.name == "device" })?.value else {
+        guard let deviceUID = value(of: "device", in: queryItems) else {
             logger.error("set-device: missing device parameter")
+            return
+        }
+
+        // A route to a device that is not connected would be persisted and shown as pinned
+        // while the tap stays where it was.
+        guard audioEngine.isOutputDeviceConnected(uid: deviceUID) else {
+            logger.warning("set-device: device not connected '\(deviceUID)'")
             return
         }
 
@@ -332,6 +345,7 @@ final class URLHandler {
             // Reset all active apps to 100% and unmute
             let apps = audioEngine.apps
             for app in apps {
+                audioEngine.setBoost(for: app, to: .x1)
                 audioEngine.setVolume(for: app, to: 1.0)
                 audioEngine.setMute(for: app, to: false)
             }
@@ -339,10 +353,12 @@ final class URLHandler {
         } else {
             for identifier in identifiers {
                 if let app = findApp(by: identifier) {
+                    audioEngine.setBoost(for: app, to: .x1)
                     audioEngine.setVolume(for: app, to: 1.0)
                     audioEngine.setMute(for: app, to: false)
                     logger.info("Reset \(app.name) to 100% (unmuted)")
                 } else {
+                    audioEngine.setBoostForInactive(identifier: identifier, to: .x1)
                     audioEngine.setVolumeForInactive(identifier: identifier, to: 1.0)
                     audioEngine.setMuteForInactive(identifier: identifier, to: false)
                     logger.info("Reset inactive app \(identifier) to 100% (unmuted)")

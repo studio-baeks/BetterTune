@@ -24,6 +24,15 @@ struct AppStatusNoteTests {
         #expect(AppStatusNote.interfaceWarning(transport: .bluetooth, hasInputs: true, bufferFrames: 512, sampleRate: 44_100) == nil)
     }
 
+    @Test("with several interfaces the biggest added latency is shown")
+    func largestLatencyWins() {
+        let small = AppStatusNote.interfaceWarning(transport: .usb, hasInputs: true, bufferFrames: 64, sampleRate: 48_000)
+        let big = AppStatusNote.interfaceWarning(transport: .usb, hasInputs: true, bufferFrames: 512, sampleRate: 48_000)
+        let unknown = AppStatusNote.interfaceWarning(transport: .usb, hasInputs: true, bufferFrames: 0, sampleRate: 48_000)
+        #expect(AppStatusNote.largestLatency([small, big, unknown].compactMap { $0 }) == big)
+        #expect(AppStatusNote.largestLatency([]) == nil)
+    }
+
     @Test("unknown buffer or rate still warns, without a number")
     func unknownTiming() {
         #expect(AppStatusNote.interfaceWarning(transport: .usb, hasInputs: true, bufferFrames: 0, sampleRate: 48_000)?.text == "Through BetterTune · adds latency")

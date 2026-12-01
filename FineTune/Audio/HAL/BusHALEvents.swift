@@ -117,8 +117,11 @@ nonisolated final class BusHALEventSource: @unchecked Sendable {
         let current = currentDevices()
         let (lost, found, oldTokens): (Set<String>, [String: AudioObjectID], [HALListenerToken]) = state.withLock { s in
             guard s.running else { return ([], [:], []) }
-            let lost = Set(s.known.keys).subtracting(current.keys)
-            let found = current.filter { s.known[$0.key] == nil }
+            // A uid that came back with another object id between two notifications was lost
+            // and found again: its rate listener is bound to the dead object.
+            let reenumerated = Set(current.filter { s.known[$0.key] != nil && s.known[$0.key] != $0.value }.keys)
+            let lost = Set(s.known.keys).subtracting(current.keys).union(reenumerated)
+            let found = current.filter { s.known[$0.key] == nil || reenumerated.contains($0.key) }
             let tokens = lost.compactMap { s.rateTokens.removeValue(forKey: $0) }
             s.known = current
             return (lost, found, tokens)

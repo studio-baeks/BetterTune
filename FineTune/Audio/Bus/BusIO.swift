@@ -20,6 +20,7 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
     private let lastFrames = Atomic<Int>(0)
     private let suspendedFlag = Atomic<Bool>(false)
     private let suspendedBeats = Atomic<Int>(0)
+    private let resumeGrace = Atomic<Int>(0)
 
     init(core: BusCore, sampleRate: Double) {
         self.core = core
@@ -35,14 +36,27 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
     var silentRunSeconds: Double { Double(silentRunFrames) / max(sampleRate, 1) }
 
     /// Idle suspension (CaptureIdleSuspender) stopped or restarted this generation's IO.
-    func setSuspended(_ on: Bool) { suspendedFlag.store(on, ordering: .relaxed) }
+    /// After a resume the first callback may take a while (a sleeping Bluetooth or USB device),
+    /// so the sentinel keeps getting synthetic beats until it arrives or `Self.resumeGraceLooks` pass.
+    static let resumeGraceLooks = 20
+
+    func setSuspended(_ on: Bool) {
+        let was = suspendedFlag.exchange(on, ordering: .relaxed)
+        if was && !on { resumeGrace.store(Self.resumeGraceLooks, ordering: .relaxed) }
+        if on { resumeGrace.store(0, ordering: .relaxed) }
+    }
     var isSuspended: Bool { suspendedFlag.load(ordering: .relaxed) }
 
     /// What the sentinel watches: the block count, plus one extra beat per look while IO is
     /// suspended, so a generation that is stopped on purpose never reads as frozen. Sentinel
     /// thread only.
     func heartbeat() -> Int {
-        if suspendedFlag.load(ordering: .relaxed) { suspendedBeats.wrappingAdd(1, ordering: .relaxed) }
+        if suspendedFlag.load(ordering: .relaxed) {
+            suspendedBeats.wrappingAdd(1, ordering: .relaxed)
+        } else if resumeGrace.load(ordering: .relaxed) > 0 {
+            suspendedBeats.wrappingAdd(1, ordering: .relaxed)
+            resumeGrace.wrappingSubtract(1, ordering: .relaxed)
+        }
         return blocks.load(ordering: .relaxed) &+ suspendedBeats.load(ordering: .relaxed)
     }
 
@@ -78,6 +92,7 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
             silentFrames.store(0, ordering: .relaxed)
         }
         blocks.wrappingAdd(1, ordering: .relaxed)
+        resumeGrace.store(0, ordering: .relaxed)
     }
 
     /// The IO proc block. It does not retain the generation: the controller keeps the

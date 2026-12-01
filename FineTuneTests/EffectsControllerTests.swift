@@ -26,6 +26,8 @@ private final class FakeSession: EffectsEditingSession {
         return state
     }
 
+    func saveStateNow(timeout: TimeInterval) -> Data? { failSave ? nil : state }
+
     func close() { closed = true }
 }
 
@@ -56,6 +58,8 @@ private final class FakeFactory: EffectsSessionFactory {
 private final class RecordingRenderer: EffectsRendering {
     var chains: [(EffectsLocation, [UUID])] = []
     var bypass: [Bool] = []
+    var retries: [UUID] = []
+    func effectsRetry(slotID: UUID) { retries.append(slotID) }
     func effectsChainDidChange(_ location: EffectsLocation, slots: [AUSlotState]) {
         chains.append((location, slots.map(\.id)))
     }
@@ -302,6 +306,16 @@ struct EffectsControllerEditorTests {
         #expect(rig.presenter.presented.count == 1)
     }
 
+    @Test("Try again on a failed slot is forwarded to the renderer")
+    func retryForwarded() throws {
+        let rig = Rig()
+        let id = try #require(rig.controller.addPlugin(plugin("aaaa", "A"), to: .master))
+        rig.controller.applySlotStatus(slotID: id, status: AUSlotStatus(failure: "render error", latencyFrames: 0))
+        #expect(rig.controller.slotFailures[id] == "render error")
+        rig.controller.retry(slotID: id)
+        #expect(rig.renderer.retries == [id])
+    }
+
     @Test("opening an unknown slot does nothing")
     func openUnknown() async {
         let rig = Rig()
@@ -457,6 +471,51 @@ struct EffectsControllerEditorTests {
         await rig.controller.saveAllOpenEditors()
         #expect(rig.controller.slot(a, in: .master)?.fullState == Data([1, 1]))
         #expect(rig.controller.slot(b, in: .device("d"))?.fullState == Data([2, 2]))
+    }
+
+    @Test("the quit path saves an open editor without a timer tick or a run loop")
+    func saveAtQuit() async throws {
+        let rig = Rig()
+        let id = try #require(rig.controller.addPlugin(plugin("aaaa", "A"), to: .master))
+        await rig.controller.openEditor(slotID: id, in: .master, ownerName: "Master")
+        rig.factory.sessions[id]?.state = Data([9, 9])
+        rig.controller.saveAllOpenEditorsNow()
+        #expect(rig.controller.slot(id, in: .master)?.fullState == Data([9, 9]))
+    }
+
+    @Test("the quit path also saves an editor whose close-save is still queued")
+    func saveAtQuitWhileClosing() async throws {
+        let rig = Rig()
+        let id = try #require(rig.controller.addPlugin(plugin("aaaa", "A"), to: .master))
+        await rig.controller.openEditor(slotID: id, in: .master, ownerName: "Master")
+        rig.factory.sessions[id]?.state = Data([7])
+        rig.controller.closeEditor(slotID: id)
+        rig.controller.saveAllOpenEditorsNow()
+        #expect(rig.controller.slot(id, in: .master)?.fullState == Data([7]))
+        await rig.controller.waitForPendingSaves()
+    }
+
+    @Test("the render instance's latency is not overwritten by the editing instance's")
+    func renderLatencyWins() async throws {
+        let rig = Rig()
+        rig.factory.latency = 240
+        let id = try #require(rig.controller.addPlugin(plugin("aaaa", "A"), to: .master))
+        rig.controller.applySlotStatus(slotID: id, status: AUSlotStatus(failure: nil, latencyFrames: 441))
+        await rig.controller.openEditor(slotID: id, in: .master, ownerName: "Master")
+        rig.clock.advance(by: EffectsController.saveInterval)
+        await rig.controller.waitForPendingSaves()
+        rig.controller.closeEditor(slotID: id)
+        await rig.controller.waitForPendingSaves()
+        #expect(rig.controller.slot(id, in: .master)?.latencyFrames == 441)
+    }
+
+    @Test("without a render status the editing instance's latency is stored")
+    func editorLatencyFallback() async throws {
+        let rig = Rig()
+        rig.factory.latency = 240
+        let id = try #require(rig.controller.addPlugin(plugin("aaaa", "A"), to: .master))
+        await rig.controller.openEditor(slotID: id, in: .master, ownerName: "Master")
+        #expect(rig.controller.slot(id, in: .master)?.latencyFrames == 240)
     }
 }
 

@@ -45,6 +45,14 @@ final class PopupKeyboardNavModel {
         orderedRowIDs = next
     }
 
+    /// An expanded EQ panel whose row left the list (app stopped, unpinned or ignored) must
+    /// not linger as invisible state: Escape would only clear it and the row would come back
+    /// already expanded. Returns the id to keep.
+    static func reconcileExpanded(_ id: String?, validIDs: Set<String>) -> String? {
+        guard let id else { return nil }
+        return validIDs.contains(id) ? id : nil
+    }
+
     func next(after current: RowID?) -> RowID? {
         guard !orderedRowIDs.isEmpty else { return nil }
         guard let current else { return orderedRowIDs.first }

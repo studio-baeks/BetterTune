@@ -7,8 +7,8 @@ import Foundation
 
 /// Effects, balance and leveler render only in the mix-bus engine (design 9.1).
 nonisolated enum EffectsGating {
-    static let requiresBusNote = "Requires the Mix bus engine"
-    static let busUnavailableNote = "Available after hardware validation"
+    static var requiresBusNote: String { String(localized: "Requires the Mix bus engine") }
+    static var busUnavailableNote: String { String(localized: "Available after hardware validation") }
 
     /// The engine that is really in charge. A persisted `.bus` is ignored until the bus
     /// engine has been declared ready.
@@ -32,15 +32,15 @@ nonisolated enum EffectsGating {
 
     static func displayName(_ mode: EngineMode) -> String {
         switch mode {
-        case .legacy: "Legacy"
-        case .bus: BusEngineAvailability.isReady ? "Mix bus" : "Mix bus (beta)"
+        case .legacy: String(localized: "Legacy")
+        case .bus: BusEngineAvailability.isReady ? String(localized: "Mix bus") : String(localized: "Mix bus (beta)")
         }
     }
 
     static func summary(_ mode: EngineMode) -> String {
         switch mode {
-        case .legacy: "One tap per app. Stable, no effects, balance or leveler."
-        case .bus: "One mix per output. Adds effects, balance and the leveler."
+        case .legacy: String(localized: "One tap per app. Stable, no effects, balance or leveler.")
+        case .bus: String(localized: "One mix per output. Adds effects, balance and the leveler.")
         }
     }
 }
@@ -95,8 +95,8 @@ nonisolated enum BalanceMapping {
 
     static func label(for value: Float) -> String {
         let p = percent(for: value)
-        if p == 0 { return "Center" }
-        return p < 0 ? "L \(-p)" : "R \(p)"
+        if p == 0 { return String(localized: "Center") }
+        return p < 0 ? String(localized: "L \(-p)") : String(localized: "R \(p)")
     }
 }
 
@@ -165,7 +165,7 @@ nonisolated enum PluginBrowserModel {
                        disabledReason: (AUComponentID) -> String?) -> [PluginBrowserGroup] {
         var byManufacturer: [String: [PluginBrowserEntry]] = [:]
         for info in plugins where !isHidden(info) && matches(info, query: query) {
-            let maker = info.manufacturerName.isEmpty ? "Unknown" : info.manufacturerName
+            let maker = info.manufacturerName.isEmpty ? String(localized: "Unknown") : info.manufacturerName
             byManufacturer[maker, default: []].append(
                 PluginBrowserEntry(info: info, disabledReason: disabledReason(info.id)))
         }

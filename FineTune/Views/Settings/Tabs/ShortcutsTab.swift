@@ -71,20 +71,20 @@ struct ShortcutsTab: View {
             if mediaKeyStatus.isOffline {
                 SettingsRowDivider()
                 MediaKeyOfflineCard {
-                    mediaKeyMonitor.reconcile()
+                    mediaKeyMonitor.retry()
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
 
-            if settings.appSettings.mediaKeyControlEnabled && accessibility.isTrustedCached {
-                SettingsRowDivider()
-                SettingsRow(
-                    "HUD Style",
-                    description: "How the volume indicator appears"
-                ) {
-                    HUDStyleSegmentedControl(selection: $settings.appSettings.hudStyle)
-                }
+            // Always reachable: the per-app hotkey HUD obeys this style too, and those
+            // hotkeys work without media-key control or Accessibility trust.
+            SettingsRowDivider()
+            SettingsRow(
+                "HUD Style",
+                description: "How the volume indicator appears"
+            ) {
+                HUDStyleSegmentedControl(selection: $settings.appSettings.hudStyle)
             }
         }
     }
@@ -96,8 +96,8 @@ struct ShortcutsTab: View {
             ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element) { index, action in
                 if index > 0 { SettingsRowDivider() }
                 SettingsRow(
-                    action.displayName,
-                    description: description(for: action)
+                    titleText: action.displayName,
+                    descriptionText: description(for: action)
                 ) {
                     KeyboardShortcuts.Recorder(
                         for: shortcutsRegistry.name(for: action),
@@ -110,14 +110,14 @@ struct ShortcutsTab: View {
 
     private func description(for action: ShortcutAction) -> String {
         switch action {
-        case .togglePopup: "Show or hide the menu bar popup"
-        case .targetAppVolumeUp: "Raise volume for the app playing audio"
-        case .targetAppVolumeDown: "Lower volume for the app playing audio"
-        case .targetAppMuteToggle: "Mute or unmute the app playing audio"
-        case .toggleOutputGroup: "Turn the last used output group on or off"
-        case .nextOutputGroup: "Cycle through output groups, then a single device"
-        case .togglePerformanceMode: "Stop or resume all processing for instruments and DAWs"
-        case .toggleMetronome: "Start or stop the metronome"
+        case .togglePopup: String(localized: "Show or hide the menu bar popup")
+        case .targetAppVolumeUp: String(localized: "Raise volume for the app playing audio")
+        case .targetAppVolumeDown: String(localized: "Lower volume for the app playing audio")
+        case .targetAppMuteToggle: String(localized: "Mute or unmute the app playing audio")
+        case .toggleOutputGroup: String(localized: "Turn the last used output group on or off")
+        case .nextOutputGroup: String(localized: "Cycle through output groups, then a single device")
+        case .togglePerformanceMode: String(localized: "Stop or resume all processing for instruments and DAWs")
+        case .toggleMetronome: String(localized: "Start or stop the metronome")
         }
     }
 }

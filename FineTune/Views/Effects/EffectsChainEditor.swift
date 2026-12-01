@@ -87,6 +87,12 @@ struct EffectsChainEditor: View {
                 Spacer()
                 addButton
             }
+            if let reason = controller.effectsSuspendedReason {
+                Text("Effects are temporarily off: \(reason)")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.mutedIndicator)
+                    .lineLimit(2)
+            }
             if let notice = controller.quarantineNotice { quarantineNote(notice) }
             if inPanel {
                 if !controller.slots(for: location).isEmpty { slotList }
@@ -137,7 +143,7 @@ struct EffectsChainEditor: View {
                                          ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textPrimary)
                         .lineLimit(1)
                 }
-                if let note = error ?? quarantined.map({ "Quarantined: \($0)" }) ?? (missing ? "Not installed" : nil) {
+                if let note = error ?? quarantined.map({ String(localized: "Quarantined: \($0)") }) ?? (missing ? String(localized: "Not installed") : nil) {
                     Text(note)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.mutedIndicator)
@@ -157,6 +163,12 @@ struct EffectsChainEditor: View {
                     .foregroundStyle(DesignTokens.Colors.mutedIndicator)
                     .help("Passing audio unchanged: \(failure)")
                     .accessibilityLabel("\(slot.name) failed: \(failure)")
+                Button("Try again") { controller.retry(slotID: slot.id) }
+                    .buttonStyle(.plain)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.accentPrimary)
+                    .help("Rebuild this plugin from its saved state")
+                    .accessibilityLabel("Try \(slot.name) again")
             } else if slot.isBypassed {
                 Text("Bypassed")
                     .font(DesignTokens.Typography.caption)
@@ -333,8 +345,8 @@ struct AppEffectsSection: View {
 
     private static func balanceText(_ value: Float) -> String {
         let percent = BalanceMapping.percent(for: value)
-        if percent == 0 { return "Center" }
-        return percent < 0 ? "L \(-percent)" : "R \(percent)"
+        if percent == 0 { return String(localized: "Center") }
+        return percent < 0 ? String(localized: "L \(-percent)") : String(localized: "R \(percent)")
     }
 
     var body: some View {
@@ -376,7 +388,7 @@ struct AppEffectsSection: View {
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.45)
             EffectsChainEditor(location: .app(identifier), ownerName: name, model: model, inPanel: true)
-            if !enabled { PanelNote(text: EffectsGating.requiresBusNote) }
+            if !enabled { PanelNote(verbatim: EffectsGating.requiresBusNote) }
             }
         }
     }
@@ -420,7 +432,7 @@ struct MasterEffectsSection: View {
             }
             SettingsRowDivider()
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-                EffectsChainEditor(location: .master, ownerName: "Master", model: model)
+                EffectsChainEditor(location: .master, ownerName: String(localized: "Master"), model: model)
                 if !enabled { GatingNote() }
             }
             .padding(.horizontal, 16)

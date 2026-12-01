@@ -38,7 +38,7 @@ private final class Rig {
 
     func prepare(_ core: BusCore) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            runtime.prepare(core: core, key: BusKey(members: ["a"])) { continuation.resume() }
+            runtime.prepare(core: core, key: BusKey(members: ["a"]), workgroup: nil) { continuation.resume() }
         }
     }
 
@@ -298,7 +298,7 @@ struct BusEffectsRuntimeTests {
         rig.store.updateMaster { $0.auChain = AUChainState(slots: [rig.slot(AUTest.lowpassID)]) }
         let core = T.makeCore(store: rig.store, apps: ["x"])
         var done = false
-        rig.runtime.prepare(core: core, key: BusKey(members: ["a"])) { done = true }
+        rig.runtime.prepare(core: core, key: BusKey(members: ["a"]), workgroup: nil) { done = true }
         #expect(!done)
         rig.runtime.release(core: core)
         #expect(done, "release completes the generation's wait")
@@ -318,10 +318,36 @@ struct BusEffectsRuntimeTests {
         rig.store.updateMaster { $0.auChain = AUChainState(slots: [rig.slot(AUTest.delayID)]) }
         let core = T.makeCore(store: rig.store, apps: ["x"])
         var done = false
-        rig.runtime.prepare(core: core, key: BusKey(members: ["a"])) { done = true }
+        rig.runtime.prepare(core: core, key: BusKey(members: ["a"]), workgroup: nil) { done = true }
         #expect(!done)
         rig.clock.run(for: BusEffectsRuntime.prepareTimeout + 0.1)
         #expect(done)
+        rig.runtime.shutdown()
+    }
+
+    @Test("a plugin that loads after the prepare timeout fades in instead of appearing at full wet")
+    func lateSlotFadesIn() async throws {
+        final class GatedBuilder: AUSlotBuilding, @unchecked Sendable {
+            let gate = AUTest.Flag()
+            func build(state: AUSlotState, sampleRate: Double, maxFrames: Int, cycleFrames: Int, settled: Bool, spare: AUHost?) async -> AUSlotBuildResult {
+                for _ in 0..<2000 where !gate.isSet { try? await Task.sleep(for: .milliseconds(2)) }
+                let slot = AUChainSlot(renderBlock: AUTest.gainBlock(0.5), state: state, sampleRate: sampleRate,
+                                       maxFrames: maxFrames, startSettled: settled)
+                return AUSlotBuildResult(slot: slot, failure: nil)
+            }
+        }
+        let builder = GatedBuilder()
+        let rig = Rig(builder: builder)
+        rig.store.updateMaster { $0.auChain = AUChainState(slots: [rig.slot(AUTest.delayID)]) }
+        let core = T.makeCore(store: rig.store, apps: ["x"])
+        var done = false
+        rig.runtime.prepare(core: core, key: BusKey(members: ["a"]), workgroup: nil) { done = true }
+        rig.clock.run(for: BusEffectsRuntime.prepareTimeout + 0.1)
+        #expect(done)
+        builder.gate.set()
+        await rig.settle()
+        let slot = try #require(core.master.auChain?.slots.first)
+        #expect(slot.wetGain == 0, "the late slot starts dry and ramps up")
         rig.runtime.shutdown()
     }
 

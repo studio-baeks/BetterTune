@@ -56,6 +56,10 @@ final class ProcessTapController: ProcessTapControlling {
     /// Emergency silence flag - zeroes output immediately (used during destructive device switch)
     /// Unlike _isMuted, this bypasses all processing including VU metering
     private nonisolated(unsafe) var _forceSilence: Bool = false
+    /// Gain dip of a destructive device switch. Kept apart from `_volume` so a volume change made
+    /// during the switch is not overwritten by the ramp, and overlapping switches cannot leave the
+    /// user volume at zero.
+    private nonisolated(unsafe) var _switchGain: Float = 1.0
     /// User-controlled mute - still tracks VU levels but outputs silence
     private nonisolated(unsafe) var _isMuted: Bool = false
     // Device volume compensation removed — was dead code (always 1.0).
@@ -105,6 +109,10 @@ final class ProcessTapController: ProcessTapControlling {
     /// primary callback advances this state; the secondary callback uses crossfadeState.
     private nonisolated(unsafe) var _outputGateRawPhase: UInt8 = 0
     private nonisolated(unsafe) var _outputGateProgress: Float = 0
+    /// Crossfade multiplier at the end of the previous callback while crossfading (-1 = none).
+    /// Each callback owns its own; the next buffer ramps from it. Audio thread only.
+    private nonisolated(unsafe) var _primaryCrossfadeLast: Float = -1
+    private nonisolated(unsafe) var _secondaryCrossfadeLast: Float = -1
     private nonisolated(unsafe) var _outputGateSilentSamples: Int32 = 0
     /// Sample count for the 40 ms half-cosine ramp (recomputed in activate from device rate).
     private nonisolated(unsafe) var _outputGateRampSamples: Float = 1920
@@ -176,10 +184,27 @@ final class ProcessTapController: ProcessTapControlling {
     /// Device switches and rate changes run with IO started (the suspender is held awake).
     private var idleHold = 0
 
+    /// Staging blocks for stereo taps on wide (more than 2 channel) devices, one per IO role
+    /// because primary and secondary callbacks can run at the same time during a crossfade.
+    private nonisolated static let stereoScratchFrames = 8192
+    private nonisolated static func makeStereoScratch() -> UnsafeMutablePointer<Float> {
+        .allocate(capacity: stereoScratchFrames * 2)
+    }
+    private nonisolated(unsafe) let primaryStereoScratch = ProcessTapController.makeStereoScratch()
+    private nonisolated(unsafe) let secondaryStereoScratch = ProcessTapController.makeStereoScratch()
+
     /// Guard against re-entrant crossfade (ORCH-001)
     private var isSwitching = false
+
+    /// Target of the device switch that is running right now (it lands in `currentDeviceUIDs`
+    /// only when it completes). Lets callers compare a new request against what is coming.
+    private(set) var inFlightDeviceUIDs: [String]?
     /// Cancellable crossfade task — cancelled when a new switch starts
     private var crossfadeTask: Task<Void, Error>?
+    /// True while a destructive switch (no crossfade to cancel) is running inside `updateDevices`.
+    private var destructiveInFlight = false
+    /// Latest target requested while a destructive switch was running; applied once it lands.
+    private var pendingTargetUIDs: [String]?
     private var didLogEQBypassForMultichannel = false
 
     // MARK: - Public Properties
@@ -356,6 +381,7 @@ final class ProcessTapController: ProcessTapControlling {
         let capacity = LaneSet.capacityMs(for: set.layout.lanes.map { lookup($0.deviceUID) })
         logger.info("Growing lane delay capacity to \(capacity, format: .fixed(precision: 0)) ms")
         let grown = LaneSet(layout: set.layout, sampleRate: rate, settings: lookup, maxDelayMs: capacity, maxFrames: set.maxFrames)
+        grown.transplantState(from: set)
         // Keep the old set alive until any in-flight callback that already read it finishes.
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { _ = set }
         return grown
@@ -754,7 +780,11 @@ final class ProcessTapController: ProcessTapControlling {
 
     private func releaseIdle(wake: Bool) {
         guard let s = idle else { return }
-        if wake, s.isPaused { s.wake() }
+        if wake, s.isPaused {
+            s.wake()
+            // Keep the suspender: idleNeedsRebuild stays true until the tap is recreated.
+            if s.resumeFailed { return }
+        }
         s.dispose()
         idle = nil
         idleAggregateID = .unknown
@@ -930,7 +960,26 @@ final class ProcessTapController: ProcessTapControlling {
             return
         }
 
+        // The same switch is already running: nothing to add.
+        if newDeviceUIDs == inFlightDeviceUIDs { return }
+        // A destructive switch cannot be interrupted: remember the latest request and apply it
+        // right after the running switch lands, instead of silently dropping it.
+        if destructiveInFlight {
+            pendingTargetUIDs = newDeviceUIDs
+            inFlightDeviceUIDs = newDeviceUIDs
+            return
+        }
+        // A request back to the set the tap still plays while a crossfade to another set is under
+        // way: abandon that crossfade instead of letting it land on the stale target.
+        if newDeviceUIDs == currentDeviceUIDs, inFlightDeviceUIDs != nil, let pending = crossfadeTask {
+            logger.info("[UPDATE] Reverting an in-flight switch for \(self.app.name)")
+            inFlightDeviceUIDs = nil
+            pending.cancel()
+            return
+        }
         guard newDeviceUIDs != currentDeviceUIDs else { return }
+        inFlightDeviceUIDs = newDeviceUIDs
+        defer { if inFlightDeviceUIDs == newDeviceUIDs { inFlightDeviceUIDs = nil } }
         beginIdleHold()
         defer { idleHold -= 1 }
 
@@ -940,6 +989,7 @@ final class ProcessTapController: ProcessTapControlling {
         // For now, crossfade uses the first (primary) device
         // All devices in the aggregate will be included
         let primaryDeviceUID = newDeviceUIDs[0]
+        var landedUIDs = newDeviceUIDs
 
         if sourceDeviceDead {
             // Source device is disconnected — no audio to crossfade from.
@@ -947,14 +997,17 @@ final class ProcessTapController: ProcessTapControlling {
             guard primaryResources.tapDescription != nil else {
                 throw CrossfadeError.noTapDescription
             }
-            try await performDestructiveDeviceSwitch(to: primaryDeviceUID, allDeviceUIDs: newDeviceUIDs, sourceAlreadySilent: true)
+            landedUIDs = try await runDestructiveSwitch(to: newDeviceUIDs, sourceAlreadySilent: true)
         } else {
             crossfadeTask?.cancel()
-            crossfadeTask = Task {
+            let task = Task {
                 try await performCrossfadeSwitch(to: primaryDeviceUID, allDeviceUIDs: newDeviceUIDs)
             }
+            crossfadeTask = task
+            // A cancelled or failed switch must not leave a finished task blocking idle suspension.
+            defer { if crossfadeTask == task { crossfadeTask = nil } }
             do {
-                try await crossfadeTask!.value
+                try await task.value
             } catch is CancellationError {
                 logger.info("[UPDATE] Crossfade cancelled by invalidate()")
                 return
@@ -963,16 +1016,36 @@ final class ProcessTapController: ProcessTapControlling {
                 guard primaryResources.tapDescription != nil else {
                     throw CrossfadeError.noTapDescription
                 }
-                try await performDestructiveDeviceSwitch(to: primaryDeviceUID, allDeviceUIDs: newDeviceUIDs)
+                // The crossfade is over; a revert must not try to cancel it any more.
+                if crossfadeTask == task { crossfadeTask = nil }
+                landedUIDs = try await runDestructiveSwitch(to: newDeviceUIDs)
             }
-            crossfadeTask = nil
         }
 
-        targetDeviceUIDs = newDeviceUIDs
-        currentDeviceUIDs = newDeviceUIDs
+        targetDeviceUIDs = landedUIDs
+        currentDeviceUIDs = landedUIDs
 
         let endTime = CFAbsoluteTimeGetCurrent()
         logger.info("[UPDATE] === END === Total time: \((endTime - startTime) * 1000)ms")
+    }
+
+    /// Runs a destructive switch and then any target requested while it was running.
+    /// Returns the set the tap ended on. Owns `inFlightDeviceUIDs` until it returns.
+    private func runDestructiveSwitch(to uids: [String], sourceAlreadySilent: Bool = false) async throws -> [String] {
+        destructiveInFlight = true
+        pendingTargetUIDs = nil
+        defer { destructiveInFlight = false; pendingTargetUIDs = nil; inFlightDeviceUIDs = nil }
+        var landed = uids
+        try await performDestructiveDeviceSwitch(to: uids[0], allDeviceUIDs: uids, sourceAlreadySilent: sourceAlreadySilent)
+        while let next = pendingTargetUIDs {
+            pendingTargetUIDs = nil
+            if next == landed { break }
+            logger.info("[UPDATE] Applying target requested during the switch")
+            inFlightDeviceUIDs = next
+            try await performDestructiveDeviceSwitch(to: next[0], allDeviceUIDs: next)
+            landed = next
+        }
+        return landed
     }
 
     /// Refreshes the process tap source (stream-specific ↔ stereo mixdown) without changing
@@ -990,11 +1063,13 @@ final class ProcessTapController: ProcessTapControlling {
         logger.info("[REFRESH] Tap source changing for \(self.app.name): \(oldPreferred ?? "mixdown") → \(preferredDeviceUID ?? "mixdown")")
 
         crossfadeTask?.cancel()
-        crossfadeTask = Task {
+        let task = Task {
             try await performCrossfadeSwitch(to: primaryUID, allDeviceUIDs: allUIDs)
         }
+        crossfadeTask = task
+        defer { if crossfadeTask == task { crossfadeTask = nil } }
         do {
-            try await crossfadeTask!.value
+            try await task.value
         } catch is CancellationError {
             logger.info("[REFRESH] Tap source refresh cancelled")
             return
@@ -1005,7 +1080,6 @@ final class ProcessTapController: ProcessTapControlling {
             }
             try await performDestructiveDeviceSwitch(to: primaryUID, allDeviceUIDs: allUIDs)
         }
-        crossfadeTask = nil
 
         logger.info("[REFRESH] Tap source refresh complete for \(self.app.name)")
     }
@@ -1020,10 +1094,45 @@ final class ProcessTapController: ProcessTapControlling {
         // destroyAsync() captures IDs, clears instance state immediately,
         // then dispatches blocking teardown to a background queue.
         // Safe even if activate() is called again before cleanup completes.
-        secondaryResources.destroyAsync()
+        // A secondary IO proc may still be inside a callback until its stop returns, so the
+        // objects it reads stay alive until the teardown completion has run.
+        let keepAlive = SecondaryKeepAlive([
+            secondaryEQProcessor, secondaryAutoEQProcessor, secondaryLoudnessCompensator,
+            secondaryLoudnessEqualizerProcessor, secondaryMasterEQProcessor, secondaryDeviceEQProcessor, secondaryLanes,
+        ])
+        secondaryResources.destroyAsync { _ = keepAlive }
         primaryResources.destroyAsync()
 
         logger.info("Tap invalidated for \(self.app.name)")
+    }
+
+    /// Holds objects alive across an asynchronous teardown.
+    private final class SecondaryKeepAlive: @unchecked Sendable {
+        let items: [AnyObject?]
+        init(_ items: [AnyObject?]) { self.items = items }
+    }
+
+    /// Quit-time invalidation: both IO procs are stopped and destroyed before this returns, so
+    /// the process cannot exit with a muting tap or aggregate left behind.
+    func invalidateBlocking(timeout: TimeInterval) {
+        guard beginInvalidation() else { return }
+        defer { endInvalidation() }
+
+        nonisolated(unsafe) var secondary = secondaryResources
+        nonisolated(unsafe) var primary = primaryResources
+        secondaryResources = TapResources()
+        primaryResources = TapResources()
+        let done = DispatchGroup()
+        done.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            secondary.destroy()
+            primary.destroy()
+            done.leave()
+        }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            logger.warning("Tap teardown for \(self.app.name) did not finish within \(timeout)s")
+        }
+        logger.info("Tap invalidated (blocking) for \(self.app.name)")
     }
 
     /// Awaitable invalidation: suspends until CoreAudio resources are fully
@@ -1086,6 +1195,8 @@ final class ProcessTapController: ProcessTapControlling {
 
     isolated deinit {
         invalidate()
+        primaryStereoScratch.deallocate()
+        secondaryStereoScratch.deallocate()
     }
 
     // MARK: - Crossfade Operations
@@ -1115,12 +1226,9 @@ final class ProcessTapController: ProcessTapControlling {
 
         // Enter warmingUp phase before tap creation so audio callbacks see correct state.
         // totalSamples is set inside createSecondaryTap after reading sample rate.
-        crossfadeState.beginWarmup()
-
-        logger.info("[CROSSFADE] Step 3: Creating secondary tap for \(deviceUIDs.count) device(s)")
-        try createSecondaryTap(for: deviceUIDs)
-
-        // LIFE-004/005: Ensure secondary tap is cleaned up if crossfade fails or is cancelled
+        // LIFE-004/005: Ensure secondary tap is cleaned up if crossfade fails or is cancelled.
+        // Registered before the secondary exists so a failing createSecondaryTap cannot leave the
+        // state stuck in warmingUp (that blocks idle suspension and pins the VU meter).
         var crossfadeCompleted = false
         defer {
             if !crossfadeCompleted {
@@ -1129,6 +1237,11 @@ final class ProcessTapController: ProcessTapControlling {
                 crossfadeState.complete()
             }
         }
+
+        crossfadeState.beginWarmup()
+
+        logger.info("[CROSSFADE] Step 3: Creating secondary tap for \(deviceUIDs.count) device(s)")
+        try createSecondaryTap(for: deviceUIDs)
 
         if isBluetoothDestination {
             logger.info("[CROSSFADE] Destination is Bluetooth - using extended warmup")
@@ -1153,6 +1266,11 @@ final class ProcessTapController: ProcessTapControlling {
 
         // Handle timeout - force completion if progress incomplete
         let progressAtTimeout = crossfadeState.progress
+        // A secondary that never rendered must not replace the working primary.
+        guard crossfadeState.shouldPromoteAfterWait else {
+            logger.error("[CROSSFADE] Secondary never rendered a buffer - keeping the primary")
+            throw CrossfadeError.secondaryTapFailed
+        }
         if progressAtTimeout < 1.0 {
             logger.warning("[CROSSFADE] Timeout at \(progressAtTimeout * 100)% - forcing completion")
             crossfadeState.progress = 1.0
@@ -1238,9 +1356,8 @@ final class ProcessTapController: ProcessTapControlling {
         secondaryEQProcessor = secEQ
 
         let secAutoEQ = AutoEQProcessor(sampleRate: sampleRate)
-        if let profile = autoEQProcessor?.currentProfile {
-            secAutoEQ.updateProfile(profile)
-        }
+        // The user's preamp choice must survive the swap (a fresh processor defaults to on).
+        secAutoEQ.adoptSettings(from: autoEQProcessor)
         secondaryAutoEQProcessor = secAutoEQ
 
         let secLoudnessEqualizer = LoudnessEqualizer(settings: loudnessEqualizerProcessor?.currentSettings ?? LoudnessEqualizerSettings(), sampleRate: Float(sampleRate))
@@ -1298,9 +1415,9 @@ final class ProcessTapController: ProcessTapControlling {
 
     /// Tears down any in-progress secondary tap (used by re-entrant crossfade guard).
     private func cleanupSecondaryTap() {
-        guard secondaryResources.isActive else { return }
         _secondaryCallbackID = 0
-        secondaryResources.destroy()
+        _secondaryPeakLevel = 0
+        if secondaryResources.isActive { secondaryResources.destroy() }
         secondaryEQProcessor = nil
         secondaryAutoEQProcessor = nil
         secondaryLoudnessCompensator = nil
@@ -1381,12 +1498,12 @@ final class ProcessTapController: ProcessTapControlling {
     ///   pre-switch silence wait and uses a shorter post-switch settle time.
     private func performDestructiveDeviceSwitch(to primaryDeviceUID: String, allDeviceUIDs: [String]? = nil, sourceAlreadySilent: Bool = false) async throws {
         let deviceUIDs = allDeviceUIDs ?? [primaryDeviceUID]
-        let originalVolume = _volume
 
         _forceSilence = true
         OSMemoryBarrier()
-        // LIFE-011: Ensure _forceSilence is always cleared, even if switch throws
-        defer { _forceSilence = false; OSMemoryBarrier() }
+        // LIFE-011: Ensure _forceSilence and the gain dip are always cleared, even if the switch
+        // throws or the task is cancelled.
+        defer { _forceSilence = false; _switchGain = 1.0; OSMemoryBarrier() }
         logger.info("[SWITCH-DESTROY] Enabled _forceSilence=true (sourceAlreadySilent=\(sourceAlreadySilent))")
 
         if !sourceAlreadySilent {
@@ -1394,10 +1511,12 @@ final class ProcessTapController: ProcessTapControlling {
             try await Task.sleep(for: .milliseconds(100))
         }
 
+        // invalidate() may have run during the drain; a rebuilt tap would leak on a dead controller.
+        guard activated, !_invalidating else { throw CancellationError() }
         try performDeviceSwitch(to: deviceUIDs)
 
         _primaryCurrentVolume = 0
-        _volume = 0
+        _switchGain = 0
 
         // Post-switch settle: shorter when source was already silent (no old audio to drain)
         let settleMs = sourceAlreadySilent ? 80 : 150
@@ -1406,7 +1525,7 @@ final class ProcessTapController: ProcessTapControlling {
         _forceSilence = false
 
         for i in 1...10 {
-            _volume = originalVolume * Float(i) / 10.0
+            _switchGain = Float(i) / 10.0
             try await Task.sleep(for: .milliseconds(20))
         }
 
@@ -1415,19 +1534,19 @@ final class ProcessTapController: ProcessTapControlling {
 
     private func performDeviceSwitch(to outputUIDs: [String]) throws {
         precondition(!outputUIDs.isEmpty, "Must have at least one output device")
+        guard activated, !_invalidating else { throw CancellationError() }
 
         var newResources = TapResources()
 
         let (newTapDesc, tapID) = try createProcessTap(preferredDeviceUID: preferredTapSourceDeviceUID)
         newResources.tapDescription = newTapDesc
         // SAFETY: _forceSilence must be true before reaching here (set by performDestructiveDeviceSwitch).
-        // The old IO proc is still running until primaryResources.destroy() below, but both
-        // _forceSilence (primary role zeros output) and the stale callbackID (after reassignment
-        // below, old callback no longer matches _primaryCallbackID → zeros output) prevent races
-        // with processMappedBuffers().
+        // The old IO proc keeps running until primaryResources.destroy() below. Nothing the old
+        // callback reads (callback ID, lanes, stereo channels) is replaced until the new aggregate
+        // has started: a failure above must leave the old, still-primary callback intact, otherwise
+        // it would zero its output forever while its stale render timestamp hides it from the
+        // health monitor.
         let preferred = preferredStereoChannels(for: outputUIDs.first)
-        _primaryPreferredStereoLeftChannel = preferred.left
-        _primaryPreferredStereoRightChannel = preferred.right
 
         newResources.tapID = tapID
 
@@ -1454,19 +1573,14 @@ final class ProcessTapController: ProcessTapControlling {
         }
 
         nextCallbackID += 1
-        _primaryCallbackID = nextCallbackID
         let switchCallbackID = nextCallbackID
 
-        // BetterTune: lanes for the new aggregate. The old IO proc is force-silenced and its
-        // callback ID no longer matches, so it never touches the new set.
+        // BetterTune: lanes for the new aggregate, published together with the callback ID once
+        // the aggregate runs. Until then the new callback is not primary and writes silence.
         let switchRate = (try? newResources.aggregateDeviceID.readNominalSampleRate()) ?? 48_000
-        let oldLanes = primaryLanes
-        primaryLanes = plan.isLaneMode
+        let newLanes = plan.isLaneMode
             ? makeLaneSet(subDeviceUIDs: plan.subDeviceUIDs, aggregateID: newResources.aggregateDeviceID, sampleRate: switchRate)
             : nil
-        if let oldLanes {
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { _ = oldLanes }
-        }
         err = AudioDeviceCreateIOProcIDWithBlock(&newResources.deviceProcID, newResources.aggregateDeviceID, nil) { @Sendable [weak self] _, inInputData, _, outOutputData, _ in
             guard let self else {
                 // Zero output to prevent garbage audio if controller is deallocated
@@ -1492,7 +1606,17 @@ final class ProcessTapController: ProcessTapControlling {
             throw CrossfadeError.tapCreationFailed(err)
         }
 
-        // Destroy old resources, adopt new
+        // Publish the new callback, lanes and channels, then destroy the old resources and adopt new.
+        // The old callback no longer matches the ID, so it only writes silence from here on.
+        let oldLanes = primaryLanes
+        _primaryPreferredStereoLeftChannel = preferred.left
+        _primaryPreferredStereoRightChannel = preferred.right
+        primaryLanes = newLanes
+        OSMemoryBarrier()
+        _primaryCallbackID = switchCallbackID
+        if let oldLanes {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { _ = oldLanes }
+        }
         primaryResources.destroy()
         primaryResources = newResources
         targetDeviceUIDs = outputUIDs
@@ -1522,9 +1646,16 @@ final class ProcessTapController: ProcessTapControlling {
         primaryResources.destroy()
     }
 
+    /// Gate multiplier at the first and last frame of a buffer. The render loops interpolate
+    /// linearly between them per sample, so the half-cosine fade-in has no per-buffer steps.
+    struct OutputGateRamp: Equatable {
+        var start: Float
+        var end: Float
+    }
+
     /// Advance the output-gate state machine for one buffer and return the multiplier
-    /// to apply to this buffer's output. Pure function; no class state. RT-safe:
-    /// no allocations, no locks, no Foundation. One `cos` per buffer (not per sample).
+    /// ramp to apply across this buffer's output. Pure function; no class state. RT-safe:
+    /// no allocations, no locks, no Foundation. Two `cos` per buffer (not per sample).
     ///
     /// Phase encoding: 0 armed (muted), 1 ramping (half-cosine fade-in), 2 open.
     /// Transitions: armed→ramping on first non-silent buffer; ramping→open at progress≥1.
@@ -1538,7 +1669,7 @@ final class ProcessTapController: ProcessTapControlling {
         frameCount: Int,
         rampSamples: Float,
         silenceHoldSamples: Int32
-    ) -> Float {
+    ) -> OutputGateRamp {
         let isSilent = maxPeak <= outputGateSilenceThreshold
         switch phase {
         case 0:  // armed — wait for non-silent input
@@ -1547,15 +1678,16 @@ final class ProcessTapController: ProcessTapControlling {
                 progress = 0
                 silentSamples = 0
             }
-            return 0
+            return OutputGateRamp(start: 0, end: 0)
         case 1:  // ramping — half-cosine fade-in
+            let startGain = 0.5 * (1 - cos(.pi * progress))
             progress = min(1.0, progress + Float(frameCount) / rampSamples)
             if progress >= 1.0 {
                 phase = 2
                 silentSamples = 0
-                return 1.0
+                return OutputGateRamp(start: startGain, end: 1.0)
             }
-            return 0.5 * (1 - cos(.pi * progress))
+            return OutputGateRamp(start: startGain, end: 0.5 * (1 - cos(.pi * progress)))
         case 2:  // open — passthrough; track sustained silence for re-arm
             if isSilent {
                 silentSamples = silentSamples &+ Int32(frameCount)
@@ -1566,9 +1698,9 @@ final class ProcessTapController: ProcessTapControlling {
             } else {
                 silentSamples = 0
             }
-            return 1.0
+            return OutputGateRamp(start: 1, end: 1)
         default:
-            return 1.0  // defensive; should be unreachable
+            return OutputGateRamp(start: 1, end: 1)  // defensive; should be unreachable
         }
     }
 
@@ -1579,6 +1711,8 @@ final class ProcessTapController: ProcessTapControlling {
         targetVol: Float,
         crossfadeMultiplier: Float,
         outputGateMultiplier: Float,
+        crossfadeMultiplierStart: Float? = nil,
+        outputGateMultiplierStart: Float? = nil,
         rampCoefficient: Float,
         preferredStereoLeft: Int,
         preferredStereoRight: Int,
@@ -1588,7 +1722,9 @@ final class ProcessTapController: ProcessTapControlling {
         loudnessEqualizerProc: LoudnessEqualizer?,
         loudnessCompensatorProc: LoudnessCompensator?,
         masterEQProc: EQProcessor? = nil,
-        deviceEQProc: EQProcessor? = nil
+        deviceEQProc: EQProcessor? = nil,
+        stereoScratch: UnsafeMutablePointer<Float>? = nil,
+        stereoScratchFrames: Int = 0
     ) {
         let inputBufferCount = inputBuffers.count
         let outputBufferCount = outputBuffers.count
@@ -1630,17 +1766,25 @@ final class ProcessTapController: ProcessTapControlling {
                 continue
             }
 
+            // Crossfade and gate multipliers ramp per sample from their value at the start
+            // of this buffer to the value at its end (no per-buffer steps).
+            let multEnd = crossfadeMultiplier * outputGateMultiplier
+            let multStart = (crossfadeMultiplierStart ?? crossfadeMultiplier)
+                * (outputGateMultiplierStart ?? outputGateMultiplier)
+            let multStep = (multEnd - multStart) / Float(frameCount)
+
             let safeLeft = min(max(preferredStereoLeft, 0), max(outputChannels - 1, 0))
             let safeRight = min(max(preferredStereoRight, 0), max(outputChannels - 1, 0))
 
             let eq = eqProc  // Parameter read — each callback passes its own processor
             let eqCanProcessStereoInterleaved = (inputChannels == 2 && outputChannels == 2)
+            var dspDone = false
 
             if inputChannels == outputChannels {
                 let sampleCount = frameCount * inputChannels
                 for frame in 0..<frameCount {
                     currentVol += (targetVol - currentVol) * rampCoefficient
-                    let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                    let gain = currentVol * (multStart + multStep * Float(frame))
                     let base = frame * inputChannels
                     for ch in 0..<inputChannels {
                         outputSamples[base + ch] = inputSamples[base + ch] * gain
@@ -1649,10 +1793,37 @@ final class ProcessTapController: ProcessTapControlling {
                 if sampleCount < outputSampleCount {
                     memset(outputSamples.advanced(by: sampleCount), 0, (outputSampleCount - sampleCount) * MemoryLayout<Float>.size)
                 }
+            } else if inputChannels == 2 && outputChannels > 2, let scratch = stereoScratch, stereoScratchFrames > 0 {
+                // Wide device: stage the stereo pair in the scratch block so every stereo
+                // processor still runs, then scatter it onto the preferred channels.
+                var done = 0
+                while done < frameCount {
+                    let n = min(stereoScratchFrames, frameCount - done)
+                    for i in 0..<n {
+                        currentVol += (targetVol - currentVol) * rampCoefficient
+                        let gain = currentVol * (multStart + multStep * Float(done + i))
+                        scratch[2 * i] = inputSamples[(done + i) * 2] * gain
+                        scratch[2 * i + 1] = inputSamples[(done + i) * 2 + 1] * gain
+                    }
+                    applyStereoDSP(scratch, frameCount: n, eq: eq, masterEQ: masterEQProc, deviceEQ: deviceEQProc,
+                                   autoEQ: autoEQProc, loudnessEqualizer: loudnessEqualizerProc, loudnessCompensator: loudnessCompensatorProc)
+                    for i in 0..<n {
+                        let outBase = (done + i) * outputChannels
+                        for ch in 0..<outputChannels { outputSamples[outBase + ch] = 0 }
+                        outputSamples[outBase + safeLeft] = scratch[2 * i]
+                        outputSamples[outBase + safeRight] = scratch[2 * i + 1]
+                    }
+                    done += n
+                }
+                let writtenSamples = frameCount * outputChannels
+                if writtenSamples < outputSampleCount {
+                    memset(outputSamples.advanced(by: writtenSamples), 0, (outputSampleCount - writtenSamples) * MemoryLayout<Float>.size)
+                }
+                dspDone = true
             } else if inputChannels == 2 && outputChannels > 2 {
                 for frame in 0..<frameCount {
                     currentVol += (targetVol - currentVol) * rampCoefficient
-                    let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                    let gain = currentVol * (multStart + multStep * Float(frame))
                     let inBase = frame * 2
                     let outBase = frame * outputChannels
                     let left = inputSamples[inBase] * gain
@@ -1671,7 +1842,7 @@ final class ProcessTapController: ProcessTapControlling {
             } else if inputChannels == 1 && outputChannels > 1 {
                 for frame in 0..<frameCount {
                     currentVol += (targetVol - currentVol) * rampCoefficient
-                    let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                    let gain = currentVol * (multStart + multStep * Float(frame))
                     let sample = inputSamples[frame] * gain
                     let outBase = frame * outputChannels
 
@@ -1685,10 +1856,21 @@ final class ProcessTapController: ProcessTapControlling {
                 if writtenSamples < outputSampleCount {
                     memset(outputSamples.advanced(by: writtenSamples), 0, (outputSampleCount - writtenSamples) * MemoryLayout<Float>.size)
                 }
+            } else if inputChannels >= 2 && outputChannels == 1 {
+                // Mono device: fold the pair down instead of dropping the right channel.
+                for frame in 0..<frameCount {
+                    currentVol += (targetVol - currentVol) * rampCoefficient
+                    let gain = currentVol * (multStart + multStep * Float(frame))
+                    let inBase = frame * inputChannels
+                    outputSamples[frame] = (inputSamples[inBase] + inputSamples[inBase + 1]) * 0.5 * gain
+                }
+                if frameCount < outputSampleCount {
+                    memset(outputSamples.advanced(by: frameCount), 0, (outputSampleCount - frameCount) * MemoryLayout<Float>.size)
+                }
             } else {
                 for frame in 0..<frameCount {
                     currentVol += (targetVol - currentVol) * rampCoefficient
-                    let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                    let gain = currentVol * (multStart + multStep * Float(frame))
                     let inBase = frame * inputChannels
                     let outBase = frame * outputChannels
                     let copiedChannels = min(inputChannels, outputChannels)
@@ -1707,35 +1889,50 @@ final class ProcessTapController: ProcessTapControlling {
                 }
             }
 
-            if let eq = eq, eq.isEnabled, eqCanProcessStereoInterleaved {
-                eq.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
-            }
-
-            // BetterTune: system-wide master EQ, then the device's own EQ
-            if let masterEQProc, masterEQProc.isEnabled, eqCanProcessStereoInterleaved {
-                masterEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
-            }
-            if let deviceEQProc, deviceEQProc.isEnabled, eqCanProcessStereoInterleaved {
-                deviceEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
-            }
-
-            // Per-device AutoEQ correction (after per-app EQ)
-            if let autoEQProc, autoEQProc.isEnabled, eqCanProcessStereoInterleaved {
-                autoEQProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
-            }
-
-            // Loudness Equalization (before loudness compensation)
-            if let loudnessEqualizerProc, loudnessEqualizerProc.isEnabled, eqCanProcessStereoInterleaved {
-                loudnessEqualizerProc.process(input: UnsafePointer(outputSamples), output: outputSamples, frameCount: frameCount, channelCount: outputChannels)
-            }
-
-            // Loudness compensation (after all EQ, before limiting)
-            if let loudnessCompensatorProc, loudnessCompensatorProc.isEnabled, eqCanProcessStereoInterleaved {
-                loudnessCompensatorProc.process(input: outputSamples, output: outputSamples, frameCount: frameCount)
+            if !dspDone && eqCanProcessStereoInterleaved {
+                applyStereoDSP(outputSamples, frameCount: frameCount, eq: eq, masterEQ: masterEQProc, deviceEQ: deviceEQProc,
+                               autoEQ: autoEQProc, loudnessEqualizer: loudnessEqualizerProc, loudnessCompensator: loudnessCompensatorProc)
             }
 
             let writtenSampleCount = frameCount * outputChannels
             SoftLimiter.processBuffer(outputSamples, sampleCount: writtenSampleCount)
+        }
+    }
+
+    /// The stereo processors of the legacy path, run in place on an interleaved stereo block.
+    /// RT-safe: no allocation, locks or logging.
+    @inline(__always)
+    nonisolated private static func applyStereoDSP(
+        _ samples: UnsafeMutablePointer<Float>,
+        frameCount: Int,
+        eq: EQProcessor?,
+        masterEQ: EQProcessor?,
+        deviceEQ: EQProcessor?,
+        autoEQ: AutoEQProcessor?,
+        loudnessEqualizer: LoudnessEqualizer?,
+        loudnessCompensator: LoudnessCompensator?
+    ) {
+        if let eq, eq.isEnabled {
+            eq.process(input: samples, output: samples, frameCount: frameCount)
+        }
+        // BetterTune: system-wide master EQ, then the device's own EQ
+        if let masterEQ, masterEQ.isEnabled {
+            masterEQ.process(input: samples, output: samples, frameCount: frameCount)
+        }
+        if let deviceEQ, deviceEQ.isEnabled {
+            deviceEQ.process(input: samples, output: samples, frameCount: frameCount)
+        }
+        // Per-device AutoEQ correction (after per-app EQ)
+        if let autoEQ, autoEQ.isEnabled {
+            autoEQ.process(input: samples, output: samples, frameCount: frameCount)
+        }
+        // Loudness Equalization (before loudness compensation)
+        if let loudnessEqualizer, loudnessEqualizer.isEnabled {
+            loudnessEqualizer.process(input: UnsafePointer(samples), output: samples, frameCount: frameCount, channelCount: 2)
+        }
+        // Loudness compensation (after all EQ, before limiting)
+        if let loudnessCompensator, loudnessCompensator.isEnabled {
+            loudnessCompensator.process(input: samples, output: samples, frameCount: frameCount)
         }
     }
 
@@ -1751,6 +1948,8 @@ final class ProcessTapController: ProcessTapControlling {
         targetVol: Float,
         crossfadeMultiplier: Float,
         outputGateMultiplier: Float,
+        crossfadeMultiplierStart: Float? = nil,
+        outputGateMultiplierStart: Float? = nil,
         rampCoefficient: Float,
         currentVol: inout Float,
         eqProc: EQProcessor?,
@@ -1773,13 +1972,18 @@ final class ProcessTapController: ProcessTapControlling {
         let routes = lanes.routes
         let outputCount = outputBuffers.count
 
+        let multEnd = crossfadeMultiplier * outputGateMultiplier
+        let multStart = (crossfadeMultiplierStart ?? crossfadeMultiplier)
+            * (outputGateMultiplierStart ?? outputGateMultiplier)
+        let multStep = (multEnd - multStart) / Float(max(tapFrames, 1))
+
         var offset = 0
         while offset < tapFrames {
             let frames = min(lanes.maxFrames, tapFrames - offset)
             let base = offset * tapChannels
             for i in 0..<frames {
                 currentVol += (targetVol - currentVol) * rampCoefficient
-                let gain = currentVol * crossfadeMultiplier * outputGateMultiplier
+                let gain = currentVol * (multStart + multStep * Float(offset + i))
                 let frame = base + i * tapChannels
                 let left = input[frame]
                 let right = tapChannels > 1 ? input[frame + 1] : left
@@ -1840,6 +2044,7 @@ final class ProcessTapController: ProcessTapControlling {
         to outputBufferList: UnsafeMutablePointer<AudioBufferList>,
         callbackID: UInt32
     ) {
+        RTFloatEnvironment.ensureFlushToZero()  // the HAL IO thread starts with denormals on
         _lastRenderHostTime = mach_absolute_time()
         _hasRenderedAudio = true
 
@@ -1904,10 +2109,11 @@ final class ProcessTapController: ProcessTapControlling {
         // the silence hold, so unmute after a long mute still gets a fade-in.
         // _forceSilence is left to the destructive-switch path, which always pairs with
         // a fresh activate(initial:) and so resets gate state.
-        let outputGateMultiplier: Float
+        let gateMultiplier: Float
+        let gateMultiplierStart: Float
         if isPrimary {
             let gateInputPeak: Float = _isMuted ? 0.0 : rawPeak
-            outputGateMultiplier = Self.advanceOutputGate(
+            let gateRamp = Self.advanceOutputGate(
                 phase: &_outputGateRawPhase,
                 progress: &_outputGateProgress,
                 silentSamples: &_outputGateSilentSamples,
@@ -1916,10 +2122,16 @@ final class ProcessTapController: ProcessTapControlling {
                 rampSamples: _outputGateRampSamples,
                 silenceHoldSamples: _outputGateSilenceHoldSamples
             )
+            gateMultiplier = gateRamp.end
+            gateMultiplierStart = gateRamp.start
         } else {
             // Secondary tap fades in via crossfadeState; skip the gate to avoid double-attenuation.
-            outputGateMultiplier = 1.0
+            gateMultiplier = 1.0
+            gateMultiplierStart = 1.0
         }
+
+        let outputGateMultiplier = gateMultiplier * _switchGain
+        let outputGateMultiplierStart = gateMultiplierStart * _switchGain
 
         // BetterTune: mute ramps the gain to zero (FineTune zeroed the buffer instantly, which
         // clicks). Once silent, single-device taps skip processing; lane taps keep feeding
@@ -1939,6 +2151,7 @@ final class ProcessTapController: ProcessTapControlling {
         let targetVol = muted ? 0 : _volume
         var currentVol: Float
         let crossfadeMultiplier: Float
+        let crossfadeMultiplierStart: Float
         let rampCoeff: Float
         let stereoLeft: Int
         let stereoRight: Int
@@ -1955,6 +2168,9 @@ final class ProcessTapController: ProcessTapControlling {
             // CrossfadeState.primaryMultiplier handles all phase logic including the
             // race condition guard (returns 0.0 when progress >= 1.0 in idle phase).
             crossfadeMultiplier = crossfadeState.primaryMultiplier
+            crossfadeMultiplierStart = (crossfadeState.phase == .crossfading && _primaryCrossfadeLast >= 0)
+                ? _primaryCrossfadeLast : crossfadeMultiplier
+            _primaryCrossfadeLast = crossfadeState.phase == .crossfading ? crossfadeMultiplier : -1
             rampCoeff = rampCoefficient
             stereoLeft = _primaryPreferredStereoLeftChannel
             stereoRight = _primaryPreferredStereoRightChannel
@@ -1969,6 +2185,9 @@ final class ProcessTapController: ProcessTapControlling {
             // Secondary uses sine curve (0→1).
             // .warmingUp → 0.0 (muted), .crossfading → sin(progress*π/2), .idle → 1.0
             crossfadeMultiplier = crossfadeState.secondaryMultiplier
+            crossfadeMultiplierStart = (crossfadeState.phase == .crossfading && _secondaryCrossfadeLast >= 0)
+                ? _secondaryCrossfadeLast : crossfadeMultiplier
+            _secondaryCrossfadeLast = crossfadeState.phase == .crossfading ? crossfadeMultiplier : -1
             rampCoeff = secondaryRampCoefficient
             stereoLeft = _secondaryPreferredStereoLeftChannel
             stereoRight = _secondaryPreferredStereoRightChannel
@@ -1988,6 +2207,8 @@ final class ProcessTapController: ProcessTapControlling {
                 targetVol: targetVol,
                 crossfadeMultiplier: crossfadeMultiplier,
                 outputGateMultiplier: outputGateMultiplier,
+                crossfadeMultiplierStart: crossfadeMultiplierStart,
+                outputGateMultiplierStart: outputGateMultiplierStart,
                 rampCoefficient: rampCoeff,
                 currentVol: &currentVol,
                 eqProc: eqProc,
@@ -2008,6 +2229,8 @@ final class ProcessTapController: ProcessTapControlling {
             targetVol: targetVol,
             crossfadeMultiplier: crossfadeMultiplier,
             outputGateMultiplier: outputGateMultiplier,
+            crossfadeMultiplierStart: crossfadeMultiplierStart,
+            outputGateMultiplierStart: outputGateMultiplierStart,
             rampCoefficient: rampCoeff,
             preferredStereoLeft: stereoLeft,
             preferredStereoRight: stereoRight,
@@ -2017,7 +2240,9 @@ final class ProcessTapController: ProcessTapControlling {
             loudnessEqualizerProc: loudnessEqualizerProc,
             loudnessCompensatorProc: loudnessCompensatorProc,
             masterEQProc: masterEQProc,
-            deviceEQProc: deviceEQProc
+            deviceEQProc: deviceEQProc,
+            stereoScratch: isPrimary ? primaryStereoScratch : secondaryStereoScratch,
+            stereoScratchFrames: Self.stereoScratchFrames
         )
 
         if isPrimary {

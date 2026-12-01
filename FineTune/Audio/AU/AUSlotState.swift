@@ -106,14 +106,29 @@ struct AUChainState: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        var decoded = try c.decodeIfPresent([LossyBox].self, forKey: .slots)?.compactMap(\.value) ?? []
-        if decoded.count > Self.maxSlots { decoded.removeLast(decoded.count - Self.maxSlots) }
-        // Duplicate slot ids (hand-edited files) would break lookup by id: re-mint.
+        let decoded = try c.decodeIfPresent([LossyBox].self, forKey: .slots)?.compactMap(\.value) ?? []
+        slots = Self.normalized(decoded)
+    }
+
+    /// Caps to `maxSlots` and re-mints duplicate slot ids (hand-edited files would break lookup by id).
+    static func normalized(_ slots: [AUSlotState]) -> [AUSlotState] {
+        var decoded = slots
+        if decoded.count > maxSlots { decoded.removeLast(decoded.count - maxSlots) }
         var seen = Set<UUID>()
         for index in decoded.indices where !seen.insert(decoded[index].id).inserted {
             decoded[index].id = UUID()
         }
-        slots = decoded
+        return decoded
+    }
+
+    /// A bare slot array as stored per location; undecodable slots are skipped, the rest is normalized.
+    struct LossyChain: Decodable {
+        /// nil when the value is not an array at all.
+        let slots: [AUSlotState]?
+        init(from decoder: Decoder) throws {
+            let boxes = try? decoder.singleValueContainer().decode([LossyBox].self)
+            slots = boxes.map { AUChainState.normalized($0.compactMap(\.value)) }
+        }
     }
 
     private enum CodingKeys: String, CodingKey { case slots }

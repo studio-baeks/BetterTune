@@ -82,4 +82,37 @@ struct GroupDraftTests {
         #expect(saved?.iconSymbol == "tv.fill")
         #expect(saved?.member(for: "a")?.delayMs == 12)
     }
+
+    @Test("saving merges onto the latest group: alignment changed meanwhile survives")
+    func saveMergesLatest() {
+        var b = GroupMember(deviceUID: "b")
+        b.delayMs = 12
+        let group = OutputGroup(name: "Old", iconSymbol: "tv.fill", members: [GroupMember(deviceUID: "a"), b])
+        var draft = GroupDraft(editing: group)
+        draft.name = "New"
+        draft.setRequired("a", false)
+
+        // Auto align / Settings moved b's delay and trimmed a while the popup editor was open.
+        var latest = group
+        latest.members[1].delayMs = 30
+        latest.members[0].trimDB = -4
+        latest.iconSymbol = "hifispeaker.fill"
+
+        let saved = draft.makeGroup(merging: latest)
+        #expect(saved?.name == "New")
+        #expect(saved?.member(for: "b")?.delayMs == 30)
+        #expect(saved?.member(for: "a")?.trimDB == -4)
+        #expect(saved?.member(for: "a")?.isRequired == false)
+        #expect(saved?.iconSymbol == "hifispeaker.fill")
+    }
+
+    @Test("removing then re-adding a member restores its settings")
+    func readdRestoresMember() {
+        var b = GroupMember(deviceUID: "b")
+        b.delayMs = 12
+        var draft = GroupDraft(editing: OutputGroup(name: "G", members: [GroupMember(deviceUID: "a"), b]))
+        draft.setMember("b", included: false)
+        draft.setMember("b", included: true)
+        #expect(draft.member(for: "b")?.delayMs == 12)
+    }
 }

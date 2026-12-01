@@ -1,5 +1,6 @@
 // FineTuneTests/SettingsManagerAppSettingsBindingTests.swift
 import Testing
+import Foundation
 @testable import FineTune
 
 @MainActor
@@ -21,7 +22,10 @@ struct SettingsManagerAppSettingsBindingTests {
 
     @Test("Direct assignment forwards launch-at-login change to LaunchAtLoginService")
     func directAssignmentForwardsLaunchAtLogin() async {
-        let manager = SettingsManager()
+        let manager = SettingsManager(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent("LoginBinding-\(UUID().uuidString)"),
+            loginItems: FakeLoginItems()
+        )
         var newSettings = manager.appSettings
         let original = newSettings.launchAtLogin
         newSettings.launchAtLogin = !original

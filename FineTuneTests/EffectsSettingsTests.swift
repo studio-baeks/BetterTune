@@ -63,4 +63,37 @@ struct EffectsSettingsTests {
         m.setEffectChain([], for: .app("x"))
         #expect(m.allEffectChains.isEmpty)
     }
+
+    private func load(_ json: String) throws -> SettingsManager {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BetterTuneFX-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try json.write(to: dir.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
+        return SettingsManager(directory: dir)
+    }
+
+    private func slotJSON(_ n: Int, id: UUID = UUID()) -> String {
+        "{\"id\":\"\(id.uuidString)\",\"component\":{\"type\":1,\"subType\":\(n),\"manufacturer\":3}}"
+    }
+
+    @Test("a bad slot or location does not drop the other chains")
+    func badSlotKeepsOthers() throws {
+        let json = """
+        {"effectChains":{"master":[\(slotJSON(1)),{"name":"no component"}],
+        "device:spk":[\(slotJSON(2))],"app:x":"junk"}}
+        """
+        let m = try load(json)
+        #expect(m.effectChain(for: .master).count == 1)
+        #expect(m.effectChain(for: .device("spk")).count == 1)
+        #expect(m.effectChain(for: .app("x")).isEmpty)
+    }
+
+    @Test("loaded chains are capped at 8 with unique slot ids")
+    func loadedChainNormalized() throws {
+        let dup = UUID()
+        let slots = (0..<12).map { slotJSON($0, id: $0 < 2 ? dup : UUID()) }.joined(separator: ",")
+        let m = try load("{\"effectChains\":{\"master\":[\(slots)]}}")
+        let chain = m.effectChain(for: .master)
+        #expect(chain.count == 8)
+        #expect(Set(chain.map(\.id)).count == 8)
+    }
 }

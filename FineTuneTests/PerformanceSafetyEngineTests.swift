@@ -33,10 +33,15 @@ private final class SafetyProcessMonitor: AudioProcessMonitoring, AudioInputActi
 private final class FakePerformanceSource: PerformanceConditionSource {
     var onChange: (() -> Void)?
     var runningDevices: Set<AudioDeviceID> = []
+    /// Devices with a process capturing input or in the configured list (the "real" use).
+    var externalDevices: Set<AudioDeviceID> = []
     var bundles: Set<String> = []
     private(set) var watched: Set<AudioDeviceID> = []
 
     func isRunningSomewhere(deviceID: AudioDeviceID) -> Bool { runningDevices.contains(deviceID) }
+    func externalClientRunning(deviceID: AudioDeviceID, bundleIDs: Set<String>) -> Bool {
+        externalDevices.contains(deviceID)
+    }
     func runningBundleIDs() -> Set<String> { bundles }
     func watch(deviceIDs: Set<AudioDeviceID>) { watched = deviceIDs }
     func start() {}
@@ -549,7 +554,7 @@ struct EnginePerformanceModeTests {
         rig.processes.setApps([rig.player])
         #expect(rig.log.live.count == 1)
 
-        // The device only runs because of our own tap: not an external condition.
+        // The device only runs because of plain output (ours or another app's): not external.
         rig.source.runningDevices = [rig.device.id]
         rig.source.fire()
         #expect(!rig.engine.isPerformanceModeActive)
@@ -562,13 +567,32 @@ struct EnginePerformanceModeTests {
         #expect(!rig.engine.isPerformanceModeActive)
 
         rig.engine.ignoreApp(rig.player)
+        rig.source.externalDevices = [rig.device.id]
         rig.source.fire()
         #expect(rig.engine.isPerformanceModeActive)
 
-        rig.source.runningDevices = []
+        // The capturing client leaves while an output-only app keeps the device running:
+        // performance mode must not stay latched on.
+        rig.source.externalDevices = []
         rig.source.fire()
         rig.clock.advance(by: 1)
+        #expect(rig.source.runningDevices.contains(rig.device.id))
         #expect(!rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("An external client is seen even while BetterTune taps play to the same device")
+    func externalWhileOwnTapsPlay() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoDeviceUIDs = [rig.device.uid]
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        #expect(rig.log.live.count == 1)
+
+        rig.source.runningDevices = [rig.device.id]
+        rig.source.externalDevices = [rig.device.id]
+        rig.source.fire()
+        #expect(rig.engine.isPerformanceModeActive)
     }
 
     @Test("Auto conditions keep performance mode on after manual is switched off")
@@ -603,6 +627,34 @@ struct EnginePerformanceModeTests {
         rig.settings.updateAppSettings(s)
         rig.engine.performanceSettingsChanged()
         #expect(!rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("Settings reset leaves performance mode that came from the cleared lists")
+    func resetClearsAutoPerformance() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.performanceModeAutoBundleIDs = ["com.test.daw"]
+        rig.settings.updateAppSettings(s)
+        rig.source.bundles = ["com.test.daw"]
+        rig.engine.performanceSettingsChanged()
+        #expect(rig.engine.isPerformanceModeActive)
+
+        rig.engine.handleSettingsReset()
+        #expect(!rig.engine.isPerformanceModeActive)
+    }
+
+    @Test("Settings reset releases taps of input apps when auto-direct comes back on")
+    func resetRestoresAutoDirect() {
+        let rig = makeRig()
+        var s = rig.settings.appSettings
+        s.autoDirectInputApps = false
+        rig.settings.updateAppSettings(s)
+        rig.processes.inputRunningPIDs = [700]
+        rig.processes.setApps([rig.recorder])
+        #expect(rig.log.live(forPID: 700).count == 1)
+
+        rig.engine.handleSettingsReset()
+        #expect(rig.log.live(forPID: 700).isEmpty)
     }
 
     @Test("Performance mode applies on top of auto-direct and direct rules")

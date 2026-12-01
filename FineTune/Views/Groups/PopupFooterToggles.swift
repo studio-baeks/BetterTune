@@ -51,8 +51,8 @@ struct PopupFooterToggles: View {
 
 /// A compact capsule switch that matches the footer's glass buttons.
 struct FooterToggleChip: View {
-    let title: String
-    let help: String
+    let title: LocalizedStringKey
+    let help: LocalizedStringKey
     /// Shown in place of the status dot (accent-coloured while on).
     var systemImage: String? = nil
     let isOn: Bool

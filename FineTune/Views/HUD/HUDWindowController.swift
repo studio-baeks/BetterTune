@@ -18,6 +18,18 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     private var glassView: NSGlassEffectView?
     private var hideTask: Task<Void, Never>?
     private var styleAtLastShow: HUDStyle = .tahoe
+    private var fadeState = HUDFadeState()
+
+    /// A new presentation while the panel is still fading out: drop the pending order-out
+    /// and bring the alpha back (a zero-length group overrides the in-flight animator).
+    private func cancelPendingFade(_ panel: NSPanel) {
+        fadeState.present()
+        guard panel.alphaValue < 1 else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            panel.animator().alphaValue = 1.0
+        }
+    }
 
     /// Slider fraction in [0, 1]. The wiring site converts to gain using the current device's tier.
     var volumeWriter: ((Double) -> Void)?
@@ -25,6 +37,11 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     // MARK: - Suppression-degraded tracking
 
     private var lastSwallowedKeyTime: DispatchTime?
+    /// Whether the native handler fired for the latest swallow; a clean swallow clears the latch.
+    private var notifiedSinceSwallow = false
+    private var suppressionRecoveryTask: Task<Void, Never>?
+    /// How long after a swallow to wait for the native notification before declaring it clean.
+    var suppressionRecoveryDelay: Duration = .milliseconds(600)
     private var settingsChangedObserver: NSObjectProtocol?
 
     var hideDelayOverride: Duration?
@@ -163,6 +180,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         let finalFrame = NSRect(origin: position(for: style, size: size), size: size)
 
         if panel.isVisible {
+            cancelPendingFade(panel)
             panel.setFrame(finalFrame, display: true)
             panel.orderFrontRegardless()
         } else if style == .tahoe && !reduceMotionEnabled() {
@@ -218,7 +236,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     func showPerAppNotControlledHUD(displayName: String?, bundleID: String?, icon: NSImage?) {
         let title = displayName?.nilIfEmpty
             ?? bundleID?.nilIfEmpty
-            ?? "BetterTune isn't controlling this app yet"
+            ?? String(localized: "BetterTune isn't controlling this app yet")
         presentPerApp(
             icon: icon,
             title: title,
@@ -267,6 +285,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         panel.setFrameOrigin(position(for: .tahoe, size: size))
 
         if panel.isVisible {
+            cancelPendingFade(panel)
             panel.orderFrontRegardless()
         } else {
             panel.alphaValue = 0
@@ -286,12 +305,24 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     /// Called when the monitor swallows a keypress; used to detect if the native HUD still fired.
     func swallowObserved() {
         lastSwallowedKeyTime = DispatchTime.now()
+        notifiedSinceSwallow = false
+        suppressionRecoveryTask?.cancel()
+        suppressionRecoveryTask = Task { @MainActor [weak self] in
+            guard let delay = self?.suppressionRecoveryDelay else { return }
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, !self.notifiedSinceSwallow else { return }
+            if self.mediaKeyStatus.suppressionDegraded {
+                self.mediaKeyStatus.suppressionDegraded = false
+                self.logger.info("Suppression recovered: no native handler within the window")
+            }
+        }
     }
 
     func hide() {
         hideTask?.cancel()
         hideTask = nil
         guard let panel, panel.isVisible else { return }
+        let fadeToken = fadeState.beginHide()
         let isGlassCapsule = glassView != nil && panel.contentView === glassView
         let duration = reduceMotionEnabled() ? 0.08 : (isGlassCapsule ? 0.4 : 0.11)
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -310,7 +341,9 @@ final class HUDWindowController: MediaKeyHUDPresenting {
             }
             panel.animator().alphaValue = 0.0
         }, completionHandler: {
-            MainActor.assumeIsolated { panel.orderOut(nil) }
+            MainActor.assumeIsolated {
+                if self.fadeState.shouldOrderOut(token: fadeToken) { panel.orderOut(nil) }
+            }
         })
     }
 
@@ -418,21 +451,21 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     }
 
     private func accessibilityDescription(sliderFraction: Double, mute: Bool, deviceName: String) -> String {
-        let device = deviceName.isEmpty ? "Unknown device" : deviceName
-        if mute { return "\(device), muted" }
+        let device = deviceName.isEmpty ? String(localized: "Unknown device") : deviceName
+        if mute { return String(localized: "\(device), muted") }
         let clamped = max(0, min(1, sliderFraction))
-        return "\(device), volume \(Int((clamped * 100).rounded())) percent"
+        return String(localized: "\(device), volume \(Int((clamped * 100).rounded())) percent")
     }
 
     private func postPerAppAccessibilityAnnouncement(panel: NSPanel, title: String, content: PerAppHUDContent) {
         let description: String
         switch content {
         case .volume(let sliderFraction):
-            description = "\(title), volume \(Int((sliderFraction * 100).rounded())) percent"
+            description = String(localized: "\(title), volume \(Int((sliderFraction * 100).rounded())) percent")
         case .mute(let isMuted):
-            description = isMuted ? "\(title), muted" : "\(title), unmuted"
+            description = isMuted ? String(localized: "\(title), muted") : String(localized: "\(title), unmuted")
         case .notControlled:
-            description = "\(title), not controlled by BetterTune"
+            description = String(localized: "\(title), not controlled by BetterTune")
         }
         NSAccessibility.post(
             element: panel,
@@ -486,10 +519,11 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         }
     }
 
-    private func handleSettingsChangedNotification() {
+    func handleSettingsChangedNotification() {
         guard let lastSwallow = lastSwallowedKeyTime else { return }
         let elapsed = DispatchTime.now().uptimeNanoseconds &- lastSwallow.uptimeNanoseconds
         let elapsedMs = elapsed / 1_000_000
+        if elapsedMs <= 500 { notifiedSinceSwallow = true }
         if elapsedMs <= 500 && !mediaKeyStatus.suppressionDegraded {
             mediaKeyStatus.suppressionDegraded = true
             logger.warning("Suppression degraded: native sound handler fired within \(elapsedMs)ms of our swallow")
@@ -518,7 +552,7 @@ private struct PerAppHUD: View {
     private static let barHeight: CGFloat = 4
 
     private var subtitleText: String? {
-        if case .notControlled = content { return "Not controlled by BetterTune" }
+        if case .notControlled = content { return String(localized: "Not controlled by BetterTune") }
         return nil
     }
 
@@ -558,11 +592,11 @@ private struct PerAppHUD: View {
     private var accessibilityDescription: String {
         switch content {
         case .volume:
-            return "\(title), volume \(Int((displayLevel * 100).rounded())) percent"
+            return String(localized: "\(title), volume \(Int((displayLevel * 100).rounded())) percent")
         case .mute(let isMuted):
-            return isMuted ? "\(title), muted" : "\(title), unmuted"
+            return isMuted ? String(localized: "\(title), muted") : String(localized: "\(title), unmuted")
         case .notControlled:
-            return "\(title), not controlled by BetterTune"
+            return String(localized: "\(title), not controlled by BetterTune")
         }
     }
 

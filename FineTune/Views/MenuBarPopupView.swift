@@ -190,6 +190,7 @@ struct MenuBarPopupView: View {
             }
         }
         .onChange(of: audioEngine.apps) { _, _ in
+            reconcileExpandedRow()
             syncNavOrder()
         }
         .onChange(of: audioEngine.outputGroups) { _, _ in
@@ -226,6 +227,9 @@ struct MenuBarPopupView: View {
             isPopupVisible = true
             popupVisibility.isVisible = true
             audioEngine.bluetoothDeviceMonitor.refresh()
+            // Settings may have changed while the popup was closed (reset, hidden devices).
+            updateSortedDevices()
+            updateSortedInputDevices()
             syncNavOrder()
             hasKeyboardEngaged = false
             selectedRow = nil
@@ -320,6 +324,7 @@ struct MenuBarPopupView: View {
     /// `isEditingDevicePriority` so Escape collapses the row first rather than
     /// tearing down edit mode entirely.
     private func handleEscape() {
+        reconcileExpandedRow()
         // The hidden Escape keyboardShortcut button can win over `.onKeyPress`, so an
         // in-progress keyboard entry is cancelled here too.
         if textEntry.buffer != nil {
@@ -344,6 +349,12 @@ struct MenuBarPopupView: View {
         } else {
             NSApp.keyWindow?.resignKey()
         }
+    }
+
+    private func reconcileExpandedRow() {
+        var valid = Set(audioEngine.displayableApps.map(\.id))
+        valid.insert(AudioApp.alertSourceIdentifier)
+        expandedRowID = PopupKeyboardNavModel.reconcileExpanded(expandedRowID, validIDs: valid)
     }
 
     private func openSettingsWindow(groupID: UUID? = nil) {
@@ -423,7 +434,7 @@ struct MenuBarPopupView: View {
         }
         guard let uid = deviceVolumeMonitor.defaultDeviceUID,
               let device = sortedDevices.first(where: { $0.uid == uid }) else {
-            return "No Output"
+            return String(localized: "No Output")
         }
         return device.name
     }
@@ -438,7 +449,7 @@ struct MenuBarPopupView: View {
     private var defaultInputDeviceName: String {
         guard let uid = deviceVolumeMonitor.defaultInputDeviceUID,
               let device = sortedInputDevices.first(where: { $0.uid == uid }) else {
-            return "No Input"
+            return String(localized: "No Input")
         }
         return device.name
     }
@@ -809,7 +820,7 @@ struct MenuBarPopupView: View {
             SectionHeader(title: "Sounds")
             Spacer()
             if isEditingDevicePriority {
-                SectionVisibilityButton(isVisible: isShown, sectionName: "Sounds") {
+                SectionVisibilityButton(isVisible: isShown, sectionName: String(localized: "Sounds")) {
                     audioEngine.settingsManager.setAppsSectionVisible(!isShown)
                 }
                 .padding(.trailing, DesignTokens.Spacing.sm)
@@ -890,7 +901,7 @@ struct MenuBarPopupView: View {
                     .help("Not processed by BetterTune — plays exactly as macOS sends it")
                 Spacer()
                 if isEditingDevicePriority {
-                    SectionVisibilityButton(isVisible: isShown, sectionName: "Direct") {
+                    SectionVisibilityButton(isVisible: isShown, sectionName: String(localized: "Direct")) {
                         audioEngine.settingsManager.setDirectSectionVisible(!isShown)
                     }
                     .padding(.trailing, DesignTokens.Spacing.sm)
@@ -963,7 +974,7 @@ struct MenuBarPopupView: View {
 
     private func directActivity(for info: IgnoredAppInfo) -> String? {
         guard let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == info.persistenceIdentifier }) else { return nil }
-        return audioEngine.isAutoDirect(app) ? "Using input" : "Playing"
+        return audioEngine.isAutoDirect(app) ? String(localized: "Using input") : String(localized: "Playing")
     }
 
     private func appsContent(scrollProxy: ScrollViewProxy) -> some View {
@@ -1241,6 +1252,10 @@ struct MenuBarPopupView: View {
         persistEditableOrder()
         isEditingDevicePriority = false
         expandedDeviceUID = nil
+        // Hides and reorders made in edit mode are saved already; rebuild the cached lists.
+        updateSortedDevices()
+        updateSortedInputDevices()
+        syncNavOrder()
     }
 
     /// Merges device list changes into `editableDeviceOrder` while preserving the user's reordering.
@@ -1344,7 +1359,7 @@ struct MenuBarPopupView: View {
         panel.allowedContentTypes = [UTType.plainText]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = "Select an AutoEQ ParametricEQ.txt file"
+        panel.message = String(localized: "Select an AutoEQ ParametricEQ.txt file")
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             let name = url.deletingPathExtension().lastPathComponent
@@ -1381,7 +1396,7 @@ struct MenuBarPopupView: View {
         }
         navModel.syncOrder(
             groupIDs: navigableGroupIDs,
-            priorityOrder: audioEngine.settingsManager.devicePriorityOrder,
+            priorityOrder: showingInputDevices ? [] : audioEngine.settingsManager.devicePriorityOrder,
             activeDevices: activeDevices,
             appPersistenceIDs: onDeviceTab ? audioEngine.displayableApps.map(\.id) : [],
             isEditingPriority: isEditingDevicePriority
@@ -1514,14 +1529,9 @@ struct MenuBarPopupView: View {
         case .group(let id):
             // Only the engaged group's master volume is live.
             guard audioEngine.activeOutputGroup?.id == id else { return .handled }
-            applyAppVolumeStep(
-                currentGain: audioEngine.masterVolume,
-                currentMute: audioEngine.isMasterMuted,
-                direction: direction,
-                delta: delta,
-                setGain: { audioEngine.setMasterVolume($0) },
-                setMute: { audioEngine.setMasterMuted($0) }
-            )
+            // The row shows the members' hardware volume, so the keys move that, not the
+            // software master (which stays at 100 % while a group is on).
+            audioEngine.stepGroupVolume(direction: direction, delta: delta)
             return .handled
         case .app(let persistenceID):
             if let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == persistenceID }) {
@@ -1556,8 +1566,10 @@ struct MenuBarPopupView: View {
                 guard let device = sortedDevices.first(where: { $0.uid == uid }) else {
                     return .ignored
                 }
-                let current = Double(deviceVolumeMonitor.volumes[device.id] ?? 1.0)
-                let next = Float(max(0.0, min(1.0, current + delta)))
+                let current = deviceVolumeMonitor.volumes[device.id] ?? 1.0
+                let next = VolumeMapping.stepSystemGain(
+                    current, delta: delta, tier: audioEngine.outputVolumeBackend(for: device.id)
+                )
                 deviceVolumeMonitor.setVolume(for: device.id, to: next)
             }
             return .handled
@@ -1574,18 +1586,11 @@ struct MenuBarPopupView: View {
         setGain: (Float) -> Void,
         setMute: (Bool) -> Void
     ) {
-        let currentSlider = VolumeMapping.gainToSlider(currentGain)
-        let nextSlider = max(0.0, min(1.0, currentSlider + delta))
-        let nextGain = VolumeMapping.sliderToGain(nextSlider)
-        let willBeSilent = nextSlider <= 0.001
-        if direction > 0 {
-            if currentMute { setMute(false) }
-        } else if currentMute && !willBeSilent {
-            setMute(false)
-        } else if !currentMute && willBeSilent {
-            setMute(true)
-        }
-        setGain(nextGain)
+        let step = VolumeMapping.stepAppGain(
+            currentGain: currentGain, currentMute: currentMute, direction: direction, delta: delta
+        )
+        if let mute = step.mute { setMute(mute) }
+        setGain(step.gain)
     }
 
     private func toggleMute(for target: PopupKeyboardNavModel.RowID?) -> KeyPress.Result {
@@ -1593,7 +1598,7 @@ struct MenuBarPopupView: View {
         switch target {
         case .group(let id):
             guard audioEngine.activeOutputGroup?.id == id else { return .handled }
-            audioEngine.setMasterMuted(!audioEngine.isMasterMuted)
+            audioEngine.toggleGroupMute()
             return .handled
         case .app(let persistenceID):
             if let app = audioEngine.apps.first(where: { $0.persistenceIdentifier == persistenceID }) {

@@ -4,6 +4,113 @@ import os
 import ServiceManagement
 import AppKit
 
+// MARK: - Lenient decoding
+
+extension KeyedDecodingContainer {
+    /// Decodes a value, yielding nil for a missing, null or undecodable field so one bad
+    /// field cannot discard the whole settings file.
+    func lenient<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        do {
+            return try decodeIfPresent(type, forKey: key)
+        } catch {
+            LenientDecodeDiagnostics.recordDrop()
+            return nil
+        }
+    }
+
+    /// Decodes a string-keyed dictionary, skipping only the entries that fail to decode.
+    func lenientDict<V: Decodable>(_ type: V.Type, forKey key: Key) -> [String: V]? {
+        guard contains(key) else { return nil }
+        guard let nested = try? nestedContainer(keyedBy: LenientDynamicKey.self, forKey: key) else {
+            LenientDecodeDiagnostics.recordDrop()
+            return nil
+        }
+        var result: [String: V] = [:]
+        for k in nested.allKeys {
+            if let value = try? nested.decode(V.self, forKey: k) {
+                result[k.stringValue] = value
+            } else {
+                LenientDecodeDiagnostics.recordDrop()
+            }
+        }
+        return result
+    }
+}
+
+private struct LenientDynamicKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+/// Counts values dropped by lenient decoding so the loader can keep the original file.
+nonisolated enum LenientDecodeDiagnostics {
+    private static let drops = OSAllocatedUnfairLock(initialState: 0)
+    static func recordDrop() { drops.withLock { $0 += 1 } }
+    static func reset() { drops.withLock { $0 = 0 } }
+    static var dropCount: Int { drops.withLock { $0 } }
+}
+
+/// An array whose undecodable elements are skipped instead of failing the whole array.
+nonisolated struct LossyArray<Element: Decodable>: Decodable {
+    let elements: [Element]
+
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var result: [Element] = []
+        while !container.isAtEnd {
+            if let element = try? container.decode(Element.self) {
+                result.append(element)
+            } else {
+                _ = try? container.decode(Skip.self)
+            }
+        }
+        elements = result
+    }
+}
+
+/// The login-item registration behind "Launch at Login"; a seam so tests never touch the system.
+@MainActor
+protocol LoginItemService {
+    func register() throws
+    func unregister() throws
+    /// True when the item is enabled or waiting for the user's approval in System Settings.
+    var isActive: Bool { get }
+}
+
+@MainActor
+struct SystemLoginItemService: LoginItemService {
+    func register() throws { try SMAppService.mainApp.register() }
+    func unregister() throws { try SMAppService.mainApp.unregister() }
+    var isActive: Bool {
+        let status = SMAppService.mainApp.status
+        return status == .enabled || status == .requiresApproval
+    }
+}
+
+/// Serialises settings writes and drops any write older than one already on disk, so a
+/// slow background write cannot overwrite the newer data a quit-time flush just wrote.
+nonisolated final class OrderedFileWriter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastGeneration: UInt64 = 0
+
+    /// Writes `data` unless a newer generation was already written. Returns whether it wrote.
+    @discardableResult
+    func write(_ data: Data, to url: URL, generation: UInt64) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard generation >= lastGeneration else { return false }
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        lastGeneration = generation
+        return true
+    }
+}
+
 // MARK: - Pinned App Info
 
 struct PinnedAppInfo: Codable, Equatable {
@@ -73,28 +180,28 @@ nonisolated struct AppSettings: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
-        menuBarIconStyle = try c.decodeIfPresent(MenuBarIconStyle.self, forKey: .menuBarIconStyle) ?? .default
-        defaultNewAppVolume = try c.decodeIfPresent(Float.self, forKey: .defaultNewAppVolume) ?? 1.0
-        lockInputDevice = try c.decodeIfPresent(Bool.self, forKey: .lockInputDevice) ?? false
-        showDeviceDisconnectAlerts = try c.decodeIfPresent(Bool.self, forKey: .showDeviceDisconnectAlerts) ?? true
-        loudnessCompensationEnabled = try c.decodeIfPresent(Bool.self, forKey: .loudnessCompensationEnabled) ?? false
-        loudnessEqualizationEnabled = try c.decodeIfPresent(Bool.self, forKey: .loudnessEqualizationEnabled) ?? false
-        hudStyle = try c.decodeIfPresent(HUDStyle.self, forKey: .hudStyle) ?? .tahoe
-        mediaKeyControlEnabled = try c.decodeIfPresent(Bool.self, forKey: .mediaKeyControlEnabled) ?? true
-        volumeHotkeyStep = try c.decodeIfPresent(VolumeHotkeyStep.self, forKey: .volumeHotkeyStep) ?? .normal
-        customShortcuts = try c.decodeIfPresent([String: ShortcutCodable].self, forKey: .customShortcuts) ?? [:]
-        appearance = try c.decodeIfPresent(AppearancePreference.self, forKey: .appearance) ?? .system
-        popupSize = try c.decodeIfPresent(MenuBarPopupSize.self, forKey: .popupSize) ?? .comfortable
-        autoDirectInputApps = try c.decodeIfPresent(Bool.self, forKey: .autoDirectInputApps) ?? true
-        let frames = try c.decodeIfPresent(Int.self, forKey: .ioBufferFrames) ?? 0
+        launchAtLogin = c.lenient(Bool.self, forKey: .launchAtLogin) ?? false
+        menuBarIconStyle = c.lenient(MenuBarIconStyle.self, forKey: .menuBarIconStyle) ?? .default
+        defaultNewAppVolume = c.lenient(Float.self, forKey: .defaultNewAppVolume) ?? 1.0
+        lockInputDevice = c.lenient(Bool.self, forKey: .lockInputDevice) ?? false
+        showDeviceDisconnectAlerts = c.lenient(Bool.self, forKey: .showDeviceDisconnectAlerts) ?? true
+        loudnessCompensationEnabled = c.lenient(Bool.self, forKey: .loudnessCompensationEnabled) ?? false
+        loudnessEqualizationEnabled = c.lenient(Bool.self, forKey: .loudnessEqualizationEnabled) ?? false
+        hudStyle = c.lenient(HUDStyle.self, forKey: .hudStyle) ?? .tahoe
+        mediaKeyControlEnabled = c.lenient(Bool.self, forKey: .mediaKeyControlEnabled) ?? true
+        volumeHotkeyStep = c.lenient(VolumeHotkeyStep.self, forKey: .volumeHotkeyStep) ?? .normal
+        customShortcuts = c.lenientDict(ShortcutCodable.self, forKey: .customShortcuts) ?? [:]
+        appearance = c.lenient(AppearancePreference.self, forKey: .appearance) ?? .system
+        popupSize = c.lenient(MenuBarPopupSize.self, forKey: .popupSize) ?? .comfortable
+        autoDirectInputApps = c.lenient(Bool.self, forKey: .autoDirectInputApps) ?? true
+        let frames = c.lenient(Int.self, forKey: .ioBufferFrames) ?? 0
         ioBufferFrames = [0, 64, 128, 256, 512, 1024].contains(frames) ? frames : 0
-        performanceModeAutoDeviceUIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoDeviceUIDs) ?? []
-        performanceModeAutoBundleIDs = try c.decodeIfPresent([String].self, forKey: .performanceModeAutoBundleIDs) ?? []
+        performanceModeAutoDeviceUIDs = c.lenient([String].self, forKey: .performanceModeAutoDeviceUIDs) ?? []
+        performanceModeAutoBundleIDs = c.lenient([String].self, forKey: .performanceModeAutoBundleIDs) ?? []
         // EngineMode's own decoder never throws, so a corrupt value falls back to legacy
         // instead of failing the whole settings file.
-        engineMode = try c.decodeIfPresent(EngineMode.self, forKey: .engineMode) ?? .legacy
-        pauseWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenIdle) ?? true
+        engineMode = c.lenient(EngineMode.self, forKey: .engineMode) ?? .legacy
+        pauseWhenIdle = c.lenient(Bool.self, forKey: .pauseWhenIdle) ?? true
     }
 }
 
@@ -105,7 +212,10 @@ nonisolated struct AppSettings: Codable, Equatable {
 final class SettingsManager {
     private var settings: Settings
     private var saveTask: Task<Void, Never>?
+    private let writer = OrderedFileWriter()
+    private var writeGeneration: UInt64 = 0
     private let settingsURL: URL
+    private let loginItems: LoginItemService
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
@@ -116,7 +226,7 @@ final class SettingsManager {
         var appBoosts: [String: Float] = [:]  // bundleID → boost rawValue (1.0, 2.0, 3.0, 4.0)
         var appEQSettings: [String: EQSettings] = [:]  // bundleID → EQ settings
         var appSettings: AppSettings = AppSettings()  // App-wide settings
-        var systemSoundsFollowsDefault: Bool = true  // Whether system sounds follows macOS default
+        var systemSoundsFollowsDefault: Bool?  // nil = never chosen; Whether system sounds follows macOS default
         var appDeviceSelectionMode: [String: DeviceSelectionMode] = [:]  // bundleID → selection mode
         var appSelectedDeviceUIDs: [String: [String]] = [:]  // bundleID → array of device UIDs for multi mode
         var lockedInputDeviceUID: String? = nil  // Current locked input device (updated on fallback)
@@ -185,51 +295,53 @@ final class SettingsManager {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 9
-            appVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .appVolumes) ?? [:])
+            version = c.lenient(Int.self, forKey: .version) ?? 9
+            appVolumes = (c.lenientDict(Float.self, forKey: .appVolumes) ?? [:])
                 .filter { $0.value.isFinite && $0.value >= 0 }
                 .mapValues { min($0, 1.0) }  // Clamp old volumes > 1.0 (boost is now per-app)
-            appDeviceRouting = try c.decodeIfPresent([String: String].self, forKey: .appDeviceRouting) ?? [:]
-            appMutes = try c.decodeIfPresent([String: Bool].self, forKey: .appMutes) ?? [:]
-            appBoosts = try c.decodeIfPresent([String: Float].self, forKey: .appBoosts) ?? [:]
-            appEQSettings = try c.decodeIfPresent([String: EQSettings].self, forKey: .appEQSettings) ?? [:]
-            var decodedAppSettings = try c.decodeIfPresent(AppSettings.self, forKey: .appSettings) ?? AppSettings()
+            appDeviceRouting = c.lenientDict(String.self, forKey: .appDeviceRouting) ?? [:]
+            appMutes = c.lenientDict(Bool.self, forKey: .appMutes) ?? [:]
+            appBoosts = c.lenientDict(Float.self, forKey: .appBoosts) ?? [:]
+            appEQSettings = c.lenientDict(EQSettings.self, forKey: .appEQSettings) ?? [:]
+            var decodedAppSettings = c.lenient(AppSettings.self, forKey: .appSettings) ?? AppSettings()
             if !decodedAppSettings.defaultNewAppVolume.isFinite || decodedAppSettings.defaultNewAppVolume < 0 {
                 decodedAppSettings.defaultNewAppVolume = 1.0
+            } else {
+                decodedAppSettings.defaultNewAppVolume = min(max(decodedAppSettings.defaultNewAppVolume, 0.1), 1.0)
             }
 
             appSettings = decodedAppSettings
-            systemSoundsFollowsDefault = try c.decodeIfPresent(Bool.self, forKey: .systemSoundsFollowsDefault) ?? true
-            appDeviceSelectionMode = try c.decodeIfPresent([String: DeviceSelectionMode].self, forKey: .appDeviceSelectionMode) ?? [:]
-            appSelectedDeviceUIDs = try c.decodeIfPresent([String: [String]].self, forKey: .appSelectedDeviceUIDs) ?? [:]
-            lockedInputDeviceUID = try c.decodeIfPresent(String.self, forKey: .lockedInputDeviceUID)
-            preferredInputDeviceUID = try c.decodeIfPresent(String.self, forKey: .preferredInputDeviceUID)
-            pinnedApps = try c.decodeIfPresent(Set<String>.self, forKey: .pinnedApps) ?? []
-            pinnedAppInfo = try c.decodeIfPresent([String: PinnedAppInfo].self, forKey: .pinnedAppInfo) ?? [:]
-            ignoredApps = try c.decodeIfPresent(Set<String>.self, forKey: .ignoredApps) ?? []
-            ignoredAppInfo = try c.decodeIfPresent([String: IgnoredAppInfo].self, forKey: .ignoredAppInfo) ?? [:]
-            ddcVolumes = try c.decodeIfPresent([String: Int].self, forKey: .ddcVolumes) ?? [:]
-            ddcMuteStates = try c.decodeIfPresent([String: Bool].self, forKey: .ddcMuteStates) ?? [:]
-            ddcSavedVolumes = try c.decodeIfPresent([String: Int].self, forKey: .ddcSavedVolumes) ?? [:]
-            softwareDeviceVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .softwareDeviceVolumes) ?? [:])
+            systemSoundsFollowsDefault = c.lenient(Bool.self, forKey: .systemSoundsFollowsDefault)
+            appDeviceSelectionMode = c.lenientDict(DeviceSelectionMode.self, forKey: .appDeviceSelectionMode) ?? [:]
+            appSelectedDeviceUIDs = c.lenientDict([String].self, forKey: .appSelectedDeviceUIDs) ?? [:]
+            lockedInputDeviceUID = c.lenient(String.self, forKey: .lockedInputDeviceUID)
+            preferredInputDeviceUID = c.lenient(String.self, forKey: .preferredInputDeviceUID)
+            pinnedApps = c.lenient(Set<String>.self, forKey: .pinnedApps) ?? []
+            pinnedAppInfo = c.lenientDict(PinnedAppInfo.self, forKey: .pinnedAppInfo) ?? [:]
+            ignoredApps = c.lenient(Set<String>.self, forKey: .ignoredApps) ?? []
+            ignoredAppInfo = c.lenientDict(IgnoredAppInfo.self, forKey: .ignoredAppInfo) ?? [:]
+            ddcVolumes = c.lenientDict(Int.self, forKey: .ddcVolumes) ?? [:]
+            ddcMuteStates = c.lenientDict(Bool.self, forKey: .ddcMuteStates) ?? [:]
+            ddcSavedVolumes = c.lenientDict(Int.self, forKey: .ddcSavedVolumes) ?? [:]
+            softwareDeviceVolumes = (c.lenientDict(Float.self, forKey: .softwareDeviceVolumes) ?? [:])
                 .filter { $0.value.isFinite && $0.value >= 0 }
                 .mapValues { min($0, 1.0) }
-            softwareDeviceMuteStates = try c.decodeIfPresent([String: Bool].self, forKey: .softwareDeviceMuteStates) ?? [:]
-            softwareDeviceSavedVolumes = (try c.decodeIfPresent([String: Float].self, forKey: .softwareDeviceSavedVolumes) ?? [:])
+            softwareDeviceMuteStates = c.lenientDict(Bool.self, forKey: .softwareDeviceMuteStates) ?? [:]
+            softwareDeviceSavedVolumes = (c.lenientDict(Float.self, forKey: .softwareDeviceSavedVolumes) ?? [:])
                 .filter { $0.value.isFinite && $0.value >= 0 }
                 .mapValues { min($0, 1.0) }
-            deviceVolumeTierOverride = try c.decodeIfPresent([String: VolumeControlTier].self, forKey: .deviceVolumeTierOverride) ?? [:]
-            deviceIconOverrides = try c.decodeIfPresent([String: String].self, forKey: .deviceIconOverrides) ?? [:]
-            outputDevicePriority = try c.decodeIfPresent([String].self, forKey: .outputDevicePriority) ?? []
-            inputDevicePriority = try c.decodeIfPresent([String].self, forKey: .inputDevicePriority) ?? []
-            hiddenOutputDeviceUIDs = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenOutputDeviceUIDs) ?? []
-            hiddenInputDeviceUIDs = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenInputDeviceUIDs) ?? []
-            deviceAutoEQ = try c.decodeIfPresent([String: AutoEQSelection].self, forKey: .deviceAutoEQ) ?? [:]
-            favoriteAutoEQProfiles = try c.decodeIfPresent(Set<String>.self, forKey: .favoriteAutoEQProfiles) ?? []
-            autoEQPreampEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoEQPreampEnabled) ?? true
-            userEQPresets = try c.decodeIfPresent([UserEQPreset].self, forKey: .userEQPresets) ?? []
-            outputGroups = try c.decodeIfPresent([OutputGroup].self, forKey: .outputGroups) ?? []
-            activeOutputGroupID = try c.decodeIfPresent(UUID.self, forKey: .activeOutputGroupID)
+            deviceVolumeTierOverride = c.lenientDict(VolumeControlTier.self, forKey: .deviceVolumeTierOverride) ?? [:]
+            deviceIconOverrides = c.lenientDict(String.self, forKey: .deviceIconOverrides) ?? [:]
+            outputDevicePriority = c.lenient([String].self, forKey: .outputDevicePriority) ?? []
+            inputDevicePriority = c.lenient([String].self, forKey: .inputDevicePriority) ?? []
+            hiddenOutputDeviceUIDs = c.lenient(Set<String>.self, forKey: .hiddenOutputDeviceUIDs) ?? []
+            hiddenInputDeviceUIDs = c.lenient(Set<String>.self, forKey: .hiddenInputDeviceUIDs) ?? []
+            deviceAutoEQ = c.lenientDict(AutoEQSelection.self, forKey: .deviceAutoEQ) ?? [:]
+            favoriteAutoEQProfiles = c.lenient(Set<String>.self, forKey: .favoriteAutoEQProfiles) ?? []
+            autoEQPreampEnabled = c.lenient(Bool.self, forKey: .autoEQPreampEnabled) ?? true
+            userEQPresets = c.lenient(LossyArray<UserEQPreset>.self, forKey: .userEQPresets)?.elements ?? []
+            outputGroups = c.lenient(LossyArray<OutputGroup>.self, forKey: .outputGroups)?.elements ?? []
+            activeOutputGroupID = c.lenient(UUID.self, forKey: .activeOutputGroupID)
             if let active = activeOutputGroupID, !outputGroups.contains(where: { $0.id == active }) {
                 activeOutputGroupID = nil
             }
@@ -239,31 +351,35 @@ final class SettingsManager {
             hiddenOutputDeviceUIDs = hiddenOutputDeviceUIDs.filter { uid in
                 OutputGroup.id(fromPriorityEntry: uid).map { id in outputGroups.contains { $0.id == id } } ?? true
             }
-            let decodedMaster = try c.decodeIfPresent(Float.self, forKey: .masterVolume) ?? 1.0
+            let decodedMaster = c.lenient(Float.self, forKey: .masterVolume) ?? 1.0
             masterVolume = decodedMaster.isFinite ? min(max(decodedMaster, 0), 1) : 1.0
-            masterMuted = try c.decodeIfPresent(Bool.self, forKey: .masterMuted) ?? false
-            masterEQ = try c.decodeIfPresent(EQSettings.self, forKey: .masterEQ) ?? EQSettings(isEnabled: false)
-            deviceEQSettings = try c.decodeIfPresent([String: EQSettings].self, forKey: .deviceEQSettings) ?? [:]
-            directAppOptOuts = try c.decodeIfPresent(Set<String>.self, forKey: .directAppOptOuts) ?? []
-            showAppsSection = try c.decodeIfPresent(Bool.self, forKey: .showAppsSection) ?? true
-            showDirectSection = try c.decodeIfPresent(Bool.self, forKey: .showDirectSection) ?? true
-            fineTuneImportCompleted = try c.decodeIfPresent(Bool.self, forKey: .fineTuneImportCompleted) ?? false
+            masterMuted = c.lenient(Bool.self, forKey: .masterMuted) ?? false
+            masterEQ = c.lenient(EQSettings.self, forKey: .masterEQ) ?? EQSettings(isEnabled: false)
+            deviceEQSettings = c.lenientDict(EQSettings.self, forKey: .deviceEQSettings) ?? [:]
+            directAppOptOuts = c.lenient(Set<String>.self, forKey: .directAppOptOuts) ?? []
+            showAppsSection = c.lenient(Bool.self, forKey: .showAppsSection) ?? true
+            showDirectSection = c.lenient(Bool.self, forKey: .showDirectSection) ?? true
+            fineTuneImportCompleted = c.lenient(Bool.self, forKey: .fineTuneImportCompleted) ?? false
             func clampedBalances(_ raw: [String: Float]?) -> [String: Float] {
                 (raw ?? [:]).filter { $0.value.isFinite }.mapValues { min(max($0, -1), 1) }
             }
             appBalance = clampedBalances(try? c.decodeIfPresent([String: Float].self, forKey: .appBalance))
             deviceBalance = clampedBalances(try? c.decodeIfPresent([String: Float].self, forKey: .deviceBalance))
             appLevelerEnabled = (try? c.decodeIfPresent([String: Bool].self, forKey: .appLevelerEnabled)) ?? [:]
-            // Unknown location keys are dropped; a corrupt chain only loses itself.
-            let rawChains = (try? c.decodeIfPresent([String: [AUSlotState]].self, forKey: .effectChains)) ?? [:]
-            effectChains = rawChains.filter { EffectsLocation(key: $0.key) != nil }
-            effectsBypassed = try c.decodeIfPresent(Bool.self, forKey: .effectsBypassed) ?? false
+            // Unknown location keys are dropped; a bad slot or location only loses itself.
+            // A bad slot is skipped, a non-array location is skipped; chains are capped and de-duplicated.
+            let rawChains = (try? c.decodeIfPresent([String: AUChainState.LossyChain].self, forKey: .effectChains)) ?? [:]
+            effectChains = rawChains.reduce(into: [:]) { out, pair in
+                if EffectsLocation(key: pair.key) != nil, let slots = pair.value.slots { out[pair.key] = slots }
+            }
+            effectsBypassed = c.lenient(Bool.self, forKey: .effectsBypassed) ?? false
             metronome = (try? c.decodeIfPresent(MetronomeSettings.self, forKey: .metronome)) ?? MetronomeSettings()
             appGroupRoutes = (try? c.decodeIfPresent([String: UUID].self, forKey: .appGroupRoutes)) ?? [:]
         }
     }
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, loginItems: LoginItemService = SystemLoginItemService()) {
+        self.loginItems = loginItems
         let baseDir = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("BetterTune")
         self.settingsURL = baseDir.appendingPathComponent("settings.json")
         self.settings = Settings()
@@ -315,6 +431,11 @@ final class SettingsManager {
 
     /// Returns whether system sounds should follow the macOS default output device
     var isSystemSoundsFollowingDefault: Bool {
+        settings.systemSoundsFollowsDefault ?? true
+    }
+
+    /// The user's saved choice, or nil if never made (so startup must not enforce anything).
+    var systemSoundsFollowChoice: Bool? {
         settings.systemSoundsFollowsDefault
     }
 
@@ -410,12 +531,16 @@ final class SettingsManager {
 
     // MARK: - Ignored Apps
 
-    func ignoreApp(_ identifier: String, info: IgnoredAppInfo) {
+    /// `keepPin` is for automatic ignores (default direct rules): the user's pin survives so it
+    /// is still there when the app is taken off the direct list. A manual ignore unpins.
+    func ignoreApp(_ identifier: String, info: IgnoredAppInfo, keepPin: Bool = false) {
         settings.ignoredApps.insert(identifier)
         settings.ignoredAppInfo[identifier] = info
-        // Hiding is mutually exclusive with pinning
-        settings.pinnedApps.remove(identifier)
-        settings.pinnedAppInfo.removeValue(forKey: identifier)
+        if !keepPin {
+            // Hiding is mutually exclusive with pinning
+            settings.pinnedApps.remove(identifier)
+            settings.pinnedAppInfo.removeValue(forKey: identifier)
+        }
         // BetterTune keeps the app's volume/EQ/routing so they come back if it is un-ignored.
         settings.directAppOptOuts.remove(identifier)
         scheduleSave()
@@ -578,9 +703,15 @@ final class SettingsManager {
         return missing + kept
     }
 
-    func ensureDeviceInPriority(_ uid: String) {
+    /// Appends `uid` unless listed. With `aheadOf`, it is inserted before the first of those
+    /// UIDs already in the list instead (existing entries keep their relative order).
+    func ensureDeviceInPriority(_ uid: String, aheadOf: Set<String> = []) {
         guard !settings.outputDevicePriority.contains(uid) else { return }
-        settings.outputDevicePriority.append(uid)
+        if let index = settings.outputDevicePriority.firstIndex(where: { aheadOf.contains($0) }) {
+            settings.outputDevicePriority.insert(uid, at: index)
+        } else {
+            settings.outputDevicePriority.append(uid)
+        }
         scheduleSave()
     }
 
@@ -1183,25 +1314,38 @@ final class SettingsManager {
 
     func updateAppSettings(_ newSettings: AppSettings) {
         // Handle launch at login separately via ServiceManagement
+        var newSettings = newSettings
         if newSettings.launchAtLogin != settings.appSettings.launchAtLogin {
-            setLaunchAtLogin(newSettings.launchAtLogin)
+            // Store what the system actually did, so a failed registration cannot leave the toggle on.
+            newSettings.launchAtLogin = setLaunchAtLogin(newSettings.launchAtLogin)
         }
         settings.appSettings = newSettings
         scheduleSave()
     }
 
-    private func setLaunchAtLogin(_ enabled: Bool) {
+    /// Registers or unregisters the login item and returns the resulting real state.
+    private func setLaunchAtLogin(_ enabled: Bool) -> Bool {
         do {
             if enabled {
-                try SMAppService.mainApp.register()
+                try loginItems.register()
                 logger.info("Registered for launch at login")
             } else {
-                try SMAppService.mainApp.unregister()
+                try loginItems.unregister()
                 logger.info("Unregistered from launch at login")
             }
         } catch {
             logger.error("Failed to set launch at login: \(error.localizedDescription)")
         }
+        return loginItems.isActive
+    }
+
+    /// Aligns the saved flag with the system's login-item state (the user may have removed
+    /// the item in System Settings). Does not register anything.
+    func syncLaunchAtLoginFromSystem() {
+        let actual = loginItems.isActive
+        guard settings.appSettings.launchAtLogin != actual else { return }
+        settings.appSettings.launchAtLogin = actual
+        scheduleSave()
     }
 
     /// Returns the actual launch at login status from the system
@@ -1223,7 +1367,7 @@ final class SettingsManager {
         settings.ignoredApps.removeAll()
         settings.ignoredAppInfo.removeAll()
         settings.appSettings = AppSettings()
-        settings.systemSoundsFollowsDefault = true
+        settings.systemSoundsFollowsDefault = nil
         settings.lockedInputDeviceUID = nil
         settings.preferredInputDeviceUID = nil
         settings.ddcVolumes.removeAll()
@@ -1259,7 +1403,7 @@ final class SettingsManager {
         settings.metronome = MetronomeSettings()
 
         // Also unregister from launch at login
-        try? SMAppService.mainApp.unregister()
+        try? loginItems.unregister()
 
         scheduleSave()
         logger.info("Reset all settings to defaults")
@@ -1270,17 +1414,37 @@ final class SettingsManager {
 
         do {
             let data = try Data(contentsOf: settingsURL)
+            LenientDecodeDiagnostics.reset()
             settings = try JSONDecoder().decode(Settings.self, from: data)
+            if LenientDecodeDiagnostics.dropCount > 0 {
+                // Entries this build cannot read were skipped; the next save would erase them.
+                backUpSettingsFile()
+                logger.warning("Dropped unreadable settings entries; original file backed up")
+            }
             logger.debug("Loaded settings with \(self.settings.appVolumes.count) volumes, \(self.settings.appDeviceRouting.count) device routings, \(self.settings.appMutes.count) mutes, \(self.settings.appEQSettings.count) EQ settings")
         } catch {
             logger.error("Failed to load settings: \(error.localizedDescription)")
             // Backup corrupted file before resetting
-            let backupURL = settingsURL.deletingPathExtension().appendingPathExtension("backup.json")
-            try? FileManager.default.removeItem(at: backupURL)  // Remove old backup if exists
-            try? FileManager.default.copyItem(at: settingsURL, to: backupURL)
-            logger.warning("Backed up corrupted settings to \(backupURL.lastPathComponent)")
+            backUpSettingsFile()
             settings = Settings()
         }
+    }
+
+    /// Copies settings.json aside. Never overwrites an earlier backup: a second bad file must not destroy the first.
+    private func backUpSettingsFile() {
+        var backupURL = settingsURL.deletingPathExtension().appendingPathExtension("backup.json")
+        if FileManager.default.fileExists(atPath: backupURL.path) {
+            let stamp = Int(Date().timeIntervalSince1970)
+            var candidate = settingsURL.deletingLastPathComponent().appendingPathComponent("settings.backup-\(stamp).json")
+            var n = 1
+            while FileManager.default.fileExists(atPath: candidate.path) {
+                candidate = settingsURL.deletingLastPathComponent().appendingPathComponent("settings.backup-\(stamp)-\(n).json")
+                n += 1
+            }
+            backupURL = candidate
+        }
+        try? FileManager.default.copyItem(at: settingsURL, to: backupURL)
+        logger.warning("Backed up settings to \(backupURL.lastPathComponent)")
     }
 
     private func scheduleSave() {
@@ -1292,9 +1456,12 @@ final class SettingsManager {
             let url = settingsURL
             let data = try? JSONEncoder().encode(snapshot)
             guard let data else { return }
+            writeGeneration += 1
+            let generation = writeGeneration
+            let writer = self.writer
             Task.detached(priority: .utility) {
                 do {
-                    try Self.writeData(data, to: url)
+                    try writer.write(data, to: url, generation: generation)
                 } catch {
                     // Avoid actor hops/logging on audio-critical paths; failures are
                     // non-fatal and will retry on the next settings mutation.
@@ -1314,18 +1481,13 @@ final class SettingsManager {
     private func writeToDisk() {
         do {
             let data = try JSONEncoder().encode(settings)
-            try Self.writeData(data, to: settingsURL)
+            writeGeneration += 1
+            try writer.write(data, to: settingsURL, generation: writeGeneration)
 
             logger.debug("Saved settings")
         } catch {
             logger.error("Failed to save settings: \(error.localizedDescription)")
         }
-    }
-
-    private nonisolated static func writeData(_ data: Data, to url: URL) throws {
-        let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
     }
 
     private func normalizedDeviceVolume(_ volume: Float) -> Float {

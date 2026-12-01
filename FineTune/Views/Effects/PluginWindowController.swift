@@ -26,6 +26,11 @@ final class PluginWindowController: NSObject, EffectsEditorPresenting, NSWindowD
         panel.contentViewController = Self.makeViewController(for: session.audioUnit)
         if !panel.setFrameUsingName(frameName) { panel.center() }
         panel.setFrameAutosaveName(frameName)
+        // A second window of the same plugin loads the first one's saved frame: step it aside.
+        if let other = windows.values.first(where: { $0.frame.origin == panel.frame.origin }) {
+            let topLeft = NSPoint(x: other.frame.minX, y: other.frame.maxY)
+            panel.setFrameTopLeftPoint(panel.cascadeTopLeft(from: topLeft))
+        }
         windows[slotID] = panel
         slotIDs[ObjectIdentifier(panel)] = slotID
         NSApp.activate()
@@ -44,6 +49,9 @@ final class PluginWindowController: NSObject, EffectsEditorPresenting, NSWindowD
             }
         }
     }
+
+    /// The window frame of an open plugin window (tests).
+    func frame(forSlot slotID: UUID) -> NSRect? { windows[slotID]?.frame }
 
     func dismiss(slotID: UUID) {
         guard let panel = windows.removeValue(forKey: slotID) else { return }

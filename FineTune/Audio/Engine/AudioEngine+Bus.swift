@@ -125,6 +125,7 @@ extension AudioEngine {
         host.effects.quarantine = controller.quarantine
         host.effects.cycleFrames = Int(host.controller.timing.aggregateBufferFrames)
         host.effects.onStatus = { [weak controller] id, status in controller?.applySlotStatus(slotID: id, status: status) }
+        host.effects.onSuspended = { [weak controller] reason in controller?.setEffectsSuspended(reason: reason) }
         host.effects.onQuarantined = { [weak controller] component, reason in
             controller?.noteQuarantined([component], reason: reason)
         }
@@ -132,7 +133,16 @@ extension AudioEngine {
         effectsBridge = bridge
         model.controller.renderer = bridge
         for (slotID, unit) in model.controller.openEditorUnits { host.effects.editorOpened(slotID: slotID, unit: unit) }
-        model.busRunning = true
+        refreshEffectsGate()
+    }
+
+    /// Effects run only inside the bus engine: the controls stay off when every bus fell back to
+    /// legacy taps (L4) or direct (L5). A partial fallback keeps them on; no statuses yet counts as running.
+    private func refreshEffectsGate() {
+        guard let host = busHost, !busDraining else { return }
+        let statuses = host.controller.statuses
+        let running = statuses.isEmpty || statuses.contains { $0.level.isBusLevel }
+        EffectsUIModel.shared(for: settingsManager).busRunning = running
     }
 
     private func detachEffects() {
@@ -162,12 +172,14 @@ extension AudioEngine {
         applyPersistedSettings()
         let tapped = pids.filter { taps[$0] != nil }
         if tapped.isEmpty { host.controller.reportLegacyFailed(key) }
+        refreshEffectsGate()
         logger.warning("Bus \(key.description, privacy: .public) fell back to legacy taps for \(tapped.count) app(s)")
     }
 
     /// L5: leave the bus's apps untapped (audio plays raw).
     private func busWentDirect(_ key: BusKey) {
         releaseFallback(key)
+        refreshEffectsGate()
         logger.error("Bus \(key.description, privacy: .public) is direct: apps play untapped")
     }
 
@@ -187,6 +199,7 @@ extension AudioEngine {
             releaseFallback(key)
         }
         host.apply(makeBusState())
+        refreshEffectsGate()
     }
 
     // MARK: State
@@ -278,7 +291,7 @@ extension AudioEngine {
             let configured = isAlert ? alertIsConfigured(app) : busAppIsConfigured(app)
             planned.append(BusAppInput(
                 identity: identity, processIDs: busProcessIDs(of: app), route: busRoute(for: app),
-                isConfigured: configured, hasRecentAudio: !isAlert, isListed: !isAlert || configured))
+                playsToDeviceUID: isAlert ? alertTarget()?.uid : nil, isConfigured: configured, hasRecentAudio: !isAlert, isListed: !isAlert || configured))
             if settingsManager.isIgnored(app.persistenceIdentifier) { direct.insert(identity) }
             if isAutoDirect(app) { autoDirect.insert(identity) }
             var appState = busAppState(app)
@@ -332,8 +345,17 @@ extension AudioEngine {
     /// is routed to.
     private func busGroup(containing uid: String) -> (group: OutputGroup, isActive: Bool)? {
         if let active = activeOutputGroup, isOutputGroupEngaged, active.memberUIDs.contains(uid) { return (active, true) }
-        for groupID in Set(settingsManager.appGroupRoutes.values) {
-            if let group = settingsManager.outputGroup(id: groupID), group.memberUIDs.contains(uid) { return (group, false) }
+        // Only a group a running app is routed to can have its own bus, and it must not overlap the
+        // system bus (the planner rejects overlapping buses, and the system bus would then carry
+        // the group's member settings). Sorted so a device in two groups resolves the same way.
+        let systemUIDs: Set<String> = (activeOutputGroup != nil && isOutputGroupEngaged)
+            ? Set(activeOutputGroup?.memberUIDs ?? [])
+            : Set([deviceVolumeMonitor.defaultDeviceUID].compactMap { $0 })
+        let routed = Set(tapApps.compactMap { settingsManager.appGroupRoute(for: $0.persistenceIdentifier) })
+        for groupID in routed.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let group = settingsManager.outputGroup(id: groupID), group.memberUIDs.contains(uid),
+                  systemUIDs.isDisjoint(with: group.memberUIDs) else { continue }
+            return (group, false)
         }
         return nil
     }
@@ -389,8 +411,8 @@ extension AudioEngine {
     /// Help text of the routing subtitle when the app plays on an output group.
     func routeHelp(for app: AudioApp) -> String? {
         guard let id = groupRoute(for: app), let group = settingsManager.outputGroup(id: id) else { return nil }
-        guard let ms = groupRouteExtraLatencyMs(group) else { return "Plays on \"\(group.name)\"" }
-        return "Plays on \"\(group.name)\". Adds up to \(Int(ms.rounded())) ms of latency (device alignment)."
+        guard let ms = groupRouteExtraLatencyMs(group) else { return String(localized: "Plays on \"\(group.name)\"") }
+        return String(localized: "Plays on \"\(group.name)\". Adds up to \(Int(ms.rounded())) ms of latency (device alignment).")
     }
 
     /// Extra latency the route to `group` adds: the largest member delay (PDC holds every
@@ -433,4 +455,8 @@ final class BusEffectsBridge: EffectsRendering {
         engine?.busHost?.effects.editorOpened(slotID: slotID, unit: unit)
     }
     func effectsEditorClosed(slotID: UUID) { engine?.busHost?.effects.editorClosed(slotID: slotID) }
+    func effectsEditorStateSaved(slotID: UUID, state: Data) {
+        engine?.busHost?.effects.editorStateSaved(slotID: slotID, state: state)
+    }
+    func effectsRetry(slotID: UUID) { engine?.busHost?.effects.retry(slotID: slotID) }
 }

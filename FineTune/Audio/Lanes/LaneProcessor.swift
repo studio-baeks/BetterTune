@@ -311,8 +311,10 @@ final class LaneProcessor: @unchecked Sendable {
 
     /// Copies the running state of `old` into this lane: gain and balance ramp positions,
     /// biquad delay lines (device EQ, AutoEQ, loudness) and the delay ring with its
-    /// crossfade, so a rebuilt generation continues the signal without a seam. Call from
-    /// `old`'s audio thread (or while neither lane renders), before this lane renders.
+    /// crossfade, so a rebuilt generation continues the signal without a seam. Ideally called
+    /// from `old`'s audio thread or while neither lane renders. `LaneSet.transplantState` calls
+    /// it from the main thread while `old` still renders: the write index is read once, so the
+    /// ring copy stays contiguous, but biquad and gain fields may be slightly stale.
     func transplant(from old: LaneProcessor) {
         currentGain = old.currentGain
         currentBalanceL = old.currentBalanceL
@@ -324,15 +326,16 @@ final class LaneProcessor: @unchecked Sendable {
         // Ring: copy the most recent `span` frames so every pending delayed sample survives,
         // even when the two rings differ in size.
         let span = min(ringFrames, old.ringFrames) - 1
+        let w0 = old.writeIndex
         var k = 1
         while k <= span {
-            let src = (old.writeIndex &- k) & old.ringMask
-            let dst = (old.writeIndex &- k) & ringMask
+            let src = (w0 &- k) & old.ringMask
+            let dst = (w0 &- k) & ringMask
             ring[2 * dst] = old.ring[2 * src]
             ring[2 * dst + 1] = old.ring[2 * src + 1]
             k += 1
         }
-        writeIndex = old.writeIndex & ringMask
+        writeIndex = w0 & ringMask
         // Keep this lane's own target delay; start a crossfade when it differs from the
         // delay the old lane was playing, so a PDC or delay change across the swap is smooth.
         activeDelay = min(old.activeDelay, maxDelayFrames)
@@ -381,6 +384,18 @@ final class LaneSet: @unchecked Sendable {
         source.deallocate()
         routes.deinitialize(count: laneCount)
         routes.deallocate()
+    }
+
+    /// Carries the running state of the matching lanes of `old` into this set (same layout),
+    /// so a set rebuilt for a larger delay ring continues the signal instead of starting silent.
+    /// Called on the main thread while `old` may still render: the copy can miss a few
+    /// frames written meanwhile, which is far shorter than the gap a cold ring would leave.
+    func transplantState(from old: LaneSet) {
+        for lane in lanes {
+            if let source = old.lanes.first(where: { $0.deviceUID == lane.deviceUID }) {
+                lane.transplant(from: source)
+            }
+        }
     }
 
     /// Main thread only.

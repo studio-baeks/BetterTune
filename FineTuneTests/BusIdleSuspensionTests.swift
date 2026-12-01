@@ -4,6 +4,7 @@
 // else needs it. SimulatedHAL, logical clock, no real taps.
 import AudioToolbox
 import Foundation
+import os
 import Testing
 @testable import FineTune
 
@@ -136,6 +137,18 @@ struct BusIdleSuspensionTests {
         #expect(rig.hal.liveAggregates.count == 1)
     }
 
+    @Test("a failed resume is recovered at once when the setting is turned off")
+    func resumeFailsThenSettingOff() {
+        let rig = idleRig()
+        rig.hal.setRunningOutput(pid: 10, false)
+        rig.run(13)
+        #expect(!running(rig))
+        rig.hal.failAlways("start")
+        rig.controller.idleSuspensionEnabled = false  // releaseIdle cannot restart the aggregate
+        #expect(frozenCount(rig) == 1, "the generation is rebuilt instead of left silent and muting")
+        #expect(rig.hal.liveTaps.isEmpty, "its taps are destroyed, which un-mutes the apps")
+    }
+
     @Test("turning the setting off resumes a paused bus and stops pausing")
     func settingOff() {
         let rig = idleRig()
@@ -210,6 +223,51 @@ struct CaptureIdleSuspenderTests {
         #expect(!s.isPaused)
     }
 
+    @Test("a wake that lands while the pause is inside stopIO still resumes the path")
+    func wakeDuringStop() throws {
+        let hal = SimulatedHAL(clock: SimClock())
+        hal.addDevice("spk")
+        hal.addProcess(pid: 10, bundle: "a", device: "spk")
+        let inStop = DispatchSemaphore(value: 0)
+        let releaseStop = DispatchSemaphore(value: 0)
+        let io = IO()
+        let s = CaptureIdleSuspender(
+            hal: hal, captures: { $0 == 10 }, startIO: { io.start() },
+            stopIO: { io.stop(); inStop.signal(); releaseStop.wait() })
+        hal.setRunningOutput(pid: 10, false)
+        _ = s.evaluate(now: 0, blocked: false)
+        let epoch = try #require(s.evaluate(now: 10, blocked: false))
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { _ = s.pause(epoch: epoch); done.signal() }
+        inStop.wait()
+        s.wake()  // paused is still false: the wake must not be lost
+        releaseStop.signal()
+        done.wait()
+        #expect(!s.isPaused)
+        #expect(io.stops == 1 && io.starts == 1)
+    }
+
+    @Test("withPausedStable holds off a wake until the body is done, and skips a running path")
+    func pausedStable() throws {
+        let (hal, s, io) = make()
+        #expect(s.withPausedStable { Issue.record("must not run while the path is running") } == false)
+        hal.setRunningOutput(pid: 10, false)
+        _ = s.evaluate(now: 0, blocked: false)
+        #expect(s.pause(epoch: try #require(s.evaluate(now: 10, blocked: false))))
+        let inBody = DispatchSemaphore(value: 0)
+        let releaseBody = DispatchSemaphore(value: 0)
+        let woke = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = s.withPausedStable { inBody.signal(); releaseBody.wait() }
+        }
+        inBody.wait()
+        DispatchQueue.global().async { s.wake(); woke.signal() }
+        #expect(io.starts == 0, "the wake cannot start IO during the body")
+        releaseBody.signal()
+        woke.wait()
+        #expect(io.starts == 1 && !s.isPaused)
+    }
+
     @Test("blocked resets the idle clock and wakes a paused path")
     func blockedWakes() throws {
         let (hal, s, io) = make()
@@ -248,5 +306,55 @@ struct CaptureIdleSuspenderTests {
         _ = s.pause(epoch: try #require(s.evaluate(now: 10, blocked: false)))
         hal.setRunningOutput(pid: 10, true)
         #expect(s.resumeFailed)
+    }
+
+    @Test("a listener wake restarts the idle clock")
+    func wakeRestartsClock() {
+        let (hal, s, _) = make()
+        hal.setRunningOutput(pid: 10, false)
+        #expect(s.evaluate(now: 0, blocked: false) == nil)
+        #expect(s.evaluate(now: 9, blocked: false) == nil)
+        s.wake()  // a sub-second blip
+        #expect(s.evaluate(now: 10, blocked: false) == nil, "the blip must not leave the old clock running")
+        #expect(s.evaluate(now: 19.5, blocked: false) == nil)
+        #expect(s.evaluate(now: 20, blocked: false) != nil)
+    }
+
+    @Test("a wake while paused does not re-pause on the next tick")
+    func wakeWhilePausedDoesNotRepause() throws {
+        let (hal, s, io) = make()
+        hal.setRunningOutput(pid: 10, false)
+        _ = s.evaluate(now: 0, blocked: false)
+        #expect(s.pause(epoch: try #require(s.evaluate(now: 10, blocked: false))))
+        s.wake()
+        #expect(io.starts == 1)
+        #expect(s.evaluate(now: 11, blocked: false) == nil)
+        #expect(!s.isPaused)
+    }
+
+    @Test("a resync that finishes after dispose leaves no listener behind")
+    func resyncAfterDispose() {
+        let hal = SimulatedHAL(clock: SimClock())
+        hal.addDevice("spk")
+        hal.addProcess(pid: 10, bundle: "a", device: "spk")
+        let inCaptures = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let gate = OSAllocatedUnfairLock(initialState: false)
+        let s = CaptureIdleSuspender(
+            hal: hal, captures: { pid in
+                if pid == 11, gate.withLock({ $0 }) { inCaptures.signal(); release.wait() }
+                return pid == 10 || pid == 11
+            }, startIO: {}, stopIO: {})
+        #expect(s.watchedProcessCount == 1)
+        gate.withLock { $0 = true }
+        hal.addProcess(pid: 11, bundle: "b", device: "spk")
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { s.resync(); done.signal() }
+        inCaptures.wait()
+        s.dispose()
+        release.signal()
+        done.wait()
+        #expect(hal.listenerCount == 0)
+        #expect(s.watchedProcessCount == 0)
     }
 }

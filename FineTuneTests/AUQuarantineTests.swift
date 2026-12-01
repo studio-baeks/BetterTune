@@ -29,6 +29,19 @@ struct AUQuarantineTests {
         q.end(token) // second end is harmless
     }
 
+    @Test("an orderly shutdown drops the pending records so the next launch quarantines nothing")
+    func endAllOwnedOnShutdown() throws {
+        let dir = AUTest.tempDirectory()
+        let q = make(dir, pid: 111)
+        let token = try #require(q.begin(component: thirdParty, mode: .inProcess, phase: .render))
+        q.endAfterCleanRendering(token, delay: 5)
+        q.endAllOwned()
+        #expect(q.inflightEntries.isEmpty)
+        let next = make(dir, pid: 222)
+        #expect(next.recoverAtLaunch().isEmpty)
+        #expect(!next.isQuarantined(thirdParty))
+    }
+
     @Test("Apple built-in units are never tracked")
     func appleUntracked() {
         let q = make(AUTest.tempDirectory())

@@ -350,6 +350,19 @@ struct BusControllerScenarioTests {
         expectClean(rig)
     }
 
+    @Test("a rate notification for the rate already running does not restart the bus")
+    func duplicateRateNotification() {
+        let rig = BusRig()
+        rig.setApp("music", pids: [10]) { $0.configured = true }
+        rig.settle()
+        let gen = rig.controller.liveGenerationByBus.values.first
+        rig.controller.sampleRateChanged("spk")
+        rig.run(1)
+        rig.settle()
+        #expect(rig.controller.liveGenerationByBus.values.first == gen)
+        #expect(!rig.log.contains { if case .coldRestart = $0.event { return true } else { return false } })
+    }
+
     @Test("direct apps are never captured and protected devices are never written")
     func directAndProtected() {
         let rig = BusRig(devices: ["spk", "umc"])
@@ -371,6 +384,24 @@ struct BusControllerScenarioTests {
         expectClean(rig)
     }
 
+    @Test("a direct app that starts audio after the build leaves the rest tap without waiting for idle")
+    func directAppAppearsLate() {
+        let rig = BusRig()
+        rig.directApps = ["daw"]
+        rig.setApp("daw", pids: [])
+        rig.setApp("music", pids: [10])
+        rig.settle()
+        rig.setApp("music") { $0.configured = true }
+        rig.settle()
+        let builds = rig.builds
+        rig.setApp("daw", pids: [20])
+        rig.run(1.5)  // far below idleDeadline (10 s); the music app keeps playing
+        #expect(rig.builds == builds + 1, "the exclusion rebuild is urgent")
+        rig.settle()
+        let dawObject = AudioObjectID(1000 + 20)
+        for tap in rig.hal.liveTaps { #expect(!rig.hal.capturedProcesses(by: tap).contains(dawObject)) }
+    }
+
     @Test("storms are debounced and rebuilds are budgeted")
     func storm() {
         let rig = BusRig()
@@ -386,6 +417,23 @@ struct BusControllerScenarioTests {
         for (a, b) in zip(starts, starts.dropFirst()) { #expect(b - a >= 2 - 1e-9, "rebuilds \(b - a) s apart") }
         #expect(rig.count { $0 == .settlingEntered } >= 1)
         expectClean(rig)
+    }
+
+    @Test("settling keeps direct apps excluded from the rest tap")
+    func settlingKeepsDirectExcluded() {
+        let rig = BusRig()
+        rig.directApps = ["amp"]
+        rig.setApp("amp", pids: [50])
+        rig.setApp("music", pids: [10]) { $0.configured = true }
+        rig.settle()
+        for i in 0..<12 {
+            rig.setApp("late\(i)", pids: [Int32(200 + i)]) { $0.configured = true }
+            rig.run(0.6)
+        }
+        #expect(rig.count { $0 == .settlingEntered } >= 1)
+        rig.run(12)
+        rig.settle()
+        for tap in rig.hal.liveTaps { #expect(!rig.hal.capturedProcesses(by: tap).contains(AudioObjectID(1000 + 50))) }
     }
 
     @Test("every HAL failure step converges to a live bus or a reported failure with no leaks")
@@ -421,18 +469,22 @@ struct BusControllerScenarioTests {
         }
     }
 
-    @Test("a failed follow-up rebuild keeps the live generation running")
+    @Test("a failed follow-up rebuild keeps the live generation until the ladder hands the apps over")
     func failedRebuildKeepsLive() {
         let rig = BusRig()
         rig.setApp("music", pids: [10])
         rig.settle()
         rig.hal.failAlways("createAggregate")
         rig.setApp("music") { $0.configured = true }
-        rig.settle(maxSeconds: 40)
+        rig.run(1.2)
         #expect(rig.controller.statuses.first?.liveGeneration != nil)
-        #expect(rig.controller.statuses.first?.failure == "createAggregate")
         #expect(rig.hal.liveAggregates.count == 1)
         #expect(rig.hal.liveTaps.count == 1)
+        rig.settle(maxSeconds: 40)
+        #expect(rig.controller.statuses.first?.level == .legacy)
+        #expect(rig.controller.statuses.first?.failure == "createAggregate")
+        #expect(rig.controller.statuses.first?.liveGeneration == nil)
+        #expect(rig.hal.liveObjectCount == 0)
         expectClean(rig)
     }
 

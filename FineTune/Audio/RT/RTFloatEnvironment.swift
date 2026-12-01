@@ -30,6 +30,13 @@ nonisolated enum RTFloatEnvironment {
         #endif
     }
 
+    /// Idempotent per-thread entry for IO callbacks: enables flush-to-zero once, then costs one
+    /// register read. The thread keeps the setting, so it is not restored.
+    @inline(__always)
+    static func ensureFlushToZero() {
+        if !isFlushToZeroEnabled { enableFlushToZero() }
+    }
+
     static func restore(_ saved: Saved) {
         #if arch(arm64)
         var env = fenv_t()

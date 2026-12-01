@@ -111,6 +111,25 @@ struct MediaKeyGroupMasterTests {
         #expect(abs((hud.last?.fraction ?? 0) - next) < 1e-9)
     }
 
+    @Test("Unmute from the key shows the restored level, not the pre-unmute 0%")
+    func muteToggleUnmuteShowsRestoredLevel() {
+        let (monitor, hud) = makeMonitor()
+        var volume: Float = 0
+        monitor.handleCore(
+            event: .muteToggle,
+            deviceID: 1,
+            tier: .software,
+            deviceName: "HDMI",
+            currentVolume: 0,
+            currentMute: true,
+            setVolume: { _, _ in },
+            setMute: { _, muted in if !muted { volume = 0.36 } },
+            readVolume: { _ in volume }
+        )
+        #expect(hud.last?.mute == false)
+        #expect(abs((hud.last?.fraction ?? 0) - 0.6) < 1e-5)
+    }
+
     @Test("Master volume-down to silence mutes")
     func masterVolumeDownToSilence() {
         let (monitor, hud) = makeMonitor()

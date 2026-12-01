@@ -240,7 +240,7 @@ nonisolated struct OutputGroup: Codable, Equatable, Hashable, Identifiable, Send
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         iconSymbol = try c.decodeIfPresent(String.self, forKey: .iconSymbol)
-        members = Self.uniqueMembers(try c.decodeIfPresent([GroupMember].self, forKey: .members) ?? [])
+        members = Self.uniqueMembers((try? c.decodeIfPresent(LossyArray<GroupMember>.self, forKey: .members))?.elements ?? [])
         clockDeviceUID = try c.decodeIfPresent(String.self, forKey: .clockDeviceUID)
         onMemberLoss = (try? c.decodeIfPresent(MemberLossPolicy.self, forKey: .onMemberLoss)) ?? .continueWithRemaining
         includeSystemSounds = try c.decodeIfPresent(Bool.self, forKey: .includeSystemSounds) ?? true

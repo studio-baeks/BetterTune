@@ -33,7 +33,7 @@ struct AudioApp: Identifiable, Hashable {
         AudioApp(
             id: pid,
             processObjectIDs: objectIDs,
-            name: "Alert Sounds",
+            name: String(localized: "Alert Sounds"),
             icon: NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil) ?? NSImage(),
             bundleID: alertSourceIdentifier
         )

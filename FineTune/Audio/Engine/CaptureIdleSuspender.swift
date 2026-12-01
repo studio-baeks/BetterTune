@@ -62,6 +62,8 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
     private let queue = DispatchQueue(label: "capture-idle-wake", qos: .userInteractive)
     /// Main actor only (`evaluate`).
     nonisolated(unsafe) private var idleSince: TimeInterval?
+    /// Epoch seen at the last tick (main actor only). A newer one means a listener woke the path.
+    nonisolated(unsafe) private var lastEpoch: UInt64?
 
     /// - Parameters:
     ///   - captures: whether a process with this pid is read by the capture path.
@@ -111,8 +113,17 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
         if blocked || anyRunning() {
             idleSince = nil
             if isPaused { wake() }
+            lastEpoch = epoch
             return nil
         }
+        // A listener woke the path since the last tick: idle time counts from here.
+        let e = epoch
+        if let last = lastEpoch, last != e {
+            lastEpoch = e
+            idleSince = now
+            return nil
+        }
+        lastEpoch = e
         let since = idleSince ?? now
         idleSince = since
         guard !isPaused, now - since >= idleAfter else { return nil }
@@ -120,7 +131,7 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
     }
 
     /// Forgets the idle clock (the owner just rebuilt or switched the path).
-    func resetIdleClock() { idleSince = nil }
+    func resetIdleClock() { idleSince = nil; lastEpoch = epoch }
 
     /// True when some captured process runs output now.
     func anyRunning() -> Bool {
@@ -139,6 +150,15 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
         let ok = state.withLock { !$0.disposed && !$0.paused && $0.epoch == expected }
         guard ok else { return false }
         do { try stopIO() } catch { return false }
+        // A wake during stopIO saw paused == false and returned early: undo the stop here.
+        let woken = state.withLock { $0.epoch != expected }
+        if woken {
+            do { try startIO() } catch {
+                state.withLock { $0.paused = true; $0.resumeFailed = true }
+                onPausedChange(true)
+            }
+            return false
+        }
         state.withLock { $0.paused = true }
         onPausedChange(true)
         return true
@@ -162,6 +182,16 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
         } catch {
             state.withLock { $0.resumeFailed = true }
         }
+    }
+
+    /// Runs `body` while the path is paused and no wake can start the IO proc (a wake waits for
+    /// `ioLock`), so state the audio thread owns can be read safely. False when not paused.
+    func withPausedStable(_ body: () -> Void) -> Bool {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        guard state.withLock({ $0.paused && !$0.disposed }) else { return false }
+        body()
+        return true
     }
 
     /// Ends the suspender: listeners go away and no later wake can start the IO proc (so a
@@ -205,7 +235,12 @@ nonisolated final class CaptureIdleSuspender: @unchecked Sendable {
             guard let token = try? hal.addPropertyListener(object: object, address: address, queue: queue, handler: { [weak self] _, _ in
                 self?.processChanged(object)
             }) else { continue }
-            listening.withLock { $0.tokens[object] = token }
+            let kept = listening.withLock { l -> Bool in
+                if state.withLock({ $0.disposed }) { return false }
+                l.tokens[object] = token
+                return true
+            }
+            if !kept { try? hal.removePropertyListener(token); continue }
             if hal.processIsRunningOutput(object) { wakeNeeded = true }
         }
         if wakeNeeded { wake() }

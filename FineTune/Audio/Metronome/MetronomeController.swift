@@ -91,6 +91,7 @@ final class MetronomeController {
         if settings.outputDeviceUID == nil, let busOutput {
             renderState.apply(settings)
             let renderer = busRenderer
+            renderer.reset()
             if busOutput.startBusInternal({ mono, frames, rate in
                 renderer.render(mono: mono, frames: frames, sampleRate: rate)
             }) {
@@ -110,7 +111,8 @@ final class MetronomeController {
 
     /// The bus engine appeared, went away, or its system bus changed: re-pick the output.
     func busRouteChanged() {
-        guard isRunning else { return }
+        // A metronome pinned to a device never touched the bus: nothing to re-pick.
+        guard isRunning, settings.outputDeviceUID == nil else { return }
         if playsOnBus, busOutput?.busInternalIsLive == true { return }
         restart()
     }

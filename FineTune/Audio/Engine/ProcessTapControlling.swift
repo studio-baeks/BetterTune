@@ -19,6 +19,8 @@ protocol ProcessTapControlling: AnyObject, Sendable {
     func activate(initial: TapInitialState) throws
     func invalidate()
     func invalidateAsync() async
+    /// Tears everything down before returning (bounded by `timeout`); used when the app quits.
+    func invalidateBlocking(timeout: TimeInterval)
     func updateEQSettings(_ settings: EQSettings)
     func updateAutoEQProfile(_ profile: AutoEQProfile?)
     func setAutoEQPreampEnabled(_ enabled: Bool)
@@ -32,6 +34,9 @@ protocol ProcessTapControlling: AnyObject, Sendable {
     var tapSourceDeviceUID: String? { get }
     func refreshTapSource(_ preferredDeviceUID: String?) async throws
     func recreateForOutputRateChange() async throws
+
+    /// Target of a device switch that is still running (it is not yet in `currentDeviceUIDs`).
+    var inFlightDeviceUIDs: [String]? { get }
 
     // BetterTune
     var isLaneMode: Bool { get }
@@ -49,6 +54,13 @@ protocol ProcessTapControlling: AnyObject, Sendable {
 }
 
 extension ProcessTapControlling {
+    var inFlightDeviceUIDs: [String]? { nil }
+
+    func invalidateBlocking(timeout: TimeInterval) { invalidate() }
+
+    /// Where the tap plays, or will play once a running switch lands.
+    var plannedDeviceUIDs: [String] { inFlightDeviceUIDs ?? currentDeviceUIDs }
+
     /// Convenience activation with default state. Production callers must pass an
     /// `initial:` populated from persisted settings — defaults leave the first audio
     /// callbacks running with no EQ/AutoEQ/Loudness and unity volume ramp.

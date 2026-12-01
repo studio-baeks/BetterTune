@@ -10,10 +10,10 @@ nonisolated enum MetronomeSubdivision: Int, Codable, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .none: "Quarter notes"
-        case .eighths: "8th notes"
-        case .triplets: "Triplets"
-        case .sixteenths: "16th notes"
+        case .none: String(localized: "Quarter notes")
+        case .eighths: String(localized: "8th notes")
+        case .triplets: String(localized: "Triplets")
+        case .sixteenths: String(localized: "16th notes")
         }
     }
 }
@@ -23,9 +23,9 @@ nonisolated enum MetronomeSound: Int, Codable, CaseIterable, Sendable {
 
     var displayName: String {
         switch self {
-        case .click: "Click"
-        case .wood: "Wood"
-        case .beep: "Beep"
+        case .click: String(localized: "Click")
+        case .wood: String(localized: "Wood")
+        case .beep: String(localized: "Beep")
         }
     }
 }

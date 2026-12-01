@@ -164,8 +164,12 @@ final class MockDeviceVolumeProviding: DeviceVolumeProviding {
     func setVolume(for deviceID: AudioDeviceID, to volume: Float) {
         setVolumeCalls.append((deviceID, volume))
         volumes[deviceID] = volume
-        onVolumeChanged?(deviceID, volume)
+        // A hardware write reads back equal, so the real monitor never reports it.
+        if !silentWrites { onVolumeChanged?(deviceID, volume) }
     }
+
+    /// When true, `setVolume` does not call `onVolumeChanged` (hardware backend echo dedupe).
+    var silentWrites = false
 
     func setMute(for deviceID: AudioDeviceID, to muted: Bool) {
         setMuteCalls.append((deviceID, muted))
@@ -205,8 +209,12 @@ final class MockDeviceVolumeProviding: DeviceVolumeProviding {
         return true
     }
 
+    private(set) var setDefaultInputCalls: [AudioDeviceID] = []
     @discardableResult
-    func setDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool { true }
+    func setDefaultInputDevice(_ deviceID: AudioDeviceID) -> Bool {
+        setDefaultInputCalls.append(deviceID)
+        return true
+    }
 
     func outputVolumeBackend(for deviceID: AudioDeviceID) -> VolumeControlTier {
         if let uid = deviceMonitor.device(for: deviceID)?.uid,

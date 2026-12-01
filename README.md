@@ -52,6 +52,11 @@ BetterTune is the answer to that list. Every FineTune feature is still here. On 
 | **Device EQ and AutoEQ per device** | Every member of a group has its own 10-band EQ and its own AutoEQ profile. Headphones get their correction and speakers get theirs. |
 | **Per-device trim, channels, polarity** | Level-match devices, swap or fold channels, or flip polarity. Mute and solo members while you align. |
 | **A limiter on every lane** | A soft limiter at the end of each device lane keeps boost and EQ from clipping. |
+| **Audio Unit effects (Mix bus engine)** | Insert Audio Unit plugins on the master, on a device, or on one app. Third-party plugins render on a separate worker, so a plugin that hangs falls back to the dry sound instead of stalling the Mac's audio; a plugin that keeps crashing is quarantined. Latency is compensated across devices. |
+| **Group member EQ and base device** | Each member of a group can have its own EQ that applies only while the group plays, and you choose which member's clock the group follows. |
+| **Alert sounds and a metronome** | Boost and EQ macOS alert sounds and pick their output. A metronome in the popup plays through BetterTune's own output, including groups. |
+| **Sleeps when idle** | When nothing plays, BetterTune stops its own audio I/O so it does not keep the Mac awake. |
+| **Korean** | The interface is available in English and Korean and follows the system language. |
 | **Everything FineTune does** | Per-app volume and 4x boost, per-app EQ, routing, device priority and auto-restore, loudness compensation, input devices, Bluetooth connect, DDC monitor volume, media keys and HUD, URL schemes, themes. |
 
 ## FineTune and BetterTune

@@ -32,6 +32,9 @@ struct AudioTab: View {
             updateSortedDevices()
             masterEQ = audioEngine.masterEQ
         }
+        .onChange(of: audioEngine.masterEQ) { _, new in
+            if new != masterEQ { masterEQ = new }
+        }
         .onChange(of: audioEngine.outputDevices) { _, _ in updateSortedDevices() }
         .onChange(of: settings.appSettings.engineMode) { _, _ in audioEngine.engineModeChanged() }
         .onChange(of: settings.appSettings.lockInputDevice) { oldValue, newValue in
@@ -142,7 +145,7 @@ struct AudioTab: View {
         SettingsSection("Engine") {
             SettingsRow(
                 "Engine",
-                description: EffectsGating.summary(settings.appSettings.engineMode)
+                descriptionText: EffectsGating.summary(settings.appSettings.engineMode)
             ) {
                 HStack(spacing: 6) {
                     ForEach(EngineMode.allCases, id: \.self) { mode in
@@ -386,7 +389,7 @@ struct AudioTab: View {
         .fixedSize()
     }
 
-    private func listEntry(title: String, badge: String?, removeHelp: String, onRemove: @escaping () -> Void) -> some View {
+    private func listEntry(title: String, badge: LocalizedStringKey?, removeHelp: LocalizedStringKey, onRemove: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 12))

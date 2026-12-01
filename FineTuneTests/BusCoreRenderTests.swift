@@ -269,6 +269,50 @@ struct BusCoreRenderTests {
         #expect(abs(live.left[0].last! - 0.4) < 1e-6)
     }
 
+    @Test("a core gated before its first block starts silent, also after a transplant from a live core")
+    func gatedGenerationStartsSilent() {
+        let store = BusParamStore()
+        func constant(_ core: BusCore, total: Int) -> [Float] {
+            T.run(core, tapChannels: [2], total: total, block: 256) { _, abl in
+                T.setTap(abl, tap: 0, left: [Float](repeating: 0.5, count: abl.frames))
+            }.left[0]
+        }
+        let fresh = T.makeCore(store: store, apps: ["a"])
+        fresh.setGate(0)
+        let first = constant(fresh, total: 256)
+        #expect(first.map { abs($0) }.max()! < 1e-3)
+
+        let old = T.makeCore(store: store, apps: ["a"])
+        _ = constant(old, total: 2048)
+        let next = T.makeCore(store: store, apps: ["a"])
+        next.setGate(0)
+        next.transplant(from: old)
+        let block = constant(next, total: 256)
+        #expect(block.map { abs($0) }.max()! < 1e-3)
+        next.setGate(1)
+        #expect(abs(constant(next, total: 8192).last! - 0.5) < 1e-6)
+    }
+
+    @Test("a gated new core is silent from its first sample, also after a transplant")
+    func gatedFirstBlockSilent() {
+        func loud(_ core: BusCore) -> [Float] {
+            T.run(core, tapChannels: [2], total: 256, block: 256) { _, abl in
+                T.setTap(abl, tap: 0, left: [Float](repeating: 0.4, count: abl.frames))
+            }.left[0]
+        }
+        let store = BusParamStore()
+        let fresh = T.makeCore(store: store, apps: ["a"])
+        fresh.setGate(0, snap: true)
+        #expect((loud(fresh).map { abs($0) }.max() ?? 1) == 0)
+
+        let live = T.makeCore(store: store, apps: ["a"])
+        _ = loud(live)
+        let next = T.makeCore(store: store, apps: ["a"])
+        next.setGate(0, snap: true)
+        next.transplant(from: live)
+        #expect((loud(next).map { abs($0) }.max() ?? 1) == 0)
+    }
+
     // MARK: Lanes
 
     @Test("lane delays are sample-accurate for odd block sizes and lanes route to their own buffers")

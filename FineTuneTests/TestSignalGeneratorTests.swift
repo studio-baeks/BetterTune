@@ -443,3 +443,23 @@ struct TestSignalRendererTests {
         renderer.render(into: list)
     }
 }
+
+@Suite("TestSignalPlayer membership")
+struct TestSignalMembershipTests {
+    @Test("an aggregate member is compared as itself, not as its sub-devices")
+    func aggregateMemberIsStable() {
+        #expect(!TestSignalPlayer.membershipChanged(connected: ["AGG", "spk"], sessionMembers: ["spk", "AGG"]))
+        #expect(TestSignalPlayer.membershipChanged(connected: ["spk"], sessionMembers: ["spk", "AGG"]))
+    }
+}
+
+@Suite("TestSignalPlayer deferred bus stop")
+struct TestSignalDeferredStopTests {
+    @Test("a stop scheduled before a newer bus tone started is dropped")
+    func staleStopDropped() {
+        #expect(!TestSignalPlayer.deferredBusStopApplies(scheduled: 0, current: 1, busActive: true))
+        #expect(!TestSignalPlayer.deferredBusStopApplies(scheduled: 0, current: 1, busActive: false))
+        #expect(!TestSignalPlayer.deferredBusStopApplies(scheduled: 1, current: 1, busActive: true))
+        #expect(TestSignalPlayer.deferredBusStopApplies(scheduled: 1, current: 1, busActive: false))
+    }
+}

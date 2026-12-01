@@ -19,6 +19,21 @@ extension AudioDeviceID {
     }
 }
 
+extension AudioDeviceID {
+    /// True when the output scope exposes a settable mute property.
+    func hasOutputMuteControl() -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(self, &address) else { return false }
+        var settable: DarwinBoolean = false
+        let err = AudioObjectIsPropertySettable(self, &address, &settable)
+        return err == noErr && settable.boolValue
+    }
+}
+
 // MARK: - Device Volume
 
 extension AudioDeviceID {

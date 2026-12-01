@@ -72,7 +72,7 @@ struct SettingsRootView: View {
         .onDisappear { TestSignalPlayer.shared.stop() }
         .preferredColorScheme(settings.appSettings.appearance.swiftUIColorScheme)
         .background(WindowAppearanceBridge(appearance: settings.appSettings.appearance.nsAppearance))
-        .background(WindowTitleBridge(title: "BetterTune Settings"))
+        .background(WindowTitleBridge(title: String(localized: "BetterTune Settings")))
     }
 
     /// The popup can ask for a tab (and a group inside it) before or while this window is open.

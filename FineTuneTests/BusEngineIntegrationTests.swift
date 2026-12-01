@@ -187,6 +187,18 @@ struct BusEngineIntegrationTests {
         #expect(fix.legacyTaps == 0)
     }
 
+    @Test("member lane settings of a routed group never leak onto the system bus device")
+    func groupRouteDoesNotLeakOntoSystemDevice() {
+        let fix = BusEngineFixture()
+        // spk is the default output; the group overlaps it.
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk", delayMs: 50, isMuted: true), GroupMember(deviceUID: "hp")])
+        fix.settings.setAppGroupRoute(group.id, for: "com.apple.Music")
+        fix.settle()
+        let lane = fix.engine.makeBusState().lanes["spk"]?.settings
+        #expect(lane?.delayMs == 0)
+        #expect(lane?.gain == 1)
+    }
+
     @Test("a required member lost turns the group off and the bus follows")
     func memberLoss() {
         let fix = BusEngineFixture()
@@ -516,6 +528,23 @@ struct BusEngineIntegrationTests {
         fix.engine.engineModeChanged()
         fix.run(5)
         #expect(fix.engine.busFallback.isEmpty)
+    }
+
+    @Test("effects controls follow whether any bus still runs the engine")
+    func effectsGateFollowsLadder() {
+        let fix = BusEngineFixture()
+        let model = EffectsUIModel.shared(for: fix.settings)
+        #expect(model.busRunning)
+        fix.hal.failAlways("createTap")
+        fix.engine.busSync()
+        fix.run(120)
+        #expect(fix.host?.controller.statuses.first?.level == .legacy)
+        #expect(!model.busRunning)
+        fix.hal.clearFailures()
+        fix.host?.controller.retryFailed()
+        fix.settle()
+        fix.engine.busSync()
+        #expect(model.busRunning)
     }
 
     @Test("settings schema: group routes round-trip and old files still decode")

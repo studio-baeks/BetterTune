@@ -123,6 +123,7 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     private var taps: [AudioObjectID: Tap] = [:]
     private var aggregates: [AudioObjectID: Aggregate] = [:]
     private var ioProcs: Set<UInt64> = []
+    private var workgroups: [AudioObjectID: FakeWorkgroup] = [:]
     private var defaultUID: String?
     private var timestamp = UnsafeMutablePointer<AudioTimeStamp>.allocate(capacity: 1)
 
@@ -348,6 +349,17 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     }
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32 { UInt32(config.cycleFrames) }
     func latencyFrames(of device: AudioObjectID, scope: AudioScope) -> UInt32 { 0 }
+    func ioWorkgroup(of aggregate: AggregateHandle) -> IOWorkgroup? {
+        guard aggregates[aggregate.id] != nil else { return nil }
+        if let existing = workgroups[aggregate.id] { return existing.group }
+        let fake = FakeWorkgroup("agg\(aggregate.id)")
+        workgroups[aggregate.id] = fake
+        return fake.group
+    }
+    /// The fake workgroup handed out for an aggregate (one per aggregate, so a rebuild gets a new one).
+    func workgroup(of aggregate: AggregateHandle) -> FakeWorkgroup? { workgroups[aggregate.id] }
+    /// Every workgroup handed out so far, oldest aggregate first.
+    var issuedWorkgroups: [FakeWorkgroup] { workgroups.keys.sorted().compactMap { workgroups[$0] } }
     func processIDs() throws -> [AudioObjectID] { processes.keys.sorted() }
     func processPID(of process: AudioObjectID) throws -> pid_t {
         guard let p = processes[process] else { throw HALError(operation: "pid", status: -1) }

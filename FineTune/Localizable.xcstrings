@@ -1,0 +1,6772 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    " + %lld more" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 외 %lld대"
+          }
+        }
+      }
+    },
+    "\"%@\" disconnected. %lld apps switched to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" disconnected. %2$#@apps@ %3$@"
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg app switched to"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg apps switched to"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" 기기 연결이 해제되었습니다. %2$#@apps@ %3$@(으)로 전환했습니다."
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "앱 %arg개를"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "\"%@\" is back. %lld apps switched back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" is back. %2$#@apps@"
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg app switched back."
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg apps switched back."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" 기기가 다시 연결되었습니다. %2$#@apps@"
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "앱 %arg개를 다시 전환했습니다."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "\"%@\" is in use by another app. Tone processing is off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱이 \"%@\" 기기를 사용 중입니다. 톤 처리는 꺼집니다."
+          }
+        }
+      }
+    },
+    "\"%@\" joined \"%@\"" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" 기기가 \"%2$@\" 그룹에 추가되었습니다"
+          }
+        }
+      }
+    },
+    "\"%@\" left \"%@\". Still playing on the other devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\" 기기가 \"%2$@\" 그룹에서 빠졌습니다. 나머지 기기에서 계속 재생합니다."
+          }
+        }
+      }
+    },
+    "\"%@\" turned off because a device disconnected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 연결이 해제되어 \"%@\" 그룹이 꺼졌습니다"
+          }
+        }
+      }
+    },
+    "\"%@\" turned off because the output device changed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 기기가 바뀌어 \"%@\" 그룹이 꺼졌습니다"
+          }
+        }
+      }
+    },
+    "\"%@\" will be removed. Your devices are not affected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\" 그룹이 삭제됩니다. 기기에는 영향이 없습니다."
+          }
+        }
+      }
+    },
+    "%" : {
+      "shouldTranslate" : false
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ (click for the next, right-click to pick)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(클릭하면 다음 값, 오른쪽 클릭하면 선택)"
+          }
+        }
+      }
+    },
+    "%@ (off)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(꺼짐)"
+          }
+        }
+      }
+    },
+    "%@ correction profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 보정 프로파일"
+          }
+        }
+      }
+    },
+    "%@ decibels" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@데시벨"
+          }
+        }
+      }
+    },
+    "%@ failed: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 실패: %2$@"
+          }
+        }
+      }
+    },
+    "%@ frames (≈%@ ms)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@프레임(약 %2$@ ms)"
+          }
+        }
+      }
+    },
+    "%@ is not connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 연결되지 않음"
+          }
+        }
+      }
+    },
+    "%@ is running. Tone processing is off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 앱이 실행 중입니다. 톤 처리는 꺼집니다."
+          }
+        }
+      }
+    },
+    "%@ milliseconds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@밀리초"
+          }
+        }
+      }
+    },
+    "%@ ms reported latency" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보고된 지연 %@ ms"
+          }
+        }
+      }
+    },
+    "%@ not connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 연결되지 않음"
+          }
+        }
+      }
+    },
+    "%@ was turned off because BetterTune quit while using it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 중에 BetterTune가 종료되어 %@ 항목이 꺼졌습니다"
+          }
+        }
+      }
+    },
+    "Effects are temporarily off: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "효과가 일시적으로 꺼졌습니다: %@"
+          }
+        }
+      }
+    },
+    "the audio engine is running in a reduced mode after a problem" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문제가 생겨 오디오 엔진이 축소 모드로 동작 중입니다"
+          }
+        }
+      }
+    },
+    "%@ was turned off: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 꺼짐: %2$@"
+          }
+        }
+      }
+    },
+    "%@, muted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, 음소거됨"
+          }
+        }
+      }
+    },
+    "%@, muted, volume at %lld percent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, 음소거됨, 음량 %2$lld퍼센트"
+          }
+        }
+      }
+    },
+    "%@, not controlled by BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, BetterTune가 제어하지 않음"
+          }
+        }
+      }
+    },
+    "%@, unmuted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, 음소거 해제됨"
+          }
+        }
+      }
+    },
+    "%@, volume %lld percent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, 음량 %2$lld퍼센트"
+          }
+        }
+      }
+    },
+    "%@. Reported latency %@ milliseconds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. 보고된 지연 %2$@밀리초"
+          }
+        }
+      }
+    },
+    "%@: %@ ms (buffer %@ + delay %@ + device %@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@ ms (버퍼 %3$@ + 지연 %4$@ + 기기 %5$@)"
+          }
+        }
+      }
+    },
+    "%lld" : {
+      "shouldTranslate" : false
+    },
+    "%lld AutoEQ profile files" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld AutoEQ profile file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld AutoEQ profile files"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "AutoEQ 프로파일 파일 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld EQ presets" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld EQ preset"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld EQ presets"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "EQ 프리셋 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld apps switched to \"%@\"" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$#@apps@ \"%2$@\""
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg app switched to"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg apps switched to"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$#@apps@ \"%2$@\"(으)로 전환했습니다."
+          },
+          "substitutions" : {
+            "apps" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "앱 %arg개를"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld apps with volume, EQ or routing" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld app with volume, EQ or routing"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld apps with volume, EQ or routing"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "음량, EQ 또는 라우팅이 설정된 앱 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld beats" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld beat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld beats"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld박"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld beats per bar (click for the next, right-click to pick)" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld beat per bar (click for the next, right-click to pick)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld beats per bar (click for the next, right-click to pick)"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "한 마디 %lld박(클릭하면 다음 값, 오른쪽 클릭하면 선택)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 %lld대"
+          }
+        }
+      }
+    },
+    "%lld devices are not connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 %lld대가 연결되어 있지 않습니다"
+          }
+        }
+      }
+    },
+    "%lld devices with saved settings" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld device with saved settings"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld devices with saved settings"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "저장된 설정이 있는 기기 %lld대"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld ignored apps now direct" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ignored app now direct"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ignored apps now direct"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "무시했던 앱 %lld개(이제 다이렉트)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld pinned apps" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pinned app"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pinned apps"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "고정된 앱 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld results" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld result"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld results"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "결과 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld%%" : {
+      "shouldTranslate" : false
+    },
+    "%u-bit PCM" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%u비트 PCM"
+          }
+        }
+      }
+    },
+    "0%" : {
+      "shouldTranslate" : false
+    },
+    "100%" : {
+      "shouldTranslate" : false
+    },
+    "16th notes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "16분음표"
+          }
+        }
+      }
+    },
+    "1x" : {
+      "shouldTranslate" : false
+    },
+    "25%" : {
+      "shouldTranslate" : false
+    },
+    "2x" : {
+      "shouldTranslate" : false
+    },
+    "3x" : {
+      "shouldTranslate" : false
+    },
+    "4x" : {
+      "shouldTranslate" : false
+    },
+    "50%" : {
+      "shouldTranslate" : false
+    },
+    "75%" : {
+      "shouldTranslate" : false
+    },
+    "8th notes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "8분음표"
+          }
+        }
+      }
+    },
+    "A device was connected or disconnected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기가 연결되거나 연결 해제되었습니다."
+          }
+        }
+      }
+    },
+    "A group sends everything you hear to all of its devices and lets you match their timing." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹은 들리는 모든 소리를 그룹의 모든 기기로 보내고 기기별 타이밍을 맞출 수 있게 합니다."
+          }
+        }
+      }
+    },
+    "A required device must be connected for the group to be available." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필수 기기가 연결되어 있어야 그룹을 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "A required device must be connected for the group to be available. Optional devices join when they are connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필수 기기가 연결되어 있어야 그룹을 사용할 수 있습니다. 선택 기기는 연결되면 함께 재생됩니다."
+          }
+        }
+      }
+    },
+    "About" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정보"
+          }
+        }
+      }
+    },
+    "Accent on the first beat: off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첫 박 악센트: 끔"
+          }
+        }
+      }
+    },
+    "Accent on the first beat: on" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첫 박 악센트: 켬"
+          }
+        }
+      }
+    },
+    "Access granted — volume keys now control BetterTune." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근이 허용되었습니다. 이제 음량 키로 BetterTune를 제어합니다."
+          }
+        }
+      }
+    },
+    "Acoustic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어쿠스틱"
+          }
+        }
+      }
+    },
+    "Active Applications" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "활성 앱"
+          }
+        }
+      }
+    },
+    "Add App" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 추가"
+          }
+        }
+      }
+    },
+    "Add Effect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이펙트 추가"
+          }
+        }
+      }
+    },
+    "Add effect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이펙트 추가"
+          }
+        }
+      }
+    },
+    "Add to favorites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기에 추가"
+          }
+        }
+      }
+    },
+    "AirPods Pro" : {
+      "shouldTranslate" : false
+    },
+    "Alert Sounds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 사운드"
+          }
+        }
+      }
+    },
+    "Alert Volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 음량"
+          }
+        }
+      }
+    },
+    "Alignment Test" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "정렬 테스트"
+          }
+        }
+      }
+    },
+    "Alternating" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "교대"
+          }
+        }
+      }
+    },
+    "Alternating clicks need at least two connected devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "교대 클릭에는 연결된 기기가 두 대 이상 필요합니다."
+          }
+        }
+      }
+    },
+    "App Mute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 음소거"
+          }
+        }
+      }
+    },
+    "App Volume Down" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 음량 낮추기"
+          }
+        }
+      }
+    },
+    "App Volume Up" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 음량 높이기"
+          }
+        }
+      }
+    },
+    "App preferences" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 환경설정"
+          }
+        }
+      }
+    },
+    "Apply this correction profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보정 프로파일 적용"
+          }
+        }
+      }
+    },
+    "Apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱"
+          }
+        }
+      }
+    },
+    "Apps that record or monitor input are never tapped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력을 녹음하거나 모니터링하는 앱은 처리하지 않습니다"
+          }
+        }
+      }
+    },
+    "Audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오"
+          }
+        }
+      }
+    },
+    "Audio Buffer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 버퍼"
+          }
+        }
+      }
+    },
+    "Audio Device Disconnected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 기기 연결 해제됨"
+          }
+        }
+      }
+    },
+    "Audio Device Reconnected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 기기 다시 연결됨"
+          }
+        }
+      }
+    },
+    "Audio capture access required" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 캡처 접근 권한 필요"
+          }
+        }
+      }
+    },
+    "Auto" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동"
+          }
+        }
+      }
+    },
+    "Auto align" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 정렬"
+          }
+        }
+      }
+    },
+    "Auto-detected volume control: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 감지된 음량 제어: %@"
+          }
+        }
+      }
+    },
+    "Auto: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동: %@"
+          }
+        }
+      }
+    },
+    "AutoEQ" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AutoEQ"
+          }
+        }
+      }
+    },
+    "AutoEQ belongs to the device, in and out of the group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AutoEQ는 그룹 안팎에서 기기에 귀속됩니다"
+          }
+        }
+      }
+    },
+    "AutoEQ correction" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AutoEQ 보정"
+          }
+        }
+      }
+    },
+    "AutoEQ correction for the devices in this group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 그룹 기기의 AutoEQ 보정"
+          }
+        }
+      }
+    },
+    "AutoEQ for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 AutoEQ"
+          }
+        }
+      }
+    },
+    "Automatic updates" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 업데이트"
+          }
+        }
+      }
+    },
+    "Available after hardware validation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하드웨어 검증 후 사용할 수 있습니다"
+          }
+        }
+      }
+    },
+    "BPM" : {
+      "shouldTranslate" : false
+    },
+    "Balance" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "균형"
+          }
+        }
+      }
+    },
+    "Balance: %lld points" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Balance: %lld point"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Balance: %lld points"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "균형: %lld개 지점"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Base device (clock)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 기기(클록)"
+          }
+        }
+      }
+    },
+    "Based on FineTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 기반"
+          }
+        }
+      }
+    },
+    "Bass Boost" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저음 강화"
+          }
+        }
+      }
+    },
+    "Bass Cut" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저음 감소"
+          }
+        }
+      }
+    },
+    "Beep" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비프"
+          }
+        }
+      }
+    },
+    "BetterTune" : {
+      "shouldTranslate" : false
+    },
+    "BetterTune Output" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 출력"
+          }
+        }
+      }
+    },
+    "BetterTune Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 설정"
+          }
+        }
+      }
+    },
+    "BetterTune isn't controlling this app yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune가 아직 이 앱을 제어하지 않습니다"
+          }
+        }
+      }
+    },
+    "BetterTune leaves these apps alone. Amp sims, DAWs and call apps are added automatically." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune가 이 앱들을 건드리지 않습니다. 앰프 시뮬레이터, DAW, 통화 앱은 자동으로 추가됩니다."
+          }
+        }
+      }
+    },
+    "BetterTune needs Accessibility to intercept F10 / F11 / F12." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "F10 / F11 / F12 키를 가로채려면 BetterTune에 손쉬운 사용 권한이 필요합니다."
+          }
+        }
+      }
+    },
+    "Boost low frequencies at low volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 음량에서 저음을 보강합니다"
+          }
+        }
+      }
+    },
+    "Bring over app volumes, EQ, presets, devices and preferences" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 음량, EQ, 프리셋, 기기, 환경설정을 가져옵니다"
+          }
+        }
+      }
+    },
+    "Built-in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장"
+          }
+        }
+      }
+    },
+    "Bypass" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "바이패스"
+          }
+        }
+      }
+    },
+    "Bypass %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 바이패스"
+          }
+        }
+      }
+    },
+    "Bypass All Effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 이펙트 바이패스"
+          }
+        }
+      }
+    },
+    "Bypassed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "바이패스됨"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소"
+          }
+        }
+      }
+    },
+    "Cancel renaming preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 이름 변경 취소"
+          }
+        }
+      }
+    },
+    "Cancel saving preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 저장 취소"
+          }
+        }
+      }
+    },
+    "Cannot hide the default device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 기기는 숨길 수 없습니다"
+          }
+        }
+      }
+    },
+    "Cannot hide the group in use" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 중인 그룹은 숨길 수 없습니다"
+          }
+        }
+      }
+    },
+    "Center" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가운데"
+          }
+        }
+      }
+    },
+    "Change icon" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘 변경"
+          }
+        }
+      }
+    },
+    "Channels" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채널"
+          }
+        }
+      }
+    },
+    "Check Now" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 확인"
+          }
+        }
+      }
+    },
+    "Check for new versions automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 버전을 자동으로 확인합니다"
+          }
+        }
+      }
+    },
+    "Choose at least two devices to play on more than one at a time." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동시에 여러 기기에서 재생하려면 기기를 두 대 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose at least two devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기를 두 대 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Classic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식"
+          }
+        }
+      }
+    },
+    "Classical" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클래식"
+          }
+        }
+      }
+    },
+    "Clear all volumes, EQ, and device routings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 음량, EQ, 기기 라우팅을 지웁니다"
+          }
+        }
+      }
+    },
+    "Clear search" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 지우기"
+          }
+        }
+      }
+    },
+    "Clear the balance points and keep today's trims" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "균형 지점을 지우고 현재 트림은 유지합니다"
+          }
+        }
+      }
+    },
+    "Click" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클릭"
+          }
+        }
+      }
+    },
+    "Click to type a tempo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클릭하여 템포 입력"
+          }
+        }
+      }
+    },
+    "Clicks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클릭"
+          }
+        }
+      }
+    },
+    "Clicks on all devices at once. Adjust until they sound like one." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 기기에서 동시에 클릭이 나옵니다. 하나로 들릴 때까지 조정하세요."
+          }
+        }
+      }
+    },
+    "Clock" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클록"
+          }
+        }
+      }
+    },
+    "Clock Device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 기기"
+          }
+        }
+      }
+    },
+    "Close AutoEQ" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AutoEQ 닫기"
+          }
+        }
+      }
+    },
+    "Close Equalizer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이퀄라이저 닫기"
+          }
+        }
+      }
+    },
+    "Close device inspector" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 정보 닫기"
+          }
+        }
+      }
+    },
+    "Close editor" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집기 닫기"
+          }
+        }
+      }
+    },
+    "Close group editor" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 편집기 닫기"
+          }
+        }
+      }
+    },
+    "Coarse (12.5%)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "크게(12.5%)"
+          }
+        }
+      }
+    },
+    "Collapse device details" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 세부 정보 접기"
+          }
+        }
+      }
+    },
+    "Comfortable" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보통"
+          }
+        }
+      }
+    },
+    "Compact" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작게"
+          }
+        }
+      }
+    },
+    "Compare with and without every plugin chain" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 플러그인 체인을 적용했을 때와 아닐 때를 비교합니다"
+          }
+        }
+      }
+    },
+    "Computers & Displays" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 및 디스플레이"
+          }
+        }
+      }
+    },
+    "Confirm rename" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 변경 확인"
+          }
+        }
+      }
+    },
+    "Confirm rename preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 이름 변경 확인"
+          }
+        }
+      }
+    },
+    "Confirm save preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 저장 확인"
+          }
+        }
+      }
+    },
+    "Connect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결됨"
+          }
+        }
+      }
+    },
+    "Connection timed out" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 시간이 초과되었습니다"
+          }
+        }
+      }
+    },
+    "Connectors & Other" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커넥터 및 기타"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사됨"
+          }
+        }
+      }
+    },
+    "Copy device ID" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 ID 복사"
+          }
+        }
+      }
+    },
+    "Correction" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정"
+          }
+        }
+      }
+    },
+    "Could not create the test IO proc (error %d)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 IO 프로시저를 만들 수 없습니다(오류 %d)."
+          }
+        }
+      }
+    },
+    "Could not create the test device (error %d)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 기기를 만들 수 없습니다(오류 %d)."
+          }
+        }
+      }
+    },
+    "Could not read file" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일을 읽을 수 없습니다"
+          }
+        }
+      }
+    },
+    "Could not save profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일을 저장할 수 없습니다"
+          }
+        }
+      }
+    },
+    "Could not start the test device (error %d)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 기기를 시작할 수 없습니다(오류 %d)."
+          }
+        }
+      }
+    },
+    "Couldn't change sample rate. The device refused." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 레이트를 변경할 수 없습니다. 기기가 거부했습니다."
+          }
+        }
+      }
+    },
+    "Couldn't connect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결할 수 없습니다"
+          }
+        }
+      }
+    },
+    "Create" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "만들기"
+          }
+        }
+      }
+    },
+    "Custom" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 설정"
+          }
+        }
+      }
+    },
+    "Cycle through output groups, then a single device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹을 차례로 순환한 뒤 단일 기기로 돌아갑니다"
+          }
+        }
+      }
+    },
+    "DEFAULT" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본값"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다크"
+          }
+        }
+      }
+    },
+    "Dark frosted glass background" : {
+      "shouldTranslate" : false
+    },
+    "Data" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데이터"
+          }
+        }
+      }
+    },
+    "Decrease delay" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지연 줄이기"
+          }
+        }
+      }
+    },
+    "Deep" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "딥"
+          }
+        }
+      }
+    },
+    "Default" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본값"
+          }
+        }
+      }
+    },
+    "Default Audio Device Changed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 오디오 기기 변경됨"
+          }
+        }
+      }
+    },
+    "Default Output" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 출력"
+          }
+        }
+      }
+    },
+    "Default Volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 음량"
+          }
+        }
+      }
+    },
+    "Default device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 기기"
+          }
+        }
+      }
+    },
+    "Delay" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지연"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제"
+          }
+        }
+      }
+    },
+    "Delete Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 삭제"
+          }
+        }
+      }
+    },
+    "Delete Group…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 삭제…"
+          }
+        }
+      }
+    },
+    "Delete preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 삭제"
+          }
+        }
+      }
+    },
+    "Delete preset %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 %@ 삭제"
+          }
+        }
+      }
+    },
+    "Delete selected group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 그룹 삭제"
+          }
+        }
+      }
+    },
+    "Delete this group?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 그룹을 삭제할까요?"
+          }
+        }
+      }
+    },
+    "Delete…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "삭제…"
+          }
+        }
+      }
+    },
+    "Desktop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데스크탑"
+          }
+        }
+      }
+    },
+    "Device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기"
+          }
+        }
+      }
+    },
+    "Device %@ + safety offset %@ + stream %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 %1$@ + 안전 오프셋 %2$@ + 스트림 %3$@"
+          }
+        }
+      }
+    },
+    "Device Alignment" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 정렬"
+          }
+        }
+      }
+    },
+    "Device Disconnect Alerts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 연결 해제 알림"
+          }
+        }
+      }
+    },
+    "Device ID" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 ID"
+          }
+        }
+      }
+    },
+    "Device ID copied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 ID가 복사되었습니다"
+          }
+        }
+      }
+    },
+    "Device inspector" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 정보"
+          }
+        }
+      }
+    },
+    "Devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기"
+          }
+        }
+      }
+    },
+    "Direct" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트"
+          }
+        }
+      }
+    },
+    "Direct Apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트 앱"
+          }
+        }
+      }
+    },
+    "Direct while using input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 사용 중에는 다이렉트"
+          }
+        }
+      }
+    },
+    "Direct · untouched" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트 · 처리 안 함"
+          }
+        }
+      }
+    },
+    "Direct · untouched · %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트 · 처리 안 함 · %@"
+          }
+        }
+      }
+    },
+    "Disconnected device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 해제된 기기"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫기"
+          }
+        }
+      }
+    },
+    "Distance sound travels in this time (1 ms = 34.3 cm)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 시간 동안 소리가 이동하는 거리(1 ms = 34.3 cm)"
+          }
+        }
+      }
+    },
+    "Distance sound travels in this time: %@ (1 ms = 34.3 cm)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 시간 동안 소리가 이동하는 거리: %@(1 ms = 34.3 cm)"
+          }
+        }
+      }
+    },
+    "Done reordering" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "순서 변경 완료"
+          }
+        }
+      }
+    },
+    "Double-click the slider to centre" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "슬라이더를 더블 클릭하면 가운데로 돌아갑니다"
+          }
+        }
+      }
+    },
+    "Drag or type a number to set priority" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "드래그하거나 숫자를 입력해 우선순위를 정하세요"
+          }
+        }
+      }
+    },
+    "Drag to reorder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "드래그하여 순서 변경"
+          }
+        }
+      }
+    },
+    "EQ" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EQ"
+          }
+        }
+      }
+    },
+    "EQ Card - Lifted" : {
+      "shouldTranslate" : false
+    },
+    "EQ Panel Content" : {
+      "shouldTranslate" : false
+    },
+    "Earlier: 0.1 ms. Option: 1 sample. Shift: 1 ms." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앞당기기: 0.1 ms. Option: 1샘플. Shift: 1 ms."
+          }
+        }
+      }
+    },
+    "Edit %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 편집"
+          }
+        }
+      }
+    },
+    "Edit delay" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지연 편집"
+          }
+        }
+      }
+    },
+    "Edit group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 편집"
+          }
+        }
+      }
+    },
+    "Edit priority position" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "우선순위 위치 편집"
+          }
+        }
+      }
+    },
+    "Edit trim" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트림 편집"
+          }
+        }
+      }
+    },
+    "Edit volume percentage" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 퍼센트 편집"
+          }
+        }
+      }
+    },
+    "Effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이펙트"
+          }
+        }
+      }
+    },
+    "Electronic" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일렉트로닉"
+          }
+        }
+      }
+    },
+    "Empty catalog" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카탈로그가 비어 있습니다"
+          }
+        }
+      }
+    },
+    "Enable" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜기"
+          }
+        }
+      }
+    },
+    "Enable %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 켜기"
+          }
+        }
+      }
+    },
+    "Enable in System Settings → Privacy & Security → Screen & System Audio Recording" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹음에서 켜세요"
+          }
+        }
+      }
+    },
+    "Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔진"
+          }
+        }
+      }
+    },
+    "Enter a name for the group." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 이름을 입력하세요."
+          }
+        }
+      }
+    },
+    "Equalizer" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이퀄라이저"
+          }
+        }
+      }
+    },
+    "Even out loud and quiet passages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "큰 소리와 작은 소리를 고르게 맞춥니다"
+          }
+        }
+      }
+    },
+    "Evens out loud and quiet passages" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "큰 소리와 작은 소리를 고르게 맞춥니다"
+          }
+        }
+      }
+    },
+    "Expand device details" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 세부 정보 펼치기"
+          }
+        }
+      }
+    },
+    "Expanded Content" : {
+      "shouldTranslate" : false
+    },
+    "Expanded detail content here" : {
+      "shouldTranslate" : false
+    },
+    "External Display" : {
+      "shouldTranslate" : false
+    },
+    "Extra time added to this device. Sound travels 34.3 cm per millisecond." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에 추가하는 시간입니다. 소리는 1밀리초에 34.3 cm 이동합니다."
+          }
+        }
+      }
+    },
+    "Extra-Fine (1.56%)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아주 세밀하게(1.56%)"
+          }
+        }
+      }
+    },
+    "FAVORITES" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기"
+          }
+        }
+      }
+    },
+    "Failed to fetch catalog" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카탈로그를 가져오지 못했습니다"
+          }
+        }
+      }
+    },
+    "Failed to load %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 불러오지 못했습니다"
+          }
+        }
+      }
+    },
+    "Failed to parse profile: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일을 해석하지 못했습니다: %@"
+          }
+        }
+      }
+    },
+    "Faster" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빠르게"
+          }
+        }
+      }
+    },
+    "Fine (3.13%)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세밀하게(3.13%)"
+          }
+        }
+      }
+    },
+    "FineTune and BetterTune would both process the same audio, which can cause doubled volume changes and echo. Quit FineTune, or keep both if you know what you are doing." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune와 BetterTune가 같은 오디오를 함께 처리하면 음량 변경이 두 번 적용되거나 에코가 생길 수 있습니다. FineTune를 종료하거나, 잘 알고 있다면 둘 다 유지하세요."
+          }
+        }
+      }
+    },
+    "FineTune is running" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune가 실행 중입니다"
+          }
+        }
+      }
+    },
+    "FineTune settings version %lld is not supported." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정 버전 %lld은(는) 지원되지 않습니다."
+          }
+        }
+      }
+    },
+    "Flat" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플랫"
+          }
+        }
+      }
+    },
+    "Flip the signal. Fixes a speaker wired out of phase." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "신호를 뒤집습니다. 위상이 반대로 연결된 스피커를 바로잡습니다."
+          }
+        }
+      }
+    },
+    "Follows macOS default" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 기본값을 따름"
+          }
+        }
+      }
+    },
+    "Format" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "포맷"
+          }
+        }
+      }
+    },
+    "GPL-3.0" : {
+      "shouldTranslate" : false
+    },
+    "Games" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반"
+          }
+        }
+      }
+    },
+    "Grant" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용"
+          }
+        }
+      }
+    },
+    "Grant Access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근 허용"
+          }
+        }
+      }
+    },
+    "Granted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용됨"
+          }
+        }
+      }
+    },
+    "Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹"
+          }
+        }
+      }
+    },
+    "Group Buffer Size" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 버퍼 크기"
+          }
+        }
+      }
+    },
+    "Group name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 이름"
+          }
+        }
+      }
+    },
+    "Group settings and alignment test" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 설정 및 정렬 테스트"
+          }
+        }
+      }
+    },
+    "Groups" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹"
+          }
+        }
+      }
+    },
+    "HUD Style" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HUD 스타일"
+          }
+        }
+      }
+    },
+    "Hardware" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하드웨어"
+          }
+        }
+      }
+    },
+    "Headphones" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰"
+          }
+        }
+      }
+    },
+    "Headphones & Earbuds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰 및 이어폰"
+          }
+        }
+      }
+    },
+    "Hide %@ outside edit mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집 모드가 아닐 때 %@ 숨기기"
+          }
+        }
+      }
+    },
+    "Hide %@ section" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 섹션 숨기기"
+          }
+        }
+      }
+    },
+    "Hide devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 숨기기"
+          }
+        }
+      }
+    },
+    "Hide devices of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 기기 숨기기"
+          }
+        }
+      }
+    },
+    "Hide from main view" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 보기에서 숨기기"
+          }
+        }
+      }
+    },
+    "Hip-Hop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "힙합"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈"
+          }
+        }
+      }
+    },
+    "Hotkeys" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단축키"
+          }
+        }
+      }
+    },
+    "How BetterTune appears in your menu bar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대에 BetterTune가 표시되는 방식"
+          }
+        }
+      }
+    },
+    "How much each keypress changes the volume. Applies to media keys, configured hotkeys, and arrow-key nav in the popup." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키를 한 번 누를 때마다 변하는 음량의 크기입니다. 미디어 키, 설정한 단축키, 팝업의 화살표 키 이동에 적용됩니다."
+          }
+        }
+      }
+    },
+    "How the volume indicator appears" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 표시가 나타나는 방식"
+          }
+        }
+      }
+    },
+    "Hz" : {
+      "shouldTranslate" : false
+    },
+    "Icon" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘"
+          }
+        }
+      }
+    },
+    "Icon Style" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘 스타일"
+          }
+        }
+      }
+    },
+    "Import" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져오기"
+          }
+        }
+      }
+    },
+    "Import ParametricEQ.txt..." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ParametricEQ.txt 가져오기..."
+          }
+        }
+      }
+    },
+    "Import custom profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자 프로파일 가져오기"
+          }
+        }
+      }
+    },
+    "Import failed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져오지 못했습니다"
+          }
+        }
+      }
+    },
+    "Import from FineTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune에서 가져오기"
+          }
+        }
+      }
+    },
+    "Import from FineTune…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune에서 가져오기…"
+          }
+        }
+      }
+    },
+    "Import settings from FineTune?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune에서 설정을 가져올까요?"
+          }
+        }
+      }
+    },
+    "Imported" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져옴"
+          }
+        }
+      }
+    },
+    "Imported your FineTune settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정을 가져왔습니다"
+          }
+        }
+      }
+    },
+    "Imported, but skipped: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져왔지만 일부를 건너뜀: %@"
+          }
+        }
+      }
+    },
+    "In exclusive use by %@ (PID %@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@에서 독점 사용 중(PID %2$@)"
+          }
+        }
+      }
+    },
+    "In exclusive use by PID %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PID %@에서 독점 사용 중"
+          }
+        }
+      }
+    },
+    "Include System Sounds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 사운드 포함"
+          }
+        }
+      }
+    },
+    "Increase delay" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지연 늘리기"
+          }
+        }
+      }
+    },
+    "Initial volume for new apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 앱의 초기 음량"
+          }
+        }
+      }
+    },
+    "Input Devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 기기"
+          }
+        }
+      }
+    },
+    "Input apps play directly; tone processing is off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 앱은 다이렉트로 재생되며 톤 처리는 꺼집니다."
+          }
+        }
+      }
+    },
+    "Invalid catalog data" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카탈로그 데이터가 올바르지 않습니다"
+          }
+        }
+      }
+    },
+    "Invalid profile URL" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일 URL이 올바르지 않습니다"
+          }
+        }
+      }
+    },
+    "Invalid profile data" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일 데이터가 올바르지 않습니다"
+          }
+        }
+      }
+    },
+    "Invert Polarity" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "극성 반전"
+          }
+        }
+      }
+    },
+    "Jazz" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재즈"
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유지"
+          }
+        }
+      }
+    },
+    "Keep Both" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 유지"
+          }
+        }
+      }
+    },
+    "Keep playing on the rest" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나머지 기기에서 계속 재생"
+          }
+        }
+      }
+    },
+    "L" : {
+      "shouldTranslate" : false
+    },
+    "L %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L %lld"
+          }
+        }
+      }
+    },
+    "Laptop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "노트북"
+          }
+        }
+      }
+    },
+    "Last checked" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 확인"
+          }
+        }
+      }
+    },
+    "Late Night" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "심야"
+          }
+        }
+      }
+    },
+    "Latency added by this plugin" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 플러그인이 추가하는 지연"
+          }
+        }
+      }
+    },
+    "Later: 0.1 ms. Option: 1 sample. Shift: 1 ms." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "늦추기: 0.1 ms. Option: 1샘플. Shift: 1 ms."
+          }
+        }
+      }
+    },
+    "Launch at Login" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 시 열기"
+          }
+        }
+      }
+    },
+    "Left and right as they are" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌우를 그대로 재생합니다"
+          }
+        }
+      }
+    },
+    "Left and right exchanged" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌우를 서로 바꿉니다"
+          }
+        }
+      }
+    },
+    "Left and right mixed together" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌우를 섞어서 재생합니다"
+          }
+        }
+      }
+    },
+    "Left only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽만"
+          }
+        }
+      }
+    },
+    "Legacy" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레거시"
+          }
+        }
+      }
+    },
+    "Level of this device against the others" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기에 대한 이 기기의 음량 차이"
+          }
+        }
+      }
+    },
+    "Leveler" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레벨러"
+          }
+        }
+      }
+    },
+    "Leveler: evens out loud and quiet parts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "레벨러: 큰 소리와 작은 소리를 고르게 맞춥니다"
+          }
+        }
+      }
+    },
+    "Light" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이트"
+          }
+        }
+      }
+    },
+    "Listening" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "청취"
+          }
+        }
+      }
+    },
+    "Loading headphone catalog..." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰 카탈로그 불러오는 중..."
+          }
+        }
+      }
+    },
+    "Loading profile..." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일 불러오는 중..."
+          }
+        }
+      }
+    },
+    "Lock Input Device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 기기 고정"
+          }
+        }
+      }
+    },
+    "Loud speaker" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대형 스피커"
+          }
+        }
+      }
+    },
+    "Loudness" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스"
+          }
+        }
+      }
+    },
+    "Loudness Compensation" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스 보정"
+          }
+        }
+      }
+    },
+    "Loudness Leveler" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스 레벨러"
+          }
+        }
+      }
+    },
+    "Loudness compensation: restores bass and treble at low volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스 보정: 작은 음량에서 저음과 고음을 보완합니다"
+          }
+        }
+      }
+    },
+    "Lower volume for the app playing audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오를 재생 중인 앱의 음량을 낮춥니다"
+          }
+        }
+      }
+    },
+    "M" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "M"
+          }
+        }
+      }
+    },
+    "MacBook Pro Speakers" : {
+      "shouldTranslate" : false
+    },
+    "Master" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마스터"
+          }
+        }
+      }
+    },
+    "Master EQ" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마스터 EQ"
+          }
+        }
+      }
+    },
+    "Master Effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마스터 이펙트"
+          }
+        }
+      }
+    },
+    "Match macOS, or lock to Light or Dark" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS를 따르거나 라이트 또는 다크로 고정합니다"
+          }
+        }
+      }
+    },
+    "Media" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어"
+          }
+        }
+      }
+    },
+    "Media Keys" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 키"
+          }
+        }
+      }
+    },
+    "Media Keys Control" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 키 제어"
+          }
+        }
+      }
+    },
+    "Media keys offline" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 키 사용 불가"
+          }
+        }
+      }
+    },
+    "Media keys offline. Retry to reinstall the event tap." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 키를 사용할 수 없습니다. 다시 시도하면 이벤트 탭을 다시 설치합니다."
+          }
+        }
+      }
+    },
+    "Menu Bar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대"
+          }
+        }
+      }
+    },
+    "Metronome" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈"
+          }
+        }
+      }
+    },
+    "Metronome output: BetterTune Output follows the macOS output, including an active group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 출력: BetterTune 출력은 켜져 있는 그룹을 포함해 macOS 출력을 따릅니다"
+          }
+        }
+      }
+    },
+    "Metronome volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 음량"
+          }
+        }
+      }
+    },
+    "Microphones" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크"
+          }
+        }
+      }
+    },
+    "Mix bus" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스"
+          }
+        }
+      }
+    },
+    "Mix bus (beta)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스(베타)"
+          }
+        }
+      }
+    },
+    "Mix bus is in beta. Switching takes effect at once. Launch with --legacy-engine to force Legacy." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스는 베타입니다. 전환하면 바로 적용됩니다. --legacy-engine 옵션으로 실행하면 레거시를 강제합니다."
+          }
+        }
+      }
+    },
+    "Mix bus: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스: %@"
+          }
+        }
+      }
+    },
+    "Mono" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모노"
+          }
+        }
+      }
+    },
+    "Mono noise on all devices. It hisses when misaligned and focuses to one point when aligned." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 기기에서 모노 노이즈가 나옵니다. 어긋나 있으면 쉿 소리가 나고, 맞으면 한 점에 모여 들립니다."
+          }
+        }
+      }
+    },
+    "Move to Apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱으로 이동"
+          }
+        }
+      }
+    },
+    "Move to Direct" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트로 이동"
+          }
+        }
+      }
+    },
+    "Movie" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영화"
+          }
+        }
+      }
+    },
+    "Multi" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다중"
+          }
+        }
+      }
+    },
+    "Multi · %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다중 · %@"
+          }
+        }
+      }
+    },
+    "Multi · %lld devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다중 · 기기 %lld대"
+          }
+        }
+      }
+    },
+    "Music" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음악"
+          }
+        }
+      }
+    },
+    "Mute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거"
+          }
+        }
+      }
+    },
+    "Mute %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 음소거"
+          }
+        }
+      }
+    },
+    "Mute microphone" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크 음소거"
+          }
+        }
+      }
+    },
+    "Mute or unmute the app playing audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오를 재생 중인 앱을 음소거하거나 음소거를 해제합니다"
+          }
+        }
+      }
+    },
+    "Muted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거됨"
+          }
+        }
+      }
+    },
+    "My Presets" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 프리셋"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름"
+          }
+        }
+      }
+    },
+    "Needs at least %lld connected devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 기기가 %lld대 이상 필요합니다"
+          }
+        }
+      }
+    },
+    "Network error: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네트워크 오류: %@"
+          }
+        }
+      }
+    },
+    "New Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로운 그룹"
+          }
+        }
+      }
+    },
+    "New group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로운 그룹"
+          }
+        }
+      }
+    },
+    "Next Output Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 출력 그룹"
+          }
+        }
+      }
+    },
+    "No FineTune settings found on this Mac" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 FineTune 설정을 찾을 수 없습니다"
+          }
+        }
+      }
+    },
+    "No FineTune settings were found." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정을 찾을 수 없습니다."
+          }
+        }
+      }
+    },
+    "No Input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 없음"
+          }
+        }
+      }
+    },
+    "No Output" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 없음"
+          }
+        }
+      }
+    },
+    "No connected devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 기기 없음"
+          }
+        }
+      }
+    },
+    "No correction active" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정 사용 안 함"
+          }
+        }
+      }
+    },
+    "No correction active. Search or pick a favorite below." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정을 사용하지 않습니다. 검색하거나 아래 즐겨찾기에서 선택하세요."
+          }
+        }
+      }
+    },
+    "No devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 없음"
+          }
+        }
+      }
+    },
+    "No devices connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 기기 없음"
+          }
+        }
+      }
+    },
+    "No direct apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트 앱 없음"
+          }
+        }
+      }
+    },
+    "No effect plugins found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이펙트 플러그인을 찾을 수 없음"
+          }
+        }
+      }
+    },
+    "No effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이펙트 없음"
+          }
+        }
+      }
+    },
+    "No filters found — check file format" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필터를 찾을 수 없습니다. 파일 형식을 확인하세요"
+          }
+        }
+      }
+    },
+    "No groups yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 없음"
+          }
+        }
+      }
+    },
+    "No matches" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 항목 없음"
+          }
+        }
+      }
+    },
+    "No matching icons" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 아이콘 없음"
+          }
+        }
+      }
+    },
+    "No output devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 기기 없음"
+          }
+        }
+      }
+    },
+    "No profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일 없음"
+          }
+        }
+      }
+    },
+    "No profiles found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일을 찾을 수 없음"
+          }
+        }
+      }
+    },
+    "No running apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 중인 앱 없음"
+          }
+        }
+      }
+    },
+    "No usable filters. Skipped: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용할 수 있는 필터가 없습니다. 건너뜀: %@"
+          }
+        }
+      }
+    },
+    "None" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "없음"
+          }
+        }
+      }
+    },
+    "None of this group's devices are connected." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 그룹의 기기가 하나도 연결되어 있지 않습니다."
+          }
+        }
+      }
+    },
+    "Normal (6.25%)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보통(6.25%)"
+          }
+        }
+      }
+    },
+    "Not available" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용할 수 없음"
+          }
+        }
+      }
+    },
+    "Not available in multi mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다중 모드에서는 사용할 수 없음"
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결되지 않음"
+          }
+        }
+      }
+    },
+    "Not controlled by BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune가 제어하지 않음"
+          }
+        }
+      }
+    },
+    "Not installed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설치되지 않음"
+          }
+        }
+      }
+    },
+    "Not processed by BetterTune — plays exactly as macOS sends it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune가 처리하지 않으며 macOS가 보내는 그대로 재생됩니다"
+          }
+        }
+      }
+    },
+    "Nothing to import." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져올 항목이 없습니다."
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인"
+          }
+        }
+      }
+    },
+    "OUTPUT DEVICES" : {
+      "shouldTranslate" : false
+    },
+    "Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔"
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켬"
+          }
+        }
+      }
+    },
+    "One click per device, in turn. Listen for gaps and overlaps." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기마다 차례로 클릭이 나옵니다. 간격이나 겹침이 있는지 들어 보세요."
+          }
+        }
+      }
+    },
+    "One mix per output. Adds effects, balance and the leveler." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력마다 믹스 하나를 사용합니다. 이펙트, 균형, 레벨러를 쓸 수 있습니다."
+          }
+        }
+      }
+    },
+    "One tap per app. Stable, no effects, balance or leveler." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱마다 탭 하나를 사용합니다. 안정적이지만 이펙트, 균형, 레벨러는 없습니다."
+          }
+        }
+      }
+    },
+    "Open %@ window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 윈도우 열기"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 설정 열기"
+          }
+        }
+      }
+    },
+    "Open device inspector" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 정보 열기"
+          }
+        }
+      }
+    },
+    "Open plugin window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 윈도우 열기"
+          }
+        }
+      }
+    },
+    "Opens file picker for ParametricEQ.txt files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ParametricEQ.txt 파일을 고르는 창을 엽니다"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기타"
+          }
+        }
+      }
+    },
+    "Output" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력"
+          }
+        }
+      }
+    },
+    "Output Devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 기기"
+          }
+        }
+      }
+    },
+    "Output Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹"
+          }
+        }
+      }
+    },
+    "Output Group Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹 꺼짐"
+          }
+        }
+      }
+    },
+    "Output Group On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹 켜짐"
+          }
+        }
+      }
+    },
+    "Output Groups" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹"
+          }
+        }
+      }
+    },
+    "Paired" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페어링됨"
+          }
+        }
+      }
+    },
+    "Passing audio unchanged: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오를 그대로 통과시킵니다: %@"
+          }
+        }
+      }
+    },
+    "Pause BetterTune when nothing plays (lets the Mac sleep)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생 중인 소리가 없으면 BetterTune 일시 중지(Mac이 잠자기 가능)"
+          }
+        }
+      }
+    },
+    "Performance" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스"
+          }
+        }
+      }
+    },
+    "Performance Mode Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드 꺼짐"
+          }
+        }
+      }
+    },
+    "Performance Mode On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드 켜짐"
+          }
+        }
+      }
+    },
+    "Performance Mode: Apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드: 앱"
+          }
+        }
+      }
+    },
+    "Performance Mode: Devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드: 기기"
+          }
+        }
+      }
+    },
+    "Performance mode is on: apps using input play untouched, other apps keep playing with EQ, effects and leveling off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드 켜짐: 입력을 쓰는 앱은 그대로 재생되고, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다"
+          }
+        }
+      }
+    },
+    "Performance mode: instruments and DAWs play untouched, everything else keeps playing without EQ, effects and leveling" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드: 악기와 DAW는 그대로 재생되고, 나머지는 EQ, 이펙트, 레벨링 없이 재생됩니다"
+          }
+        }
+      }
+    },
+    "Pin app" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 고정"
+          }
+        }
+      }
+    },
+    "Pink noise" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "핑크 노이즈"
+          }
+        }
+      }
+    },
+    "Play a test sound through the group while you adjust the delays above. The regular sound is muted while a test plays." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위의 지연을 조정하는 동안 그룹으로 테스트 사운드를 재생합니다. 테스트 중에는 일반 사운드가 음소거됩니다."
+          }
+        }
+      }
+    },
+    "Play alerts and notification sounds on every device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림음을 모든 기기에서 재생합니다"
+          }
+        }
+      }
+    },
+    "Play on several devices at once" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여러 기기에서 동시에 재생"
+          }
+        }
+      }
+    },
+    "Play on several outputs at once: Edit → New Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여러 출력에서 동시에 재생: 편집 → 새로운 그룹"
+          }
+        }
+      }
+    },
+    "Playback" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생"
+          }
+        }
+      }
+    },
+    "Playing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생 중"
+          }
+        }
+      }
+    },
+    "Playing on %lld devices in \"%@\"" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%2$@\" 그룹의 기기 %1$lld대에서 재생 중"
+          }
+        }
+      }
+    },
+    "Plays on \"%@\"" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\"에서 재생"
+          }
+        }
+      }
+    },
+    "Plays on \"%@\". Adds up to %lld ms of latency (device alignment)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%1$@\"에서 재생합니다. 기기 정렬로 최대 %2$lld ms의 지연이 추가됩니다."
+          }
+        }
+      }
+    },
+    "Plays the left channel. Use for a device placed on the left." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽 채널을 재생합니다. 왼쪽에 놓은 기기에 사용하세요."
+          }
+        }
+      }
+    },
+    "Plays the right channel. Use for a device placed on the right." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오른쪽 채널을 재생합니다. 오른쪽에 놓은 기기에 사용하세요."
+          }
+        }
+      }
+    },
+    "Podcast" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팟캐스트"
+          }
+        }
+      }
+    },
+    "Pop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝"
+          }
+        }
+      }
+    },
+    "Popup Size" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업 크기"
+          }
+        }
+      }
+    },
+    "Preamp" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리앰프"
+          }
+        }
+      }
+    },
+    "Preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋"
+          }
+        }
+      }
+    },
+    "Preset name" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 이름"
+          }
+        }
+      }
+    },
+    "Prevent auto-switching when devices connect" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기가 연결되어도 자동으로 전환하지 않습니다"
+          }
+        }
+      }
+    },
+    "Primary" : {
+      "shouldTranslate" : false
+    },
+    "Profile not found: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로파일을 찾을 수 없음: %@"
+          }
+        }
+      }
+    },
+    "Quarantined after a crash" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌 후 격리됨"
+          }
+        }
+      }
+    },
+    "Quarantined: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "격리됨: %@"
+          }
+        }
+      }
+    },
+    "Quarter notes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4분음표"
+          }
+        }
+      }
+    },
+    "Quit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "종료"
+          }
+        }
+      }
+    },
+    "Quit BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 종료"
+          }
+        }
+      }
+    },
+    "Quit BetterTune (⌘Q)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 종료(⌘Q)"
+          }
+        }
+      }
+    },
+    "Quit FineTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 종료"
+          }
+        }
+      }
+    },
+    "R" : {
+      "shouldTranslate" : false
+    },
+    "R %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "R %lld"
+          }
+        }
+      }
+    },
+    "R&B" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "R&B"
+          }
+        }
+      }
+    },
+    "Raise volume for the app playing audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오를 재생 중인 앱의 음량을 높입니다"
+          }
+        }
+      }
+    },
+    "Rebuild this plugin from its saved state" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 상태에서 이 플러그인을 다시 만듭니다"
+          }
+        }
+      }
+    },
+    "Registers BetterTune in the Accessibility list and opens System Settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손쉬운 사용 목록에 BetterTune를 등록하고 시스템 설정을 엽니다."
+          }
+        }
+      }
+    },
+    "Reinstalls the media-key event tap." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 키 이벤트 탭을 다시 설치합니다."
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제거"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 제거"
+          }
+        }
+      }
+    },
+    "Remove correction profile" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정 프로파일 제거"
+          }
+        }
+      }
+    },
+    "Remove from direct apps" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트 앱에서 제거"
+          }
+        }
+      }
+    },
+    "Remove from favorites" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기에서 제거"
+          }
+        }
+      }
+    },
+    "Remove from list" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목록에서 제거"
+          }
+        }
+      }
+    },
+    "Rename current preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 프리셋 이름 변경"
+          }
+        }
+      }
+    },
+    "Rename preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 이름 변경"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 변경…"
+          }
+        }
+      }
+    },
+    "Reorder devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 순서 변경"
+          }
+        }
+      }
+    },
+    "Reported by the device: %@ ms" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 보고값: %@ ms"
+          }
+        }
+      }
+    },
+    "Reported latency unavailable" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보고된 지연을 알 수 없음"
+          }
+        }
+      }
+    },
+    "Required" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필수"
+          }
+        }
+      }
+    },
+    "Requires the Mix bus engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스 엔진이 필요합니다"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재설정"
+          }
+        }
+      }
+    },
+    "Reset All Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 설정 재설정"
+          }
+        }
+      }
+    },
+    "Reset all settings?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 설정을 재설정할까요?"
+          }
+        }
+      }
+    },
+    "Restart BetterTune to apply everything." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모두 적용하려면 BetterTune를 다시 시작하세요."
+          }
+        }
+      }
+    },
+    "Restore Default" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본값으로 복원"
+          }
+        }
+      }
+    },
+    "Retry" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        }
+      }
+    },
+    "Returns to no correction state" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정을 사용하지 않는 상태로 되돌립니다"
+          }
+        }
+      }
+    },
+    "Right only" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오른쪽만"
+          }
+        }
+      }
+    },
+    "Rock" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "록"
+          }
+        }
+      }
+    },
+    "S" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S"
+          }
+        }
+      }
+    },
+    "Sample content goes here" : {
+      "shouldTranslate" : false
+    },
+    "Sample rate" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 레이트"
+          }
+        }
+      }
+    },
+    "Sample rate: %@. Activate to change." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "샘플 레이트: %@. 눌러서 변경합니다."
+          }
+        }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장"
+          }
+        }
+      }
+    },
+    "Save current EQ as preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 EQ를 프리셋으로 저장"
+          }
+        }
+      }
+    },
+    "Save current EQ curve as a new preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 EQ 곡선을 새 프리셋으로 저장"
+          }
+        }
+      }
+    },
+    "Save preset" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프리셋 저장"
+          }
+        }
+      }
+    },
+    "Search headphones" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰 검색"
+          }
+        }
+      }
+    },
+    "Search headphones..." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰 검색..."
+          }
+        }
+      }
+    },
+    "Search icons" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘 검색"
+          }
+        }
+      }
+    },
+    "Search or pick a favorite below" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색하거나 아래 즐겨찾기에서 선택하세요"
+          }
+        }
+      }
+    },
+    "Search plugins" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인 검색"
+          }
+        }
+      }
+    },
+    "Secondary" : {
+      "shouldTranslate" : false
+    },
+    "Secondary information" : {
+      "shouldTranslate" : false
+    },
+    "Select" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택"
+          }
+        }
+      }
+    },
+    "Select an AutoEQ ParametricEQ.txt file" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AutoEQ ParametricEQ.txt 파일을 선택하세요"
+          }
+        }
+      }
+    },
+    "Selected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택됨"
+          }
+        }
+      }
+    },
+    "Set as default" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본값으로 설정"
+          }
+        }
+      }
+    },
+    "Set delays from the latency each device reports" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 기기가 보고한 지연으로 지연 값을 설정합니다"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정"
+          }
+        }
+      }
+    },
+    "Shapes everything BetterTune plays" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune가 재생하는 모든 소리의 음색을 다듬습니다"
+          }
+        }
+      }
+    },
+    "Shortcuts" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단축키"
+          }
+        }
+      }
+    },
+    "Show %@ in the popup" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업에 %@ 표시"
+          }
+        }
+      }
+    },
+    "Show %@ section" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 섹션 보기"
+          }
+        }
+      }
+    },
+    "Show devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 보기"
+          }
+        }
+      }
+    },
+    "Show devices of %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 기기 보기"
+          }
+        }
+      }
+    },
+    "Show in main view" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 보기에 표시"
+          }
+        }
+      }
+    },
+    "Show notification when an audio device disconnects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오디오 기기 연결이 해제되면 알림을 표시합니다"
+          }
+        }
+      }
+    },
+    "Show or hide the menu bar popup" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대 팝업을 표시하거나 숨깁니다"
+          }
+        }
+      }
+    },
+    "Showing %lld of %lld results" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결과 %2$lld개 중 %1$lld개 표시"
+          }
+        }
+      }
+    },
+    "Shown in the popup" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업에 표시됩니다"
+          }
+        }
+      }
+    },
+    "Single" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단일"
+          }
+        }
+      }
+    },
+    "Skip Apps Using Input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력을 쓰는 앱 건너뛰기"
+          }
+        }
+      }
+    },
+    "Slower" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "느리게"
+          }
+        }
+      }
+    },
+    "Small Speakers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소형 스피커"
+          }
+        }
+      }
+    },
+    "Smaller buffers cut the delay of the group mix and use more CPU. Audio interfaces (USB, Thunderbolt and similar) are never changed: the size is not applied while a group includes one." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버퍼가 작을수록 그룹 믹스의 지연이 줄지만 CPU를 더 사용합니다. 오디오 인터페이스(USB, Thunderbolt 등)는 변경하지 않으며, 그룹에 포함되어 있으면 이 크기를 적용하지 않습니다."
+          }
+        }
+      }
+    },
+    "Smaller fits more on screen; larger leaves more breathing room." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작게 하면 화면에 더 많이 들어가고, 크게 하면 여백이 넉넉해집니다."
+          }
+        }
+      }
+    },
+    "Software" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소프트웨어"
+          }
+        }
+      }
+    },
+    "Software Updates" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소프트웨어 업데이트"
+          }
+        }
+      }
+    },
+    "Solo %@ to check alignment" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@만 재생하여 정렬 확인"
+          }
+        }
+      }
+    },
+    "Something went wrong." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "문제가 발생했습니다."
+          }
+        }
+      }
+    },
+    "Sound: %@ (click for the next, right-click to pick)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사운드: %@(클릭하면 다음 값, 오른쪽 클릭하면 선택)"
+          }
+        }
+      }
+    },
+    "Sounds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사운드"
+          }
+        }
+      }
+    },
+    "Source on GitHub" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 소스"
+          }
+        }
+      }
+    },
+    "Spacious" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넓게"
+          }
+        }
+      }
+    },
+    "Speaker" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스피커"
+          }
+        }
+      }
+    },
+    "Speakers" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스피커"
+          }
+        }
+      }
+    },
+    "Speech" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성"
+          }
+        }
+      }
+    },
+    "Spoken Word" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "낭독"
+          }
+        }
+      }
+    },
+    "Spotify" : {
+      "shouldTranslate" : false
+    },
+    "Spread: %@ ms" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편차: %@ ms"
+          }
+        }
+      }
+    },
+    "Start" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작"
+          }
+        }
+      }
+    },
+    "Start BetterTune when you log in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인할 때 BetterTune를 시작합니다"
+          }
+        }
+      }
+    },
+    "Start or stop the metronome" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈을 시작하거나 중단합니다"
+          }
+        }
+      }
+    },
+    "Start playing on the group when its required devices are connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "필수 기기가 연결되면 그룹에서 재생을 시작합니다"
+          }
+        }
+      }
+    },
+    "Start the metronome" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 시작"
+          }
+        }
+      }
+    },
+    "Stereo" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스테레오"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중단"
+          }
+        }
+      }
+    },
+    "Stop or resume all processing for instruments and DAWs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "악기와 DAW를 위해 모든 처리를 멈추거나 다시 시작합니다"
+          }
+        }
+      }
+    },
+    "Stop soloing %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 솔로 해제"
+          }
+        }
+      }
+    },
+    "Stop the metronome" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 중단"
+          }
+        }
+      }
+    },
+    "Stops audio capture while no app plays. The first moment of a sound after a pause may play unprocessed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생하는 앱이 없는 동안 오디오 캡처를 멈춥니다. 일시 중지 뒤 처음 나오는 소리는 처리되지 않을 수 있습니다"
+          }
+        }
+      }
+    },
+    "Stops by itself in %lld s" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld초 후 자동으로 멈춥니다"
+          }
+        }
+      }
+    },
+    "Suggested" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추천"
+          }
+        }
+      }
+    },
+    "Swapped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좌우 바꿈"
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템"
+          }
+        }
+      }
+    },
+    "System Audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 오디오"
+          }
+        }
+      }
+    },
+    "System Sounds" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 사운드"
+          }
+        }
+      }
+    },
+    "TV" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TV"
+          }
+        }
+      }
+    },
+    "Tertiary" : {
+      "shouldTranslate" : false
+    },
+    "Test Component" : {
+      "shouldTranslate" : false
+    },
+    "The FineTune settings file could not be read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정 파일을 읽을 수 없습니다."
+          }
+        }
+      }
+    },
+    "The FineTune settings file is damaged." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정 파일이 손상되었습니다."
+          }
+        }
+      }
+    },
+    "The clock device is unavailable." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 기기를 사용할 수 없습니다."
+          }
+        }
+      }
+    },
+    "The device the others keep time with. Auto prefers built-in, then wired devices; Bluetooth comes last." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기가 시간을 맞추는 기준입니다. 자동은 내장, 유선 기기를 우선하고 Bluetooth는 마지막입니다."
+          }
+        }
+      }
+    },
+    "The group plays on this device's clock and the other members follow it. Auto picks built-in speakers first, then a wired device, and Bluetooth last." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹은 이 기기의 클록에 맞춰 재생되고 나머지 기기가 이를 따릅니다. 자동은 내장 스피커, 유선 기기, Bluetooth 순으로 고릅니다."
+          }
+        }
+      }
+    },
+    "The group was removed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹이 삭제되었습니다."
+          }
+        }
+      }
+    },
+    "The group's devices have no stereo outputs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹의 기기에 스테레오 출력이 없습니다."
+          }
+        }
+      }
+    },
+    "The plugin did not respond" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인이 응답하지 않았습니다"
+          }
+        }
+      }
+    },
+    "The system disabled BetterTune's event tap — usually after a sleep/wake cycle or a main-thread stall. Retry to reinstall it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템이 BetterTune의 이벤트 탭을 비활성화했습니다. 대개 잠자기에서 깨어난 뒤나 메인 스레드가 멈췄을 때 발생합니다. 다시 시도하면 다시 설치합니다."
+          }
+        }
+      }
+    },
+    "The test device did not become ready." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 기기가 준비되지 않았습니다."
+          }
+        }
+      }
+    },
+    "Theme" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테마"
+          }
+        }
+      }
+    },
+    "This cannot be undone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 동작은 되돌릴 수 없습니다."
+          }
+        }
+      }
+    },
+    "This group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 그룹"
+          }
+        }
+      }
+    },
+    "This output doesn't look like headphones. Profiles still apply." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 출력은 헤드폰이 아닌 것 같습니다. 프로파일은 그대로 적용됩니다."
+          }
+        }
+      }
+    },
+    "This plugin has no controls." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 플러그인에는 조절 항목이 없습니다."
+          }
+        }
+      }
+    },
+    "This replaces matching per-app and device settings. Output groups and other BetterTune-only settings are kept." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하는 앱별·기기별 설정을 덮어씁니다. 출력 그룹 등 BetterTune 전용 설정은 유지됩니다."
+          }
+        }
+      }
+    },
+    "Through BetterTune · +%.1f ms" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 경유 · +%.1f ms"
+          }
+        }
+      }
+    },
+    "Through BetterTune · adds latency" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 경유 · 지연 추가됨"
+          }
+        }
+      }
+    },
+    "Tip: in the popup, expand the group row and use its Solo and Mute chips to hear one device alone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팁: 팝업에서 그룹 행을 펼쳐 솔로와 음소거 칩을 쓰면 기기 하나만 들을 수 있습니다."
+          }
+        }
+      }
+    },
+    "Toggle BetterTune Popup" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 팝업 전환"
+          }
+        }
+      }
+    },
+    "Toggle Metronome" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 전환"
+          }
+        }
+      }
+    },
+    "Toggle Output Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹 켜기/끄기"
+          }
+        }
+      }
+    },
+    "Toggle Performance Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드 전환"
+          }
+        }
+      }
+    },
+    "Tone processing is back on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "톤 처리가 다시 켜졌습니다."
+          }
+        }
+      }
+    },
+    "Tone processing is off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "톤 처리가 꺼졌습니다."
+          }
+        }
+      }
+    },
+    "Total arrival: %@ ms (buffer %@ + delay %@ + device %@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "총 도달 시간: %1$@ ms(버퍼 %2$@ + 지연 %3$@ + 기기 %4$@)"
+          }
+        }
+      }
+    },
+    "Transport" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 방식"
+          }
+        }
+      }
+    },
+    "Treble Boost" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고음 강화"
+          }
+        }
+      }
+    },
+    "Trim" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트림"
+          }
+        }
+      }
+    },
+    "Trims are keyed along the group volume and blended between points" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트림은 그룹 음량을 따라 지점별로 설정되고 지점 사이는 자연스럽게 이어집니다"
+          }
+        }
+      }
+    },
+    "Triplets" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "셋잇단음표"
+          }
+        }
+      }
+    },
+    "Try %@ again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 다시 시도"
+          }
+        }
+      }
+    },
+    "Try again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        }
+      }
+    },
+    "Turn On Automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 켜기"
+          }
+        }
+      }
+    },
+    "Turn on Bluetooth to connect devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기를 연결하려면 Bluetooth를 켜세요"
+          }
+        }
+      }
+    },
+    "Turn on automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동으로 켜기"
+          }
+        }
+      }
+    },
+    "Turn on only if the volume slider doesn't work. BetterTune remembers this for each device." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 슬라이더가 작동하지 않을 때만 켜세요. BetterTune가 기기별로 기억합니다."
+          }
+        }
+      }
+    },
+    "Turn performance mode on while another app uses one of these devices. Input apps stay direct and these devices are left alone; other apps keep playing without EQ, effects or leveling." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱이 이 기기 중 하나를 사용하는 동안 퍼포먼스 모드를 켭니다. 입력 앱은 다이렉트로 유지되고 이 기기는 건드리지 않으며, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다."
+          }
+        }
+      }
+    },
+    "Turn performance mode on while one of these apps runs. Input apps stay direct; other apps keep playing without EQ, effects or leveling." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱 중 하나가 실행되는 동안 퍼포먼스 모드를 켭니다. 입력 앱은 다이렉트로 유지되고, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다."
+          }
+        }
+      }
+    },
+    "Turn the group off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 끄기"
+          }
+        }
+      }
+    },
+    "Turn the group off when any device leaves." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기가 하나라도 빠지면 그룹을 끕니다."
+          }
+        }
+      }
+    },
+    "Turn the group on to solo a device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹을 켜면 기기를 솔로로 들을 수 있습니다"
+          }
+        }
+      }
+    },
+    "Turn the last used output group on or off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막으로 사용한 출력 그룹을 켜거나 끕니다"
+          }
+        }
+      }
+    },
+    "Turns the correction and the equalizer on or off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보정과 이퀄라이저를 켜거나 끕니다"
+          }
+        }
+      }
+    },
+    "Type to search headphones" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헤드폰 이름을 입력해 검색하세요"
+          }
+        }
+      }
+    },
+    "Unknown" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알 수 없음"
+          }
+        }
+      }
+    },
+    "Unknown device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알 수 없는 기기"
+          }
+        }
+      }
+    },
+    "Unmute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거 해제"
+          }
+        }
+      }
+    },
+    "Unmute %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 음소거 해제"
+          }
+        }
+      }
+    },
+    "Unmute microphone" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크 음소거 해제"
+          }
+        }
+      }
+    },
+    "Unmuted" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거 해제됨"
+          }
+        }
+      }
+    },
+    "Unpin app" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 고정 해제"
+          }
+        }
+      }
+    },
+    "Unselected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택 안 됨"
+          }
+        }
+      }
+    },
+    "Updates" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트"
+          }
+        }
+      }
+    },
+    "Use %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 사용"
+          }
+        }
+      }
+    },
+    "Use BetterTune's software volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune 소프트웨어 음량 사용"
+          }
+        }
+      }
+    },
+    "Use F11/F12 (or volume keys) to control BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "F11/F12(또는 음량 키)로 BetterTune를 제어합니다"
+          }
+        }
+      }
+    },
+    "Using input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 사용 중"
+          }
+        }
+      }
+    },
+    "Utility" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본"
+          }
+        }
+      }
+    },
+    "Version %@ (%@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %1$@(%2$@)"
+          }
+        }
+      }
+    },
+    "Version %@ · %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Version %@ · Never checked" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버전 %@ · 확인한 적 없음"
+          }
+        }
+      }
+    },
+    "Virtual" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가상"
+          }
+        }
+      }
+    },
+    "Vocal Clarity" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보컬 선명도"
+          }
+        }
+      }
+    },
+    "Volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량"
+          }
+        }
+      }
+    },
+    "Volume %lld percent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 %lld퍼센트"
+          }
+        }
+      }
+    },
+    "Volume Step" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 단계"
+          }
+        }
+      }
+    },
+    "Volume boost %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 부스트 %@"
+          }
+        }
+      }
+    },
+    "Volume boost: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 부스트: %@"
+          }
+        }
+      }
+    },
+    "Volume boost: %@ (click for the next, right-click to pick)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량 부스트: %@(클릭하면 다음 단계, 오른쪽 클릭하면 선택)"
+          }
+        }
+      }
+    },
+    "Volume for alerts and notifications" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림과 통지의 음량"
+          }
+        }
+      }
+    },
+    "Volume:" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음량:"
+          }
+        }
+      }
+    },
+    "Waveform" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파형"
+          }
+        }
+      }
+    },
+    "What the group does if one of its devices goes away" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹의 기기 하나가 사라졌을 때의 동작"
+          }
+        }
+      }
+    },
+    "When a Device Disconnects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 연결이 해제되면"
+          }
+        }
+      }
+    },
+    "When a device disconnects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 연결이 해제되면"
+          }
+        }
+      }
+    },
+    "When an optional device leaves, keep playing on the others. A required device leaving always turns the group off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택 기기가 빠져도 나머지 기기에서 계속 재생합니다. 필수 기기가 빠지면 항상 그룹이 꺼집니다."
+          }
+        }
+      }
+    },
+    "Where alert sounds play" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 사운드가 재생되는 기기"
+          }
+        }
+      }
+    },
+    "Where alerts and effects play" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림과 효과음이 재생되는 위치"
+          }
+        }
+      }
+    },
+    "Wood" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "우드"
+          }
+        }
+      }
+    },
+    "Zoom" : {
+      "shouldTranslate" : false
+    },
+    "it failed %lld times in %lld minutes" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld분 동안 %1$lld번 실패했습니다"
+          }
+        }
+      }
+    },
+    "macOS alert and sound-effect volume" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 알림 및 사운드 효과 음량"
+          }
+        }
+      }
+    },
+    "no fault" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오류 없음"
+          }
+        }
+      }
+    },
+    "not connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결되지 않음"
+          }
+        }
+      }
+    },
+    "the plugin did not answer in time" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인이 제때 응답하지 않았습니다"
+          }
+        }
+      }
+    },
+    "the plugin produced invalid audio" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인에서 올바르지 않은 오디오가 출력되었습니다"
+          }
+        }
+      }
+    },
+    "the plugin returned an error" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인에서 오류가 반환되었습니다"
+          }
+        }
+      }
+    },
+    "the plugin was too slow for the audio cycle" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "플러그인이 오디오 주기를 따라가지 못했습니다"
+          }
+        }
+      }
+    },
+    "turned off after repeated faults" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오류가 반복되어 꺼짐"
+          }
+        }
+      }
+    },
+    "© %@ Studio Baeks · FineTune © Ronit Singh" : {
+      "shouldTranslate" : false
+    },
+    "·" : {
+      "shouldTranslate" : false
+    },
+    "⌘Q" : {
+      "shouldTranslate" : false
+    }
+  },
+  "version" : "1.0"
+}

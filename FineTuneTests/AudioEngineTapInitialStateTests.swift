@@ -88,6 +88,11 @@ final class RecordingProcessTapController: ProcessTapControlling {
         events.append(.updateLoudnessCompensation(volume: volume, enabled: enabled))
     }
 
+    private(set) var laneSettingsUpdates: [[String: LaneSettings]] = []
+    func updateLaneSettings(_ settings: [String: LaneSettings]) {
+        laneSettingsUpdates.append(settings)
+    }
+
     func updateLoudnessEqualization(_ settings: LoudnessEqualizerSettings) {
         events.append(.updateLoudnessEqualization(settings))
     }

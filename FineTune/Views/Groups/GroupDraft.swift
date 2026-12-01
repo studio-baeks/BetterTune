@@ -9,6 +9,9 @@ nonisolated struct GroupDraft: Equatable, Sendable {
     private(set) var base: OutputGroup
     var name: String
     let isNew: Bool
+    /// Members unchecked in this editor session, so checking them again restores their
+    /// delay, trim, EQ and channel mode instead of starting from defaults.
+    private var removed: [String: GroupMember] = [:]
 
     static let minimumMembers = 2
 
@@ -38,8 +41,9 @@ nonisolated struct GroupDraft: Equatable, Sendable {
     mutating func setMember(_ uid: String, included: Bool) {
         if included {
             guard base.member(for: uid) == nil else { return }
-            base.members.append(GroupMember(deviceUID: uid))
+            base.members.append(removed.removeValue(forKey: uid) ?? GroupMember(deviceUID: uid))
         } else {
+            if let member = base.member(for: uid) { removed[uid] = member }
             base.members.removeAll { $0.deviceUID == uid }
             if base.clockDeviceUID == uid { base.clockDeviceUID = nil }
         }
@@ -63,18 +67,32 @@ nonisolated struct GroupDraft: Equatable, Sendable {
     /// Why the draft cannot be saved yet, or nil. Duplicate names are allowed: groups are
     /// identified by id, and Settings has always allowed them.
     var validationMessage: String? {
-        if trimmedName.isEmpty { return "Enter a name for the group." }
-        if base.members.count < Self.minimumMembers { return "Choose at least two devices." }
+        if trimmedName.isEmpty { return String(localized: "Enter a name for the group.") }
+        if base.members.count < Self.minimumMembers { return String(localized: "Choose at least two devices.") }
         return nil
     }
 
     var canSave: Bool { validationMessage == nil }
 
     /// The group to hand to the engine, or nil while invalid.
-    func makeGroup() -> OutputGroup? {
+    ///
+    /// For an existing group pass the stored `latest` copy: only what this editor edits
+    /// (name, membership, required flags, clock, loss policy, auto-activate) is applied to
+    /// it, so alignment or trim changed elsewhere while the editor was open survive Save.
+    func makeGroup(merging latest: OutputGroup? = nil) -> OutputGroup? {
         guard canSave else { return nil }
         var group = base
         group.name = trimmedName
-        return group
+        guard !isNew, var merged = latest, merged.id == base.id else { return group }
+        merged.name = group.name
+        merged.clockDeviceUID = group.clockDeviceUID
+        merged.onMemberLoss = group.onMemberLoss
+        merged.autoActivate = group.autoActivate
+        merged.members = group.members.map { drafted in
+            guard var current = merged.member(for: drafted.deviceUID) else { return drafted }
+            current.isRequired = drafted.isRequired
+            return current
+        }
+        return merged
     }
 }

@@ -11,9 +11,11 @@ import AppKit
 class EventMonitor {
     fileprivate let mask: NSEvent.EventTypeMask
     fileprivate var monitor: Any?
+    fileprivate let remove: (Any) -> Void
 
-    fileprivate init(mask: NSEvent.EventTypeMask) {
+    fileprivate init(mask: NSEvent.EventTypeMask, remove: @escaping (Any) -> Void) {
         self.mask = mask
+        self.remove = remove
     }
 
     deinit {
@@ -25,9 +27,9 @@ class EventMonitor {
     }
 
     func stop() {
-        if monitor != nil {
-            NSEvent.removeMonitor(monitor!)
-            monitor = nil
+        if let monitor {
+            remove(monitor)
+            self.monitor = nil
         }
     }
 }
@@ -36,14 +38,20 @@ final class LocalEventMonitor: EventMonitor {
     typealias Handler = (NSEvent) -> NSEvent?
 
     private let handler: Handler
+    private let add: (NSEvent.EventTypeMask, @escaping Handler) -> Any?
 
-    init(mask: NSEvent.EventTypeMask, handler: @escaping Handler) {
+    init(mask: NSEvent.EventTypeMask, handler: @escaping Handler,
+         add: @escaping (NSEvent.EventTypeMask, @escaping Handler) -> Any? = { NSEvent.addLocalMonitorForEvents(matching: $0, handler: $1) },
+         remove: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) }) {
         self.handler = handler
-        super.init(mask: mask)
+        self.add = add
+        super.init(mask: mask, remove: remove)
     }
 
     override func start() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: handler)
+        // Starting twice must not drop the first token: it could never be removed again.
+        stop()
+        monitor = add(mask, handler)
     }
 }
 
@@ -51,13 +59,18 @@ final class GlobalEventMonitor: EventMonitor {
     typealias Handler = (NSEvent) -> Void
 
     private let handler: Handler
+    private let add: (NSEvent.EventTypeMask, @escaping Handler) -> Any?
 
-    init(mask: NSEvent.EventTypeMask, handler: @escaping Handler) {
+    init(mask: NSEvent.EventTypeMask, handler: @escaping Handler,
+         add: @escaping (NSEvent.EventTypeMask, @escaping Handler) -> Any? = { NSEvent.addGlobalMonitorForEvents(matching: $0, handler: $1) },
+         remove: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) }) {
         self.handler = handler
-        super.init(mask: mask)
+        self.add = add
+        super.init(mask: mask, remove: remove)
     }
 
     override func start() {
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handler)
+        stop()
+        monitor = add(mask, handler)
     }
 }

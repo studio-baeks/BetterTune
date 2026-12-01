@@ -26,9 +26,17 @@ protocol EffectsRendering: AnyObject {
     /// parameter edits into the render instances of the slot.
     func effectsEditorOpened(slotID: UUID, unit: AUAudioUnit?)
     func effectsEditorClosed(slotID: UUID)
+    /// The user's "Try again" on a failed slot: rebuild it from its stored state.
+    func effectsRetry(slotID: UUID)
+    /// The editing instance's state was saved (timer tick, window close, quit). The renderer
+    /// compares it with the render instances and rebuilds a slot whose state differs beyond
+    /// the parameters that were mirrored live.
+    func effectsEditorStateSaved(slotID: UUID, state: Data)
 }
 
 extension EffectsRendering {
+    func effectsEditorStateSaved(slotID: UUID, state: Data) {}
+    func effectsRetry(slotID: UUID) {}
     func effectsEditorOpened(slotID: UUID, unit: AUAudioUnit?) {}
     func effectsEditorClosed(slotID: UUID) {}
 }
@@ -46,7 +54,20 @@ protocol EffectsEditingSession: AnyObject {
     /// The unit whose view is shown. Nil for fakes.
     var audioUnit: AUAudioUnit? { get }
     func saveState() async throws -> Data
+    /// Blocking variant for the quit path, where no run loop is left to finish an async save.
+    /// Nil when the state cannot be read within `timeout` seconds (an out-of-process plugin
+    /// whose service hangs must not hang the quit).
+    func saveStateNow(timeout: TimeInterval) -> Data?
     func close()
+}
+
+extension EffectsEditingSession {
+    func saveStateNow(timeout: TimeInterval) -> Data? { nil }
+}
+
+/// Carries a blocking save's result back from the helper queue.
+private final class SaveBox: @unchecked Sendable {
+    var data: Data?
 }
 
 @MainActor
@@ -73,6 +94,18 @@ final class AUHostEditingSession: EffectsEditingSession {
 
     func saveState() async throws -> Data {
         try await host.saveState(timeout: 3)
+    }
+
+    func saveStateNow(timeout: TimeInterval) -> Data? {
+        let host = self.host
+        let box = SaveBox()
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.data = try? host.saveState()
+            done.signal()
+        }
+        // A late result is dropped: the box is only read after a successful wait.
+        return done.wait(timeout: .now() + max(0.01, timeout)) == .success ? box.data : nil
     }
 
     func close() { host.deallocate() }
@@ -116,6 +149,8 @@ final class EffectsController {
     private(set) var slotFailures: [UUID: String] = [:]
     /// One quiet line about plugins that were quarantined (at launch or after repeated faults).
     private(set) var quarantineNotice: String?
+    /// Why effects are off for now although they are configured (ladder level L3), or nil.
+    private(set) var effectsSuspendedReason: String?
     /// Bumped on every change so views refresh even for same-count edits.
     private(set) var revision = 0
 
@@ -132,6 +167,11 @@ final class EffectsController {
         let location: EffectsLocation
     }
     @ObservationIgnored private var editors: [UUID: OpenEditor] = [:]
+    /// Editors whose window closed but whose state save has not finished yet.
+    @ObservationIgnored private var closing: [UUID: OpenEditor] = [:]
+    /// Latency of the live render instance per slot. It wins over the editing instance's figure,
+    /// which is measured at 48 kHz and not at the bus rate.
+    @ObservationIgnored private var renderLatency: [UUID: Int] = [:]
     @ObservationIgnored private var opening: Set<UUID> = []
     @ObservationIgnored private var timer: EngineScheduledWork?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -178,6 +218,7 @@ final class EffectsController {
     /// real figure without a plugin window having been opened.
     func applySlotStatus(slotID: UUID, status: AUSlotStatus?) {
         let failure = status?.failure
+        renderLatency[slotID] = status?.latencyFrames
         if slotFailures[slotID] != failure {
             slotFailures[slotID] = failure
             revision += 1
@@ -192,6 +233,11 @@ final class EffectsController {
         }
     }
 
+    /// "Try again" on a failed slot's badge: the render side re-instantiates it.
+    func retry(slotID: UUID) {
+        renderer.effectsRetry(slotID: slotID)
+    }
+
     /// Words a quiet notice about quarantined plugins (names come from the saved chains).
     func noteQuarantined(_ components: [AUComponentID], reason: String? = nil) {
         guard !components.isEmpty else { return }
@@ -200,8 +246,18 @@ final class EffectsController {
             known.first { $0.component == id }.map { $0.name.isEmpty ? id.fourCCString : $0.name } ?? id.fourCCString
         }
         let list = names.joined(separator: ", ")
-        quarantineNotice = reason.map { "\(list) was turned off: \($0)" }
-            ?? "\(list) was turned off because BetterTune quit while using it"
+        let text = reason.map { String(localized: "\(list) was turned off: \($0)") }
+            ?? String(localized: "\(list) was turned off because BetterTune quit while using it")
+        guard quarantineNotice != text else { return }   // one crash, one notice
+        quarantineNotice = text
+        revision += 1
+    }
+
+    /// The bus runs without Audio Unit chains (degradation ladder L3); chains come back by
+    /// themselves when the bus recovers.
+    func setEffectsSuspended(reason: String?) {
+        guard effectsSuspendedReason != reason else { return }
+        effectsSuspendedReason = reason
         revision += 1
     }
 
@@ -328,7 +384,7 @@ final class EffectsController {
             }
             editors[slotID] = OpenEditor(session: session, location: location)
             let latency = session.latencyFrames
-            if latency != slot.latencyFrames {
+            if renderLatency[slotID] == nil, latency != slot.latencyFrames {
                 mutate(slotID, in: location) { $0.latencyFrames = max(0, latency) }
             }
             renderer.effectsEditorOpened(slotID: slotID, unit: session.audioUnit)
@@ -353,9 +409,11 @@ final class EffectsController {
         guard saveFirst else { session.close(); return }
         let location = editor.location
         let previous = saveTask
+        closing[slotID] = editor
         saveTask = Task { @MainActor [weak self] in
             await previous?.value
             await self?.store(session: session, slotID: slotID, location: location)
+            self?.closing[slotID] = nil
             session.close()
         }
     }
@@ -383,6 +441,22 @@ final class EffectsController {
         }
     }
 
+    /// Quit path: saves every open or still-closing plugin without awaiting anything, because
+    /// the run loop is gone by the time the app terminates. Call it while the instances live.
+    ///
+    /// Bounded: all saves together take at most `timeout` seconds, so a plugin whose state call
+    /// hangs cannot hold the quit. The caller flushes the settings right after.
+    func saveAllOpenEditorsNow(timeout: TimeInterval = 0.3) {
+        var all = closing
+        for (slotID, editor) in editors { all[slotID] = editor }
+        let deadline = Date().addingTimeInterval(timeout)
+        for (slotID, editor) in all {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0.005, let data = editor.session.saveStateNow(timeout: remaining) else { continue }
+            applySavedState(data, latency: editor.session.latencyFrames, slotID: slotID, location: editor.location)
+        }
+    }
+
     /// Waits for saves started by `closeEditor` and the timer.
     func waitForPendingSaves() async {
         await saveTask?.value
@@ -390,11 +464,18 @@ final class EffectsController {
 
     private func store(session: any EffectsEditingSession, slotID: UUID, location: EffectsLocation) async {
         guard let data = try? await session.saveState() else { return }
-        let latency = session.latencyFrames
+        applySavedState(data, latency: session.latencyFrames, slotID: slotID, location: location)
+    }
+
+    private func applySavedState(_ data: Data, latency: Int, slotID: UUID, location: EffectsLocation) {
+        let keepLatency = renderLatency[slotID] != nil
+        if slot(slotID, in: location)?.fullState != data {
+            renderer.effectsEditorStateSaved(slotID: slotID, state: data)
+        }
         // The slot may be gone or the state unchanged by now.
         mutate(slotID, in: location) {
             $0.fullState = data
-            $0.latencyFrames = max(0, latency)
+            if !keepLatency { $0.latencyFrames = max(0, latency) }
         }
     }
 
@@ -415,8 +496,8 @@ final class EffectsController {
     private static func message(for error: Error) -> String {
         if let host = error as? AUHostError {
             switch host {
-            case .quarantined: return "Quarantined after a crash"
-            case .instantiationTimeout: return "The plugin did not respond"
+            case .quarantined: return String(localized: "Quarantined after a crash")
+            case .instantiationTimeout: return String(localized: "The plugin did not respond")
             default: return host.description
             }
         }

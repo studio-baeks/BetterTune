@@ -6,8 +6,16 @@ import os
 nonisolated final class AutoEQProfileLoader {
     private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "AutoEQProfileLoader")
 
+    private let importDirectoryOverride: URL?
+
+    /// - Parameter importDirectory: Overrides the import folder (tests).
+    init(importDirectory: URL? = nil) {
+        importDirectoryOverride = importDirectory
+    }
+
     private var importDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        if let importDirectoryOverride { return importDirectoryOverride }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("BetterTune")
             .appendingPathComponent("AutoEQ")
     }
@@ -24,7 +32,13 @@ nonisolated final class AutoEQProfileLoader {
             let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "txt" }
             for file in files {
-                let text = try String(contentsOf: file, encoding: .utf8)
+                let text: String
+                do {
+                    text = try String(contentsOf: file, encoding: .utf8)
+                } catch {
+                    logger.error("Skipping unreadable imported profile \(file.lastPathComponent): \(error.localizedDescription)")
+                    continue
+                }
                 let stableID = file.deletingPathExtension().lastPathComponent
 
                 let nameFile = dir.appendingPathComponent("\(stableID).name")
@@ -35,7 +49,7 @@ nonisolated final class AutoEQProfileLoader {
                     profiles.append(profile)
                 }
             }
-            logger.info("Loaded \(files.count) imported AutoEQ profiles")
+            logger.info("Loaded \(profiles.count) imported AutoEQ profiles")
         } catch {
             logger.error("Failed to load imported profiles: \(error.localizedDescription)")
         }
@@ -68,16 +82,16 @@ nonisolated final class AutoEQProfileLoader {
             text = try String(contentsOf: url, encoding: .utf8)
         } catch {
             logger.error("Failed to read profile: \(error.localizedDescription)")
-            return .failure(ImportFailure(message: "Could not read file"))
+            return .failure(ImportFailure(message: String(localized: "Could not read file")))
         }
 
         let result = AutoEQParser.parseDetailed(text: text, name: name, source: .imported)
         guard let profile = result.profile else {
             logger.warning("Failed to parse imported file: \(name)")
             if let summary = result.issueSummary() {
-                return .failure(ImportFailure(message: "No usable filters. Skipped: \(summary)"))
+                return .failure(ImportFailure(message: String(localized: "No usable filters. Skipped: \(summary)")))
             }
-            return .failure(ImportFailure(message: "No filters found — check file format"))
+            return .failure(ImportFailure(message: String(localized: "No filters found — check file format")))
         }
 
         do {
@@ -89,11 +103,11 @@ nonisolated final class AutoEQProfileLoader {
             try name.write(to: nameFile, atomically: true, encoding: .utf8)
         } catch {
             logger.error("Failed to import profile: \(error.localizedDescription)")
-            return .failure(ImportFailure(message: "Could not save profile"))
+            return .failure(ImportFailure(message: String(localized: "Could not save profile")))
         }
 
         logger.info("Imported AutoEQ profile: \(name)")
-        let warning = result.issueSummary().map { "Imported, but skipped: \($0)" }
+        let warning = result.issueSummary().map { String(localized: "Imported, but skipped: \($0)") }
         return .success(ImportSuccess(profile: profile, warning: warning))
     }
 

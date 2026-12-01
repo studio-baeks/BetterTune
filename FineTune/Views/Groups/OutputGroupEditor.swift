@@ -17,15 +17,15 @@ struct OutputGroupEditor: View {
     private let player = TestSignalPlayer.shared
 
     private static let iconChoices: [(symbol: String, title: String)] = [
-        ("hifispeaker.2.fill", "Speakers"),
-        ("hifispeaker.fill", "Speaker"),
-        ("speaker.wave.3.fill", "Loud speaker"),
-        ("headphones", "Headphones"),
-        ("tv.fill", "TV"),
-        ("desktopcomputer", "Desktop"),
-        ("laptopcomputer", "Laptop"),
-        ("music.note.house.fill", "Home"),
-        ("gamecontroller.fill", "Games"),
+        ("hifispeaker.2.fill", String(localized: "Speakers")),
+        ("hifispeaker.fill", String(localized: "Speaker")),
+        ("speaker.wave.3.fill", String(localized: "Loud speaker")),
+        ("headphones", String(localized: "Headphones")),
+        ("tv.fill", String(localized: "TV")),
+        ("desktopcomputer", String(localized: "Desktop")),
+        ("laptopcomputer", String(localized: "Laptop")),
+        ("music.note.house.fill", String(localized: "Home")),
+        ("gamecontroller.fill", String(localized: "Games")),
     ]
 
     var body: some View {
@@ -96,7 +96,7 @@ struct OutputGroupEditor: View {
     }
 
     private func name(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
     }
 
     // MARK: - General
@@ -111,7 +111,7 @@ struct OutputGroupEditor: View {
                     .frame(width: 220)
             }
             SettingsRowDivider()
-            SettingsRow("Icon", description: "Shown in the popup and, with the Device style, in the menu bar") {
+            SettingsRow("Icon", description: "Shown in the popup") {
                 Picker("", selection: Binding(
                     get: { group.iconSymbol ?? OutputGroup.defaultIconSymbol },
                     set: { symbol in
@@ -315,12 +315,12 @@ struct OutputGroupEditor: View {
         let rate = reports[uid]?.sampleRate ?? 48_000
         var title = name(for: uid)
         if let report = reports[uid] {
-            title += "  ·  \(String(format: "%.1f", report.totalMs)) ms reported latency"
+            title += "  ·  " + String(localized: "\(String(format: "%.1f", report.totalMs)) ms reported latency")
         } else if !isConnected {
-            title += "  ·  not connected"
+            title += "  ·  " + String(localized: "not connected")
         }
 
-        return SettingsSection(title) {
+        return SettingsSection(verbatim: title) {
             SettingsRow(
                 "Delay",
                 description: "Extra time added to this device. Sound travels 34.3 cm per millisecond."
@@ -343,7 +343,7 @@ struct OutputGroupEditor: View {
             SettingsRowDivider()
             SettingsRow(
                 "Channels",
-                description: member.channelMode.detail
+                descriptionText: member.channelMode.detail
             ) {
                 Picker("", selection: Binding(
                     get: { member.channelMode },
@@ -421,13 +421,13 @@ struct OutputGroupEditor: View {
                 player.start(kind, group: group, engine: audioEngine)
             }
         } label: {
-            Label(isActive ? "Stop" : kind.title, systemImage: isActive ? "stop.fill" : kind.symbol)
+            Label(isActive ? String(localized: "Stop") : kind.title, systemImage: isActive ? "stop.fill" : kind.symbol)
                 .frame(minWidth: 96)
         }
         .buttonStyle(.bordered)
         .tint(isActive ? Color.accentColor : nil)
         .disabled(!enabled && !isActive)
-        .help(enabled ? kind.detail : "Needs at least \(kind.minimumMembers) connected devices")
+        .help(enabled ? kind.detail : String(localized: "Needs at least \(kind.minimumMembers) connected devices"))
     }
 
     @ViewBuilder
@@ -445,7 +445,7 @@ struct OutputGroupEditor: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.orange)
         } else {
-            Text("Tip: in the popup, S plays one device alone and M mutes it.")
+            Text("Tip: in the popup, expand the group row and use its Solo and Mute chips to hear one device alone.")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
         }
@@ -489,16 +489,16 @@ struct OutputGroupEditor: View {
 extension MemberLossPolicy {
     var title: String {
         switch self {
-        case .continueWithRemaining: "Keep playing on the rest"
-        case .deactivate: "Turn the group off"
+        case .continueWithRemaining: String(localized: "Keep playing on the rest")
+        case .deactivate: String(localized: "Turn the group off")
         }
     }
 
     /// Explains that the policy only covers optional members (required ones always turn it off).
     var detail: String {
         switch self {
-        case .continueWithRemaining: "When an optional device leaves, keep playing on the others. A required device leaving always turns the group off."
-        case .deactivate: "Turn the group off when any device leaves."
+        case .continueWithRemaining: String(localized: "When an optional device leaves, keep playing on the others. A required device leaving always turns the group off.")
+        case .deactivate: String(localized: "Turn the group off when any device leaves.")
         }
     }
 }
@@ -506,21 +506,21 @@ extension MemberLossPolicy {
 extension LaneChannelMode {
     var title: String {
         switch self {
-        case .stereo: "Stereo"
-        case .swapped: "Swapped"
-        case .mono: "Mono"
-        case .leftOnly: "Left only"
-        case .rightOnly: "Right only"
+        case .stereo: String(localized: "Stereo")
+        case .swapped: String(localized: "Swapped")
+        case .mono: String(localized: "Mono")
+        case .leftOnly: String(localized: "Left only")
+        case .rightOnly: String(localized: "Right only")
         }
     }
 
     var detail: String {
         switch self {
-        case .stereo: "Left and right as they are"
-        case .swapped: "Left and right exchanged"
-        case .mono: "Left and right mixed together"
-        case .leftOnly: "Plays the left channel. Use for a device placed on the left."
-        case .rightOnly: "Plays the right channel. Use for a device placed on the right."
+        case .stereo: String(localized: "Left and right as they are")
+        case .swapped: String(localized: "Left and right exchanged")
+        case .mono: String(localized: "Left and right mixed together")
+        case .leftOnly: String(localized: "Plays the left channel. Use for a device placed on the left.")
+        case .rightOnly: String(localized: "Plays the right channel. Use for a device placed on the right.")
         }
     }
 }
@@ -533,8 +533,8 @@ nonisolated enum IOBufferChoice {
 
     /// "Default", "128 frames (≈2.7 ms)". The time is at 48 kHz.
     static func label(frames: Int, sampleRate: Double = 48_000) -> String {
-        guard frames > 0 else { return "Default" }
+        guard frames > 0 else { return String(localized: "Default") }
         let ms = Double(frames) / sampleRate * 1000
-        return "\(frames) frames (≈\(String(format: "%.1f", ms)) ms)"
+        return String(localized: "\(String(frames)) frames (≈\(String(format: "%.1f", ms)) ms)")
     }
 }

@@ -17,7 +17,8 @@ final class LoudnessDetector: @unchecked Sendable {
     private var ringBuffer: [Float]
     private var writeIndex: Int = 0
     private var hopCounter: Int = 0
-    private var runningSquareSum: Float = 0
+    // Double: a Float sum drifts by rounding over long runs and raises the silence floor.
+    private var runningSquareSum: Double = 0
 
     // Derived sizes
     private var windowSamples: Int
@@ -63,9 +64,9 @@ final class LoudnessDetector: @unchecked Sendable {
     /// RT-safe: no allocations, no logging, no ObjC.
     func ingest(weightedSample: Float) -> Float? {
         // Update running sum: subtract old squared value, store new squared value, add it
-        runningSquareSum -= ringBuffer[writeIndex]
-        ringBuffer[writeIndex] = weightedSample * weightedSample
-        runningSquareSum += ringBuffer[writeIndex]
+        let squared = weightedSample * weightedSample
+        runningSquareSum += Double(squared) - Double(ringBuffer[writeIndex])
+        ringBuffer[writeIndex] = squared
 
         writeIndex += 1
         if writeIndex == windowSamples {
@@ -75,7 +76,7 @@ final class LoudnessDetector: @unchecked Sendable {
         hopCounter += 1
         if hopCounter >= hopSamples {
             hopCounter = 0
-            let meanSquare = runningSquareSum * inverseWindowSamples
+            let meanSquare = Float(max(0, runningSquareSum) * Double(inverseWindowSamples))
             let levelDb = LoudnessEqualizerMath.meanSquareToDb(meanSquare)
             return updateEnvelope(with: levelDb)
         }

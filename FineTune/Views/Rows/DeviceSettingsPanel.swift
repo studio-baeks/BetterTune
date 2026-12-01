@@ -45,10 +45,10 @@ struct DeviceEffectsPanel: View {
     private var isOn: Bool { eq.isEnabled || selection?.isEnabled == true }
 
     private var correctionName: String {
-        guard let selection else { return "None" }
+        guard let selection else { return String(localized: "None") }
         return manager.profile(for: selection.profileID)?.name
             ?? manager.catalogEntry(for: selection.profileID)?.name
-            ?? "None"
+            ?? String(localized: "None")
     }
 
     private func readEQ() -> EQSettings {

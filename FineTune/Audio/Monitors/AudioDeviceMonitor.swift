@@ -142,6 +142,12 @@ final class AudioDeviceMonitor: AudioDeviceProviding {
         inputDevicesByID[id]
     }
 
+    /// Drops later devices that repeat an earlier UID (`Dictionary(uniqueKeysWithValues:)` traps on them).
+    nonisolated static func dedupedByUID(_ devices: [AudioDevice]) -> [AudioDevice] {
+        var seen = Set<String>()
+        return devices.filter { seen.insert($0.uid).inserted }
+    }
+
     private func refresh() {
         do {
             let deviceIDs = try AudioObjectID.readDeviceList()
@@ -151,6 +157,14 @@ final class AudioDeviceMonitor: AudioDeviceProviding {
             for deviceID in deviceIDs {
                 guard let uid = try? deviceID.readDeviceUID(),
                       let name = try? deviceID.readDeviceName() else {
+                    // A transient read failure on a live device must not look like a
+                    // disconnect: keep what we knew about it for this pass.
+                    if let cached = devicesByID[deviceID], deviceID.hasOutputStreams() {
+                        outputDeviceList.append(cached)
+                    }
+                    if let cached = inputDevicesByID[deviceID], deviceID.hasInputStreams() {
+                        inputDeviceList.append(cached)
+                    }
                     continue
                 }
 
@@ -211,6 +225,10 @@ final class AudioDeviceMonitor: AudioDeviceProviding {
                     inputDeviceList.append(device)
                 }
             }
+
+            // A misbehaving driver can report the same UID twice; keep the first.
+            outputDeviceList = Self.dedupedByUID(outputDeviceList)
+            inputDeviceList = Self.dedupedByUID(inputDeviceList)
 
             // Update output devices
             outputDevices = outputDeviceList.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

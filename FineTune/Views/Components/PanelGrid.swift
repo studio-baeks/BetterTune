@@ -25,7 +25,7 @@ struct PanelCard<Content: View>: View {
 
 /// A switch with its label, like the EQ header's.
 struct PanelSwitchLabel: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var isOn: Bool
 
     var body: some View {
@@ -43,9 +43,9 @@ struct PanelSwitchLabel: View {
 
 /// A secondary-coloured label, like "Preset".
 struct PanelLabel: View {
-    let text: String
+    let text: LocalizedStringKey
 
-    init(_ text: String) { self.text = text }
+    init(_ text: LocalizedStringKey) { self.text = text }
 
     var body: some View {
         Text(text)
@@ -56,10 +56,13 @@ struct PanelLabel: View {
 
 /// One quiet line under a line of the panel.
 struct PanelNote: View {
-    let text: String
+    let text: Text
+
+    init(text: LocalizedStringKey) { self.text = Text(text) }
+    init(verbatim: String) { self.text = Text(verbatim: verbatim) }
 
     var body: some View {
-        Text(text)
+        text
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Colors.textTertiary)
             .lineLimit(1)

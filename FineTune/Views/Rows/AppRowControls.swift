@@ -86,9 +86,9 @@ struct AppRowControls: View {
                         Int(round(sliderValue * 100))
                     },
                     set: { newPercentage in
-                        let sliderPos = Double(newPercentage) / 100.0
-                        let gain = VolumeMapping.sliderToGain(sliderPos)
-                        onVolumeChange(gain)
+                        let typed = VolumeMapping.typedPercentage(newPercentage, isMuted: isMuted)
+                        onVolumeChange(typed.gain)
+                        if typed.unmute { onMuteChange(false) }
                     }
                 ),
                 range: 0...100,

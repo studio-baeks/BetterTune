@@ -34,6 +34,9 @@ nonisolated final class BusInternalSource: @unchecked Sendable {
 
     private let ring: SPSCRing<BusStereoFrame>
     private let owner = Atomic<UInt64>(0)
+    /// Held while a thread is the ring's consumer (a pull or a drain). Keeps two cores of
+    /// different generations from popping the single-consumer ring at the same time.
+    private let consuming = Atomic<Bool>(false)
     private let streaming = Atomic<Bool>(false)
     private let underrunBlocks = Atomic<UInt64>(0)
     private let pulledFrames = Atomic<UInt64>(0)
@@ -79,7 +82,33 @@ nonisolated final class BusInternalSource: @unchecked Sendable {
     // MARK: Ownership (main thread)
 
     /// Makes the core with this token the only reader. 0 means nobody reads.
-    func setOwner(_ token: UInt64) { owner.store(token, ordering: .releasing) }
+    /// Returns after a pull that began under the previous owner has finished (bounded wait), so
+    /// the previous reader and the new one never pop the ring together.
+    func setOwner(_ token: UInt64) {
+        owner.store(token, ordering: .sequentiallyConsistent)
+        var spins = 0
+        while consuming.load(ordering: .sequentiallyConsistent), spins < 20_000 { spins += 1; sched_yield() }
+    }
+
+    /// Drops every queued frame. Call after the producer has stopped. Excludes readers while it
+    /// runs (a pull in that instant outputs silence for one block).
+    func discardQueued() {
+        var spins = 0
+        while !consuming.compareExchange(expected: false, desired: true, ordering: .sequentiallyConsistent).exchanged {
+            spins += 1
+            if spins > 20_000 { return }
+            sched_yield()
+        }
+        withUnsafeTemporaryAllocation(of: BusStereoFrame.self, capacity: 256) { buf in
+            while ring.popBulk(into: buf.baseAddress!, maxCount: 256) > 0 {}
+        }
+        consuming.store(false, ordering: .sequentiallyConsistent)
+    }
+
+    #if DEBUG
+    /// Test hook, runs inside a pull after it took the consumer role and before it pops.
+    nonisolated(unsafe) var testHookInPull: (() -> Void)?
+    #endif
     var currentOwner: UInt64 { owner.load(ordering: .acquiring) }
     var hasConsumer: Bool { currentOwner != 0 }
 
@@ -95,7 +124,17 @@ nonisolated final class BusInternalSource: @unchecked Sendable {
     @inline(__always)
     func pull(token: UInt64, into scratch: UnsafeMutablePointer<BusStereoFrame>, frames: Int) -> Int {
         guard owner.load(ordering: .acquiring) == token else { return -1 }
+        // Wait-free exclusion: the loser of a handover race outputs silence for this block.
+        guard consuming.compareExchange(expected: false, desired: true, ordering: .sequentiallyConsistent).exchanged else { return -1 }
+        guard owner.load(ordering: .sequentiallyConsistent) == token else {
+            consuming.store(false, ordering: .sequentiallyConsistent)
+            return -1
+        }
+        #if DEBUG
+        testHookInPull?()
+        #endif
         let got = ring.popBulk(into: scratch, maxCount: frames)
+        defer { consuming.store(false, ordering: .sequentiallyConsistent) }
         if got < frames {
             var i = got
             while i < frames { scratch[i] = BusStereoFrame(left: 0, right: 0); i += 1 }

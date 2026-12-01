@@ -77,6 +77,20 @@ nonisolated final class CoreAudioHAL: AudioHAL, @unchecked Sendable {
         return deviceLatency &+ safety
     }
 
+    func ioWorkgroup(of aggregate: AggregateHandle) -> IOWorkgroup? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyIOThreadOSWorkgroup,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        // The property transfers +1 ownership ("the caller is responsible for releasing").
+        var size = UInt32(MemoryLayout<Unmanaged<WorkGroup>?>.size)
+        var raw: Unmanaged<WorkGroup>?
+        let status = AudioObjectGetPropertyData(aggregate.id, &address, 0, nil, &size, &raw)
+        guard status == noErr, let raw else { return nil }
+        return IOWorkgroup(raw.takeRetainedValue())
+    }
+
     func processIDs() throws -> [AudioObjectID] { try AudioObjectID.readProcessList() }
     func processPID(of process: AudioObjectID) throws -> pid_t { try process.readProcessPID() }
     func processBundleID(of process: AudioObjectID) -> String? { process.readProcessBundleID() }

@@ -24,7 +24,11 @@ final class LoudnessEqualizer: @unchecked Sendable {
     private let detector: LoudnessDetector
     private let gainComputer: GainComputer
     private let gainSmoother: GainSmoother
+    /// Gain actually applied; glides toward `targetLinearGain` so a new hop's value is not a step.
     private var currentLinearGain: Float
+    private var targetLinearGain: Float
+    /// One-pole coefficient for a 5 ms glide between hops (same as the mix bus leveler).
+    private let glideCoefficient: Float
 
     // MARK: - Init
 
@@ -35,6 +39,8 @@ final class LoudnessEqualizer: @unchecked Sendable {
         self.gainComputer = GainComputer(settings: settings)
         self.gainSmoother = GainSmoother(settings: settings, sampleRate: sampleRate)
         self.currentLinearGain = LoudnessEqualizerMath.dbToLinear(self.gainSmoother.currentGainDb)
+        self.targetLinearGain = self.currentLinearGain
+        self.glideCoefficient = 1 - expf(-1 / (max(sampleRate, 1) * 0.005))
     }
 
     // MARK: - Public API
@@ -69,19 +75,23 @@ final class LoudnessEqualizer: @unchecked Sendable {
         }
 
         var linearGain = currentLinearGain
+        var target = targetLinearGain
+        let glide = glideCoefficient
+        defer { currentLinearGain = linearGain; targetLinearGain = target }
 
         if channelCount == 2 {
             for frame in 0..<frameCount {
                 let base = frame * 2
-                let mono = (input[base] + input[base + 1]) * 0.5
+                let sum = (input[base] + input[base + 1]) * 0.5
+                let mono = sum.isFinite ? sum : 0  // a NaN/Inf would poison the filter and detector state
                 let weighted = kFilter.processSample(mono)
 
                 if let newLevel = detector.ingest(weightedSample: weighted) {
                     let desiredGain = gainComputer.desiredGainDb(forLevelDb: newLevel)
                     let smoothedGain = gainSmoother.process(targetGainDb: desiredGain)
-                    linearGain = LoudnessEqualizerMath.dbToLinear(smoothedGain)
-                    currentLinearGain = linearGain
+                    target = LoudnessEqualizerMath.dbToLinear(smoothedGain)
                 }
+                linearGain += (target - linearGain) * glide
 
                 output[base] = input[base] * linearGain
                 output[base + 1] = input[base + 1] * linearGain
@@ -99,6 +109,7 @@ final class LoudnessEqualizer: @unchecked Sendable {
                 mono += input[base + ch]
             }
             mono *= inverseChannelCount
+            if !mono.isFinite { mono = 0 }
 
             // --- K-weighting ---
             let weighted = kFilter.processSample(mono)
@@ -107,9 +118,9 @@ final class LoudnessEqualizer: @unchecked Sendable {
             if let newLevel = detector.ingest(weightedSample: weighted) {
                 let desiredGain = gainComputer.desiredGainDb(forLevelDb: newLevel)
                 let smoothedGain = gainSmoother.process(targetGainDb: desiredGain)
-                linearGain = LoudnessEqualizerMath.dbToLinear(smoothedGain)
-                currentLinearGain = linearGain
+                target = LoudnessEqualizerMath.dbToLinear(smoothedGain)
             }
+            linearGain += (target - linearGain) * glide
 
             // --- Apply gain to all channels ---
             for ch in 0..<channelCount {

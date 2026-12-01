@@ -66,6 +66,7 @@ struct OutputGroupShortcutDispatchTests {
         var unavailable: Set<UUID> = []
         var activated: [UUID] = []
         var deactivations = 0
+        var lastActiveOutputGroupID: UUID?
 
         init(groups: [OutputGroup]) { outputGroups = groups }
 
@@ -120,6 +121,21 @@ struct OutputGroupShortcutDispatchTests {
         fake.activeOutputGroup = g2
         registry.dispatch(.toggleOutputGroup)
         #expect(fake.activeOutputGroup == nil)
+        registry.dispatch(.toggleOutputGroup)
+        #expect(fake.activeOutputGroup?.id == g2.id)
+    }
+
+    @Test("Toggle re-enables the group last used from the UI, even if it was never seen active")
+    func toggleFollowsEngineLastActive() {
+        let g1 = makeGroup("One"), g2 = makeGroup("Two")
+        let fake = FakeGroups(groups: [g1, g2])
+        let registry = makeRegistry(fake)
+
+        registry.dispatch(.toggleOutputGroup)
+        #expect(fake.activeOutputGroup?.id == g1.id)
+        fake.activeOutputGroup = nil
+        // Popup turns the second group on and off between shortcut presses.
+        fake.lastActiveOutputGroupID = g2.id
         registry.dispatch(.toggleOutputGroup)
         #expect(fake.activeOutputGroup?.id == g2.id)
     }

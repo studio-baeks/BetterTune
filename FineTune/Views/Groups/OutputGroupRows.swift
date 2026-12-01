@@ -140,7 +140,7 @@ struct OutputGroupRows: View {
                 let eqKey = "\(group.id)|\(member.deviceUID)"
                 GroupMemberRow(
                     member: member,
-                    name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? "Disconnected device",
+                    name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? String(localized: "Disconnected device"),
                     icon: device.flatMap { d in
                         DeviceIconResolver.displayIcon(
                             overrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: d.uid),
@@ -177,7 +177,7 @@ struct OutputGroupRows: View {
             let balancePoints = audioEngine.balancePointCount(groupID: group.id)
             if balancePoints > 0 {
                 HStack(spacing: DesignTokens.Spacing.sm) {
-                    Text("Balance: \(balancePoints) point\(balancePoints == 1 ? "" : "s")")
+                    Text("Balance: \(balancePoints) points")
                         .font(DesignTokens.Typography.pickerText)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .help("Trims are keyed along the group volume and blended between points")
@@ -214,7 +214,7 @@ struct OutputGroupRows: View {
     // MARK: Text
 
     private func displayName(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
     }
 
     private func summary(for group: OutputGroup) -> String {
@@ -481,20 +481,20 @@ struct GroupMemberRow<EQPanel: View>: View {
 
     private var subtitle: String {
         var parts: [String] = []
-        parts.append(isConnected ? "Connected" : "Not connected")
-        if isClock { parts.append("Clock") }
-        if !member.isRequired { parts.append("Optional") }
+        parts.append(isConnected ? String(localized: "Connected") : String(localized: "Not connected"))
+        if isClock { parts.append(String(localized: "Clock")) }
+        if !member.isRequired { parts.append(String(localized: "Optional")) }
         return parts.joined(separator: " \u{00B7} ")
     }
 
     private var latencyHelp: String {
-        guard let latency else { return "Reported latency unavailable" }
+        guard let latency else { return String(localized: "Reported latency unavailable") }
         var lines = [
-            "Reported by the device: \(Self.ms(latency.totalMs)) ms",
-            "Device \(Self.ms(latency.deviceMs)) + safety offset \(Self.ms(latency.safetyOffsetMs)) + stream \(Self.ms(latency.streamMs))"
+            String(localized: "Reported by the device: \(Self.ms(latency.totalMs)) ms"),
+            String(localized: "Device \(Self.ms(latency.deviceMs)) + safety offset \(Self.ms(latency.safetyOffsetMs)) + stream \(Self.ms(latency.streamMs))")
         ]
         if let path {
-            lines.append("Total arrival: \(Self.ms(path.totalMs)) ms (buffer \(Self.ms(path.ioMs)) + delay \(Self.ms(path.delayMs)) + device \(Self.ms(path.reportedMs)))")
+            lines.append(String(localized: "Total arrival: \(Self.ms(path.totalMs)) ms (buffer \(Self.ms(path.ioMs)) + delay \(Self.ms(path.delayMs)) + device \(Self.ms(path.reportedMs)))"))
         }
         return lines.joined(separator: "\n")
     }
@@ -544,7 +544,7 @@ struct GroupMemberRow<EQPanel: View>: View {
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .lineLimit(1)
                     .help(latencyHelp)
-                    .accessibilityLabel(latency.map { "\(subtitle). Reported latency \(Self.ms($0.totalMs)) milliseconds" } ?? subtitle)
+                    .accessibilityLabel(latency.map { String(localized: "\(subtitle). Reported latency \(Self.ms($0.totalMs)) milliseconds") } ?? subtitle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isConnected ? 1 : 0.6)
@@ -583,7 +583,7 @@ struct GroupMemberRow<EQPanel: View>: View {
 
 /// Quiet text action under an expanded group.
 private struct GroupActionLink: View {
-    let title: String
+    let title: LocalizedStringKey
     let symbol: String
     let action: () -> Void
     @State private var isHovered = false

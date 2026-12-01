@@ -173,6 +173,10 @@ nonisolated final class MetronomeBusRenderer: @unchecked Sendable {
 
     init(state: MetronomeRenderState) { self.state = state }
 
+    /// Makes the next render start the metronome from scratch (beat 0, immediate click), like
+    /// the AVAudioEngine path does on every start. Call while the feeder is stopped.
+    func reset() { preparedRate = 0 }
+
     func render(mono: UnsafeMutablePointer<Float>, frames: Int, sampleRate: Double) {
         if sampleRate != preparedRate {
             state.prepare(sampleRate: sampleRate)

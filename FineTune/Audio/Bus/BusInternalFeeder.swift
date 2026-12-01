@@ -69,6 +69,8 @@ nonisolated final class BusInternalFeeder: @unchecked Sendable {
         }
         render = nil
         source.setStreaming(false)
+        // Frames queued before the stop would play, stale, at the next start.
+        source.discardQueued()
     }
 
     /// One fill pass: tops the ring up to about two IO cycles. Tests call this directly.

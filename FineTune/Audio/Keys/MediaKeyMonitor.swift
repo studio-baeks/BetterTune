@@ -146,6 +146,14 @@ final class MediaKeyMonitor {
         }
     }
 
+    /// Retry button: a tap marked offline is still installed, so `reconcile()` would no-op.
+    /// Tear it down and install a fresh one.
+    func retry() {
+        stop()
+        start()
+        if tap != nil { armGhostTapProbe() }
+    }
+
     // MARK: - Workspace lifecycle (sleep/wake, session)
 
     /// Re-enable on wake/session-activate; disable on sleep/deactivate.
@@ -190,6 +198,9 @@ final class MediaKeyMonitor {
             if !CGEvent.tapIsEnabled(tap: tap) {
                 self.logger.error("Ghost-tap probe: tap reports disabled after regrant/wake — marking offline")
                 self.mediaKeyStatus.isOffline = true
+            } else if self.mediaKeyStatus.isOffline {
+                // Wake re-enabled the tap and the kernel confirms it: clear the stale card.
+                self.mediaKeyStatus.isOffline = false
             }
             self.ghostTapProbeTask = nil
         }
@@ -262,11 +273,12 @@ final class MediaKeyMonitor {
             deviceID: deviceID,
             tier: tier,
             deviceName: deviceName,
-            currentVolume: volumeMonitor.volumes[deviceID] ?? 0,
-            currentMute: volumeMonitor.muteStates[deviceID] ?? false,
+            currentVolume: volumeMonitor.volumeForKeys(deviceID),
+            currentMute: volumeMonitor.muteForKeys(deviceID),
             setVolume: { id, vol in volumeMonitor.setVolume(for: id, to: vol) },
             setMute:   { id, mute in volumeMonitor.setMute(for: id, to: mute) },
-            playFeedback: playFeedback
+            playFeedback: playFeedback,
+            readVolume: { id in volumeMonitor.volumeForKeys(id) }
         )
     }
 
@@ -321,8 +333,11 @@ final class MediaKeyMonitor {
         currentMute: Bool,
         setVolume: (AudioDeviceID, Float) -> Void,
         setMute: (AudioDeviceID, Bool) -> Void,
-        playFeedback: (Float) -> Void = { _ in }
+        playFeedback: (Float) -> Void = { _ in },
+        readVolume: ((AudioDeviceID) -> Float)? = nil
     ) {
+        // Software-tier unmute restores the saved volume, so the pre-unmute reading is stale.
+        let restoredVolume: () -> Float = { readVolume?(deviceID) ?? currentVolume }
         let shouldShowHUD = !popupVisibility.isVisible
         let sliderDelta = settingsManager.appSettings.volumeHotkeyStep.sliderDelta
         let currentSlider = VolumeMapping.sliderFraction(forSystemGain: currentVolume, tier: tier)
@@ -333,12 +348,14 @@ final class MediaKeyMonitor {
                 logger.debug("DDC repeat coalesced")
                 return
             }
-            let nextSlider = min(1.0, currentSlider + sliderDelta)
-            let newVolume = VolumeMapping.systemGain(forSliderFraction: nextSlider, tier: tier)
-            // Volume-up from muted unmutes (system HUD parity).
+            // Volume-up from muted unmutes (system HUD parity); step from the restored level.
+            var baseSlider = currentSlider
             if currentMute {
                 setMute(deviceID, false)
+                baseSlider = VolumeMapping.sliderFraction(forSystemGain: restoredVolume(), tier: tier)
             }
+            let nextSlider = min(1.0, baseSlider + sliderDelta)
+            let newVolume = VolumeMapping.systemGain(forSliderFraction: nextSlider, tier: tier)
             setVolume(deviceID, newVolume)
             playFeedback(VolumeFeedback.gain(tier: tier, sliderFraction: nextSlider))
             if shouldShowHUD {
@@ -370,8 +387,11 @@ final class MediaKeyMonitor {
         case .muteToggle:
             let newMute = !currentMute
             setMute(deviceID, newMute)
+            let hudSlider = newMute
+                ? currentSlider
+                : VolumeMapping.sliderFraction(forSystemGain: restoredVolume(), tier: tier)
             if shouldShowHUD {
-                hudController.show(sliderFraction: currentSlider, mute: newMute, deviceName: deviceName)
+                hudController.show(sliderFraction: hudSlider, mute: newMute, deviceName: deviceName)
             }
             iconCoordinator?.flashDevice()
         }

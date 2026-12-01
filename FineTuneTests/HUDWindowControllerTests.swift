@@ -202,3 +202,29 @@ struct HUDWindowControllerTimerTests {
         #expect(hud.showDidUpdatePanel == true)
     }
 }
+
+// MARK: - suppressionDegraded recovery
+
+@Suite("HUDWindowController — suppressionDegraded recovery")
+@MainActor
+struct HUDSuppressionRecoveryTests {
+
+    @Test("a clean swallow clears a degraded flag latched by an earlier notification")
+    func flagRecovers() async {
+        let settings = SettingsManager(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let status = MediaKeyStatus()
+        let hud = HUDWindowController(settingsManager: settings, mediaKeyStatus: status, popupVisibility: PopupVisibilityService())
+        hud.suppressionRecoveryDelay = .milliseconds(20)
+
+        hud.swallowObserved()
+        hud.handleSettingsChangedNotification()
+        #expect(status.suppressionDegraded)
+
+        // Next press: nothing notifies inside the window.
+        hud.swallowObserved()
+        for _ in 0..<300 where status.suppressionDegraded {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!status.suppressionDegraded)
+    }
+}

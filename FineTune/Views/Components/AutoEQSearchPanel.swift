@@ -96,7 +96,7 @@ struct AutoEQSearchPanel: View {
     private var cardProfileInfo: (name: String, source: String?)? {
         guard let selectedID = selectedProfileID else { return nil }
         if let profile = profileManager.profile(for: selectedID) {
-            let source = profile.source == .imported ? "Imported" : profile.measuredBy
+            let source = profile.source == .imported ? String(localized: "Imported") : profile.measuredBy
             return (profile.name, source)
         } else if let entry = profileManager.catalogEntry(for: selectedID) {
             return (entry.name, entry.measuredBy)
@@ -331,7 +331,7 @@ struct AutoEQSearchPanel: View {
     // MARK: - Mini Toggle
 
     private func miniToggle(
-        label: String,
+        label: LocalizedStringKey,
         isOn: Bool,
         action: @escaping () -> Void
     ) -> some View {
@@ -669,7 +669,7 @@ struct AutoEQSearchPanel: View {
                 onSelect(profile)
                 onDismiss()
             } else {
-                fetchError = "Failed to load \(entry.name)"
+                fetchError = String(localized: "Failed to load \(entry.name)")
                 Task {
                     try? await Task.sleep(for: .seconds(3))
                     if fetchError != nil { fetchError = nil }

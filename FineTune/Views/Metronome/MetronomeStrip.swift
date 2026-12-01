@@ -175,7 +175,7 @@ struct MetronomeTabView: View {
     }
 
     private func roundButton<Label: View>(
-        help: String,
+        help: LocalizedStringKey,
         isActive: Bool = false,
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
@@ -220,7 +220,7 @@ struct MetronomeTabView: View {
         @Bindable var controller = audioEngine.metronome
         let devices = audioEngine.outputDevices
         let current = controller.settings.outputDeviceUID
-        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? "BetterTune Output"
+        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? String(localized: "BetterTune Output")
         return Menu {
             Button {
                 controller.settings.outputDeviceUID = nil
@@ -329,11 +329,17 @@ private extension MetronomeSound {
     }
 }
 
+enum RepeatPolicy {
+    static func shouldContinue(isCancelled: Bool, primaryButtonDown: Bool) -> Bool {
+        !isCancelled && primaryButtonDown
+    }
+}
+
 /// Small round −/+ button: one step on press, then repeats while held.
 private struct RepeatButton: View {
     var diameter: CGFloat = 24
     let systemImage: String
-    let help: String
+    let help: LocalizedStringKey
     let action: () -> Void
 
     @State private var repeatTask: Task<Void, Never>?
@@ -354,10 +360,15 @@ private struct RepeatButton: View {
                         action()
                         repeatTask = Task { @MainActor in
                             try? await Task.sleep(for: .milliseconds(400))
-                            while !Task.isCancelled {
+                            // The release never arrives when the popup closes mid-press, so
+                            // the held-button state is checked on every tick.
+                            while RepeatPolicy.shouldContinue(isCancelled: Task.isCancelled, primaryButtonDown: NSEvent.pressedMouseButtons & 1 != 0) {
                                 action()
                                 try? await Task.sleep(for: .milliseconds(70))
                             }
+                            guard !Task.isCancelled else { return }
+                            repeatTask = nil
+                            pressed = false
                         }
                     }
                     .onEnded { _ in

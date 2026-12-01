@@ -6,7 +6,8 @@ struct ScrollWheelStepModifier<V: BinaryFloatingPoint>: ViewModifier {
     let range: ClosedRange<V>
     let sensitivity: V
 
-    @State private var monitor: Any?
+    @State private var handle = ScrollMonitorHandle()
+    @State private var owner = OwnerWindowBox()
 
     func body(content: Content) -> some View {
         content
@@ -14,14 +15,20 @@ struct ScrollWheelStepModifier<V: BinaryFloatingPoint>: ViewModifier {
                 if hovering {
                     install()
                 } else {
-                    uninstall()
+                    handle.uninstall()
                 }
             }
-            .onDisappear { uninstall() }
+            .onDisappear { handle.uninstall() }
+            .captureOwnerWindow(owner)
     }
 
     private func install() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+        let owner = owner
+        handle.install { event in
+            // A hidden popup or closed window keeps its hover state; never swallow its scrolls.
+            guard ScrollMonitorHandle.shouldConsume(eventWindow: event.window, ownerWindow: owner.window) else {
+                return event
+            }
             ScrollWheelStep.apply(
                 event: event,
                 value: &value,
@@ -30,13 +37,6 @@ struct ScrollWheelStepModifier<V: BinaryFloatingPoint>: ViewModifier {
             )
             return nil
         }
-    }
-
-    private func uninstall() {
-        if let token = monitor {
-            NSEvent.removeMonitor(token)
-        }
-        monitor = nil
     }
 }
 

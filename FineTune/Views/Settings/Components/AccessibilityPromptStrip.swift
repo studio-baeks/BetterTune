@@ -83,7 +83,7 @@ struct AccessibilityPromptStrip: View {
         showingGrantedFlourish ? DesignTokens.Colors.vuGreen : DesignTokens.Colors.accentPrimary
     }
 
-    private var message: String {
+    private var message: LocalizedStringKey {
         showingGrantedFlourish
             ? "Access granted — volume keys now control BetterTune."
             : "BetterTune needs Accessibility to intercept F10 / F11 / F12."

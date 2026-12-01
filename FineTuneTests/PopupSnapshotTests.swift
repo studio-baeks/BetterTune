@@ -143,6 +143,9 @@ private struct SnapshotScene: View {
 @MainActor
 struct PopupSnapshotTests {
     nonisolated(unsafe) static let outputDir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"]
+    /// Set TEST_RUNNER_SNAPSHOT_LOCALE=ko to render literals in Korean; also run xcodebuild with
+    /// `-testLanguage ko -testRegion KR` so strings built with `String(localized:)` follow.
+    nonisolated(unsafe) static let locale = ProcessInfo.processInfo.environment["SNAPSHOT_LOCALE"].map { Locale(identifier: $0) } ?? .current
 
     @Test("render popup rows to PNG", .enabled(if: PopupSnapshotTests.outputDir != nil))
     func render() async throws {
@@ -200,6 +203,7 @@ struct PopupSnapshotTests {
                                               isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel")
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
+                        .environment(\.locale, Self.locale)
                     let host = NSHostingView(rootView: scene)
                     host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 900),
@@ -220,6 +224,31 @@ struct PopupSnapshotTests {
                     window.orderOut(nil)
                 }
             }
+        }
+
+        // Settings tabs (the window is 720 pt wide).
+        let volumeMonitor = DeviceVolumeMonitor(deviceMonitor: AudioDeviceMonitor(), settingsManager: settings)
+        let settingsTabs: [(String, AnyView)] = [
+            ("settings-general", AnyView(GeneralTab(settings: settings, onResetAll: {}))),
+            ("settings-audio", AnyView(AudioTab(settings: settings, audioEngine: engine, deviceVolumeMonitor: volumeMonitor))),
+            ("settings-groups", AnyView(OutputGroupsTab(settings: settings, audioEngine: engine))),
+            ("settings-about", AnyView(AboutTab())),
+        ]
+        for (label, tab) in settingsTabs {
+            let host = NSHostingView(rootView: tab.frame(width: 720, height: 560).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .light).environment(\.locale, Self.locale))
+            host.appearance = NSAppearance(named: .aqua)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = host.appearance
+            window.contentView = host
+            window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            window.orderBack(nil)
+            for _ in 0..<5 { try await Task.sleep(for: .milliseconds(100)) }
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: dir.appendingPathComponent("\(label).png"))
+            window.orderOut(nil)
         }
     }
 }

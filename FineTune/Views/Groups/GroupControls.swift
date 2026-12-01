@@ -12,13 +12,14 @@ struct GroupNumberField: View {
     let displayText: String
     let unit: String
     let width: CGFloat
-    let accessibilityLabel: String
+    let accessibilityLabel: LocalizedStringKey
     /// Called with the typed text. Return false to reject it (the field just closes).
     let onCommit: (String) -> Bool
 
     @State private var isEditing = false
     @State private var inputText = ""
     @State private var isHovered = false
+    @State private var cursorTracker = PointingHandCursorTracker()
     @FocusState private var isFocused: Bool
     @State private var coordinator = ClickOutsideCoordinator()
     @State private var componentFrame: CGRect = .zero
@@ -78,7 +79,7 @@ struct GroupNumberField: View {
         .accessibilityValue("\(displayText) \(unit)")
         .onHover { hovering in
             isHovered = hovering
-            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            cursorTracker.hoverChanged(hovering)
         }
         .onChange(of: isEditing) { _, editing in
             if !editing {
@@ -86,7 +87,10 @@ struct GroupNumberField: View {
                 textEntry?.navRestoreNonce += 1
             }
         }
-        .onDisappear { coordinator.removeMonitors() }
+        .onDisappear {
+            coordinator.removeMonitors()
+            cursorTracker.disappeared()
+        }
         .animation(.easeOut(duration: 0.15), value: isEditing)
         .animation(.easeOut(duration: 0.1), value: isHovered)
     }
@@ -116,42 +120,60 @@ struct GroupNumberField: View {
 struct DelayScrollModifier: ViewModifier {
     @Binding var delayMs: Double
     let sampleRate: Double
-    @State private var monitor: Any?
+    @State private var handle = ScrollMonitorHandle()
+    @State private var owner = OwnerWindowBox()
+    /// The monitor closure outlives the body evaluation that installed it, so it reads the
+    /// latest value and setter through this box instead of a captured snapshot.
+    @State private var live = LiveDelay()
+
+    final class LiveDelay {
+        var delayMs = 0.0
+        var sampleRate = 48_000.0
+        var set: (Double) -> Void = { _ in }
+    }
 
     func body(content: Content) -> some View {
-        content
+        live.delayMs = delayMs
+        live.sampleRate = sampleRate
+        live.set = { [_delayMs] in _delayMs.wrappedValue = $0 }
+        return content
             .onHover { hovering in
                 if hovering { install() } else { uninstall() }
             }
             .onDisappear { uninstall() }
+            .captureOwnerWindow(owner)
     }
 
     private func install() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+        let live = live
+        let owner = owner
+        handle.install { event in
+            guard ScrollMonitorHandle.shouldConsume(eventWindow: event.window, ownerWindow: owner.window) else {
+                return event
+            }
             let flags = event.modifierFlags
             let size = DelayStepSize.from(option: flags.contains(.option), shift: flags.contains(.shift))
             // Shift turns a vertical wheel into a horizontal one on some mice; read both axes.
             let deltaY = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
-            var value = delayMs
-            ScrollWheelStep.apply(
+            DelayMath.applyScroll(
                 deltaY: deltaY,
                 hasPreciseDeltas: event.hasPreciseScrollingDeltas,
                 isDirectionInverted: event.isDirectionInvertedFromDevice,
                 isMomentumTail: event.momentumPhase != [],
-                value: &value,
-                sensitivity: DelayMath.scrollSensitivity(size: size, sampleRate: sampleRate),
-                in: DelayMath.minMs...DelayMath.maxMs
+                size: size,
+                sampleRate: live.sampleRate,
+                current: { live.delayMs },
+                set: { value in
+                    live.delayMs = value
+                    live.set(value)
+                }
             )
-            let rounded = (value * 1000).rounded() / 1000
-            if rounded != delayMs { delayMs = rounded }
             return nil
         }
     }
 
     private func uninstall() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        handle.uninstall()
     }
 }
 
@@ -392,10 +414,10 @@ struct TrimControl: View {
 
 /// A small lettered toggle ("M", "S") for a member lane.
 struct GroupLaneChip: View {
-    let title: String
+    let title: LocalizedStringKey
     let isOn: Bool
     let tint: Color
-    let help: String
+    let help: LocalizedStringKey
     var isEnabled: Bool = true
     let action: () -> Void
 

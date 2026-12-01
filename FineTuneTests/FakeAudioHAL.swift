@@ -5,9 +5,44 @@ import Foundation
 import os
 @testable import FineTune
 
+/// A stand-in IO workgroup that counts joins and leaves (no real os_workgroup).
+nonisolated final class FakeWorkgroup: @unchecked Sendable {
+    private final class Counters: @unchecked Sendable {
+        let lock = OSAllocatedUnfairLock<(joins: Int, leaves: Int)>(initialState: (0, 0))
+        let joined = DispatchSemaphore(value: 0)
+        let left = DispatchSemaphore(value: 0)
+    }
+
+    let label: String
+    private let counters = Counters()
+    /// The workgroup the code under test receives (same instance every time).
+    let group: IOWorkgroup
+
+    init(_ label: String) {
+        self.label = label
+        let c = counters
+        group = IOWorkgroup(joiner: {
+            c.lock.withLock { $0.joins += 1 }
+            c.joined.signal()
+            return {
+                c.lock.withLock { $0.leaves += 1 }
+                c.left.signal()
+            }
+        })
+    }
+
+    var joins: Int { counters.lock.withLock { $0.joins } }
+    var leaves: Int { counters.lock.withLock { $0.leaves } }
+
+    /// Blocks (bounded) until a thread has joined; false on timeout.
+    func waitForJoin(timeout: TimeInterval = 5) -> Bool { counters.joined.wait(timeout: .now() + timeout) == .success }
+    func waitForLeave(timeout: TimeInterval = 5) -> Bool { counters.left.wait(timeout: .now() + timeout) == .success }
+}
+
 nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     struct State {
         var calls: [String] = []
+        var workgroups: [AudioObjectID: FakeWorkgroup] = [:]
         var nextID: AudioObjectID = 100
         var nextToken: UInt64 = 0
         var devices: [String: AudioObjectID] = [:]   // uid -> id
@@ -68,6 +103,16 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     func nominalSampleRate(of device: AudioObjectID) throws -> Double { 48_000 }
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32 { 512 }
     func latencyFrames(of device: AudioObjectID, scope: AudioScope) -> UInt32 { 0 }
+    func ioWorkgroup(of aggregate: AggregateHandle) -> IOWorkgroup? {
+        state.withLock { s in
+            if let existing = s.workgroups[aggregate.id] { return existing.group }
+            let fake = FakeWorkgroup("agg\(aggregate.id)")
+            s.workgroups[aggregate.id] = fake
+            return fake.group
+        }
+    }
+    /// The fake workgroup handed out for `aggregate`, nil when none was requested.
+    func workgroup(of aggregate: AggregateHandle) -> FakeWorkgroup? { state.withLock { $0.workgroups[aggregate.id] } }
     func processIDs() throws -> [AudioObjectID] { [] }
     func processPID(of process: AudioObjectID) throws -> pid_t { 1 }
     func processBundleID(of process: AudioObjectID) -> String? { nil }

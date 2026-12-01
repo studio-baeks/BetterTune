@@ -116,6 +116,33 @@ nonisolated enum DelayMath {
         }
     }
 
+    /// One scroll event applied to the delay. `current` is read live so repeated notches
+    /// accumulate even when the caller's snapshot of the value is stale.
+    static func applyScroll(
+        deltaY: CGFloat,
+        hasPreciseDeltas: Bool,
+        isDirectionInverted: Bool,
+        isMomentumTail: Bool,
+        size: DelayStepSize,
+        sampleRate: Double,
+        current: () -> Double,
+        set: (Double) -> Void
+    ) {
+        let old = current()
+        var value = old
+        ScrollWheelStep.apply(
+            deltaY: deltaY,
+            hasPreciseDeltas: hasPreciseDeltas,
+            isDirectionInverted: isDirectionInverted,
+            isMomentumTail: isMomentumTail,
+            value: &value,
+            sensitivity: scrollSensitivity(size: size, sampleRate: sampleRate),
+            in: minMs...maxMs
+        )
+        let rounded = (value * 1000).rounded() / 1000
+        if rounded != old { set(rounded) }
+    }
+
     // MARK: Distance
 
     static func distanceCentimeters(forMs ms: Double) -> Double {

@@ -41,6 +41,8 @@ nonisolated protocol AudioHAL: Sendable {
     func bufferFrameSize(of device: AudioObjectID) throws -> UInt32
     /// Device plus stream latency and safety offset in frames, for the given scope.
     func latencyFrames(of device: AudioObjectID, scope: AudioScope) -> UInt32
+    /// The IO thread workgroup of an aggregate (helper threads join it), nil when unavailable.
+    func ioWorkgroup(of aggregate: AggregateHandle) -> IOWorkgroup?
 
     func processIDs() throws -> [AudioObjectID]
     func processPID(of process: AudioObjectID) throws -> pid_t

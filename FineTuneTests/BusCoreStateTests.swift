@@ -157,6 +157,25 @@ struct BusCoreStateTests {
         #expect(T.maxAbsDifference(a.left[0], b.left[0]) < 1e-6)
     }
 
+    @Test("a cancelled transplant does nothing when the old thread runs it late")
+    func cancelledTransplantIsNoOp() {
+        let store = BusParamStore()
+        store.updateApp(BusAppIdentity("a")) { $0.eq = eqHot(); $0.volume = 0.8 }
+        let old = T.makeCore(store: store, apps: ["a"])
+        _ = T.run(old, tapChannels: [2], total: 9600, block: 480, fill: fill)
+        let new = T.makeCore(store: store, apps: ["a"])
+        let control = T.makeCore(store: store, apps: ["a"])
+        #expect(new.requestTransplant(from: old, token: 7))
+        #expect(new.cancelTransplant(), "timed out before the old callback ran")
+        // The new core renders; then the stalled old callback finally drains its mailbox.
+        _ = T.run(new, tapChannels: [2], total: 960, block: 480, fill: fill)
+        _ = T.run(control, tapChannels: [2], total: 960, block: 480, fill: fill)
+        _ = T.run(old, tapChannels: [2], total: 480, block: 480) { s, abl in fill(9600 + s, abl) }
+        let a = T.run(new, tapChannels: [2], total: 1024, block: 256) { s, abl in fill(960 + s, abl) }
+        let b = T.run(control, tapChannels: [2], total: 1024, block: 256) { s, abl in fill(960 + s, abl) }
+        #expect(T.maxAbsDifference(a.left[0], b.left[0]) < 1e-9, "the late copy left the new core alone")
+    }
+
     @Test("a lane's pending delayed samples survive the swap")
     func transplantKeepsDelayRing() {
         let store = BusParamStore()

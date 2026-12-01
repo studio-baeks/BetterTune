@@ -201,6 +201,24 @@ final class AUQuarantine: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + max(0, delay), execute: item)
     }
 
+    /// Drops every record this process owns and cancels the pending clean-render timers. Only for
+    /// an orderly shutdown: a timer that never fires because the process exits would otherwise
+    /// leave a stale record, and the next launch would quarantine a healthy plugin. A real crash
+    /// never reaches this, so its records stay.
+    func endAllOwned() {
+        let me = processID
+        timers.withLock { timers in
+            for box in timers.values { box.item.cancel() }
+            timers.removeAll()
+        }
+        let removed = state.withLock { state -> Bool in
+            let before = state.inflight.count
+            state.inflight.removeAll { $0.pid == me }
+            return state.inflight.count != before
+        }
+        if removed { persistInflight() }
+    }
+
     private func cancelTimer(for id: UUID) {
         timers.withLock { timers in
             timers[id]?.item.cancel()

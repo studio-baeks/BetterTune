@@ -9,29 +9,30 @@ import Observation
 nonisolated enum GroupSummary {
     /// "Speakers + Headphones", "Speakers + Headphones + 1 more", "No devices".
     static func members(names: [String], maxNames: Int = 2) -> String {
-        guard !names.isEmpty else { return "No devices" }
+        guard !names.isEmpty else { return String(localized: "No devices") }
         let shown = names.prefix(max(1, maxNames))
         var text = shown.joined(separator: " + ")
         let rest = names.count - shown.count
-        if rest > 0 { text += " + \(rest) more" }
+        if rest > 0 { text += String(localized: " + \(rest) more") }
         return text
     }
 
     /// Why a group cannot be turned on, or nil when it can.
     /// `missing` are the names of required members that are not connected.
     static func unavailableReason(connectedCount: Int, missing: [String]) -> String? {
-        if connectedCount == 0 { return "No devices connected" }
+        if connectedCount == 0 { return String(localized: "No devices connected") }
         guard !missing.isEmpty else { return nil }
-        return missing.count == 1 ? "\(missing[0]) is not connected" : "\(missing.count) devices are not connected"
+        return missing.count == 1 ? String(localized: "\(missing[0]) is not connected") : String(localized: "\(missing.count) devices are not connected")
     }
 
     /// Default name for a group created without one: "Group", "Group 2", "Group 3"…
     static func newGroupName(existing: [String]) -> String {
         let taken = Set(existing.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
-        if !taken.contains("group") { return "Group" }
+        let base = String(localized: "Group")
+        if !taken.contains(base.lowercased()) { return base }
         var n = 2
-        while taken.contains("group \(n)") { n += 1 }
-        return "Group \(n)"
+        while taken.contains("\(base) \(n)".lowercased()) { n += 1 }
+        return "\(base) \(n)"
     }
 
     /// Members for a group created from the popup: the current default device first, then the

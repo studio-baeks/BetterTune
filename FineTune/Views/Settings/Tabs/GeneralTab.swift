@@ -28,6 +28,7 @@ struct GeneralTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.never)
+        .onAppear { settings.syncLaunchAtLoginFromSystem() }
         .confirmationDialog(
             "Reset all settings?",
             isPresented: $showResetConfirmation,
@@ -144,14 +145,14 @@ struct GeneralTab: View {
         do {
             let summary = try FineTuneImporter.performImport(settings: settings)
             var message = summary.isEmpty
-                ? "Nothing to import."
+                ? String(localized: "Nothing to import.")
                 : summary.lines.map { "• \($0)" }.joined(separator: "\n")
-            if !summary.isEmpty { message += "\n\nRestart BetterTune to apply everything." }
-            importResult = ImportResult(title: "Imported your FineTune settings", message: message)
+            if !summary.isEmpty { message += "\n\n" + String(localized: "Restart BetterTune to apply everything.") }
+            importResult = ImportResult(title: String(localized: "Imported your FineTune settings"), message: message)
         } catch {
             importResult = ImportResult(
-                title: "Import failed",
-                message: (error as? LocalizedError)?.errorDescription ?? "Something went wrong."
+                title: String(localized: "Import failed"),
+                message: (error as? LocalizedError)?.errorDescription ?? String(localized: "Something went wrong.")
             )
         }
     }

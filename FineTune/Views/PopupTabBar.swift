@@ -16,10 +16,10 @@ enum PopupTab: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .output: "Output Devices"
-        case .input: "Input Devices"
-        case .eq: "Master EQ"
-        case .metronome: "Metronome"
+        case .output: String(localized: "Output Devices")
+        case .input: String(localized: "Input Devices")
+        case .eq: String(localized: "Master EQ")
+        case .metronome: String(localized: "Metronome")
         }
     }
 

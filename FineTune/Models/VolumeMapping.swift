@@ -60,6 +60,41 @@ enum VolumeMapping {
         }
     }
 
+    /// A typed percentage on an app row: the gain to set and whether it unmutes, like a
+    /// slider move does.
+    static func typedPercentage(_ percentage: Int, isMuted: Bool) -> (gain: Float, unmute: Bool) {
+        (sliderToGain(Double(percentage) / 100.0), isMuted)
+    }
+
+    /// One keyboard step on a device volume, taken in slider space so a step moves the
+    /// slider by `delta` on every tier (a raw-gain step would jump on `.software`).
+    static func stepSystemGain(_ gain: Float, delta: Double, tier: VolumeControlTier) -> Float {
+        let slider = sliderFraction(forSystemGain: gain, tier: tier)
+        return systemGain(forSliderFraction: max(0, min(1, slider + delta)), tier: tier)
+    }
+
+    /// One keyboard step on an app-scale gain with the mute-edge semantics of the app rows:
+    /// stepping up unmutes, stepping down to silence mutes, stepping down from mute to an
+    /// audible level unmutes. `mute` is nil when mute should stay as it is.
+    static func stepAppGain(
+        currentGain: Float,
+        currentMute: Bool,
+        direction: Int,
+        delta: Double
+    ) -> (gain: Float, mute: Bool?) {
+        let nextSlider = max(0.0, min(1.0, gainToSlider(currentGain) + delta))
+        let willBeSilent = nextSlider <= 0.001
+        var mute: Bool?
+        if direction > 0 {
+            if currentMute { mute = false }
+        } else if currentMute && !willBeSilent {
+            mute = false
+        } else if !currentMute && willBeSilent {
+            mute = true
+        }
+        return (sliderToGain(nextSlider), mute)
+    }
+
     static func systemGain(forSliderFraction fraction: Double, tier: VolumeControlTier) -> Float {
         switch tier {
         case .software:

@@ -30,7 +30,16 @@ extension AudioEngine {
 
     func alertIsConfigured(_ app: AudioApp) -> Bool {
         let eq = settingsManager.getEQSettings(for: app.persistenceIdentifier)
-        return volumeState.getBoost(for: app.id) != .x1 || (eq.isEnabled && !eq.isFlat)
+        if volumeState.getBoost(for: app.id) != .x1 || (eq.isEnabled && !eq.isFlat) { return true }
+        return alertNeedsGroupFanOut
+    }
+
+    /// Alerts go to the system device (the group's clock) and would never reach the other members
+    /// unless a tap carries them there.
+    var alertNeedsGroupFanOut: Bool {
+        guard let group = activeOutputGroup, group.includeSystemSounds,
+              let target = alertTarget(), target.followsDefault else { return false }
+        return followDefaultOutputUIDs(defaultUID: target.uid).count > 1
     }
 
     /// Where alerts play: the system sound device, or the default output when it follows the default.
@@ -84,7 +93,8 @@ extension AudioEngine {
         if target.followsDefault { followsDefault.insert(pid) } else { followsDefault.remove(pid) }
         appDeviceRouting[pid] = target.uid
 
-        let wanted = target.followsDefault ? followDefaultOutputUIDs(defaultUID: target.uid) : [target.uid]
+        let fansOut = target.followsDefault && (activeOutputGroup?.includeSystemSounds ?? true)
+        let wanted = fansOut ? followDefaultOutputUIDs(defaultUID: target.uid) : [target.uid]
         if let tap = taps[pid] {
             guard tap.currentDeviceUIDs != wanted else { return }
             let preferred = preferredTapSourceDeviceUID(forOutputUIDs: wanted, isFollowsDefault: target.followsDefault)

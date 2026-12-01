@@ -107,10 +107,12 @@ struct PopoverHost<Content: View>: NSViewRepresentable {
             // Position below trigger
             let parentFrame = parentView.convert(parentView.bounds, to: nil)
             let screenFrame = parentWindow.convertToScreen(parentFrame)
-            let panelOrigin = NSPoint(
-                x: screenFrame.origin.x,
-                y: screenFrame.origin.y - panel.frame.height - 4
-            )
+            let panelOrigin: NSPoint
+            if let visible = (parentWindow.screen ?? NSScreen.main)?.visibleFrame {
+                panelOrigin = PopoverPlacement.panelOrigin(trigger: screenFrame, size: panel.frame.size, visible: visible)
+            } else {
+                panelOrigin = NSPoint(x: screenFrame.origin.x, y: screenFrame.origin.y - panel.frame.height - 4)
+            }
             panel.setFrameOrigin(panelOrigin)
 
             // Add as child window - links to parent's event stream

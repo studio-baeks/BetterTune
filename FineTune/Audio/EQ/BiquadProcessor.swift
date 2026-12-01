@@ -179,6 +179,11 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
         // No-op — subclasses override
     }
 
+    /// Called on the audio thread when a buffer passes through unprocessed (bypassed or no
+    /// setup). Override to drop audio-thread-only ramp state that would otherwise be stale
+    /// when processing resumes. **Must be RT-safe.** Default is a no-op.
+    func bypassed() {}
+
     // MARK: - Audio Processing (RT-safe)
 
     /// Process stereo interleaved audio. RT-safe: no allocations, locks, ObjC, or I/O.
@@ -200,6 +205,7 @@ class BiquadProcessor: @unchecked Sendable, BiquadProcessable {
 
         // Bypass: copy input to output
         guard enabled, let setup = OpaquePointer(bitPattern: setupBits) else {
+            bypassed()
             if input != UnsafePointer(output) {
                 memcpy(output, input, frameCount * 2 * MemoryLayout<Float>.size)
             }

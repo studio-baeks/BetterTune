@@ -23,14 +23,14 @@ struct GroupAutoEQPicker: View {
     private func device(_ uid: String) -> AudioDevice? { audioEngine.deviceMonitor.device(for: uid) }
 
     private func name(_ uid: String) -> String {
-        device(uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        device(uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
     }
 
     private func profileName(_ uid: String) -> String? {
         guard let selection = audioEngine.getAutoEQSelection(for: uid) else { return nil }
         let base = manager.profile(for: selection.profileID)?.name ?? manager.catalogEntry(for: selection.profileID)?.name
         guard let base else { return nil }
-        return selection.isEnabled ? base : "\(base) (off)"
+        return selection.isEnabled ? base : String(localized: "\(base) (off)")
     }
 
     private var anyActive: Bool {
@@ -120,7 +120,7 @@ struct GroupAutoEQPicker: View {
                     Text(name(uid))
                         .font(DesignTokens.Typography.pickerText)
                         .lineLimit(1)
-                    Text(connected ? (profile ?? "No profile") : "Not connected")
+                    Text(connected ? (profile ?? String(localized: "No profile")) : String(localized: "Not connected"))
                         .font(DesignTokens.Typography.rowSubtitle)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(1)

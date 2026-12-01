@@ -45,8 +45,8 @@ enum OutputGroupAvailability {
 
     /// "<names> not connected" for the required members that are missing.
     static func reason(missingNames: [String], hasMembers: Bool) -> String {
-        if missingNames.isEmpty { return hasMembers ? "Not available" : "No devices" }
-        return "\(missingNames.joined(separator: ", ")) not connected"
+        if missingNames.isEmpty { return hasMembers ? String(localized: "Not available") : String(localized: "No devices") }
+        return String(localized: "\(missingNames.joined(separator: ", ")) not connected")
     }
 }
 
@@ -64,7 +64,7 @@ extension AudioEngine {
     }
 
     func memberName(for uid: String) -> String {
-        deviceMonitor.device(for: uid)?.name ?? deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? "Disconnected device"
+        deviceMonitor.device(for: uid)?.name ?? deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
     }
 
     func groupUnavailableReason(_ group: OutputGroup) -> String {

@@ -4,10 +4,13 @@ import SwiftUI
 /// A styled section header for organizing content
 /// Renders text in uppercase with letter spacing
 struct SectionHeader: View {
-    let title: String
+    let title: Text
+
+    init(title: LocalizedStringKey) { self.title = Text(title) }
+    init(verbatim: String) { self.title = Text(verbatim: verbatim) }
 
     var body: some View {
-        Text(title)
+        title
             .sectionHeaderStyle()
     }
 }

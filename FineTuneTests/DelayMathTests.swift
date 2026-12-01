@@ -185,3 +185,33 @@ struct DelayMathTests {
         #expect(DelayMath.parseTrim("") == nil)
     }
 }
+
+@Suite("DelayMath scroll accumulation")
+struct DelayScrollAccumulationTests {
+    @Test("ten notches accumulate against a live value")
+    func accumulatesWithLiveValue() {
+        var stored = 0.0
+        for _ in 0..<10 {
+            DelayMath.applyScroll(
+                deltaY: 10, hasPreciseDeltas: false, isDirectionInverted: false, isMomentumTail: false,
+                size: .tenthMs, sampleRate: 48_000,
+                current: { stored }, set: { stored = $0 }
+            )
+        }
+        #expect(abs(stored - 1.0) < 1e-9)
+    }
+
+    @Test("a stale snapshot only moves one step")
+    func staleSnapshotStalls() {
+        var stored = 0.0
+        let snapshot = stored
+        for _ in 0..<10 {
+            DelayMath.applyScroll(
+                deltaY: 10, hasPreciseDeltas: false, isDirectionInverted: false, isMomentumTail: false,
+                size: .tenthMs, sampleRate: 48_000,
+                current: { snapshot }, set: { stored = $0 }
+            )
+        }
+        #expect(abs(stored - 0.1) < 1e-9)
+    }
+}

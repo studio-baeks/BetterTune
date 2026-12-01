@@ -51,10 +51,9 @@ final class MenuBarPopupController: MenuBarPopupControlling {
             return
         }
 
-        if !NSApp.isActive {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-
+        // No activation: the popup is a non-activating panel that becomes key by itself, as it
+        // does for a status item click. Activating an LSUIElement app here took focus from the
+        // frontmost app and nothing gave it back on dismiss.
         let location = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
         guard let event = NSEvent.mouseEvent(
             with: .leftMouseDown,

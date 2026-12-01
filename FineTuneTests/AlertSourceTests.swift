@@ -184,6 +184,21 @@ struct AlertSourceBusTests {
         #expect(fix.engine.taps.isEmpty)
     }
 
+    @Test("the alert source plays to the system sound device when it differs from the default")
+    func alertPlaysToSystemDevice() {
+        let fix = BusEngineFixture()
+        fix.volume.isSystemFollowingDefault = false
+        fix.volume.systemDeviceUID = "hp"
+        let alert = AudioApp.alertSource(pid: 777)
+        fix.processes.alertApp = alert
+        fix.addProcess(alert)
+        fix.engine.setAlertBoost(.x2)
+        fix.settle()
+        let identity = BusAppIdentity(AudioApp.alertSourceIdentifier)
+        let input = fix.engine.makeBusState().input
+        #expect(input.apps.first { $0.identity == identity }?.playsToDeviceUID == "hp")
+    }
+
     @Test("an unconfigured alert source takes no slot")
     func unconfiguredTakesNoSlot() {
         let fix = BusEngineFixture()

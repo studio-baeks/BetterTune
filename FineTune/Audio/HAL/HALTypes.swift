@@ -2,6 +2,34 @@
 // Value types shared by the AudioHAL seam, CoreAudioHAL and test fakes (design §2.3, §12 S1).
 import AudioToolbox
 import Foundation
+import os
+
+// MARK: - IO workgroup
+
+/// The audio workgroup of an aggregate's IO thread (`kAudioDevicePropertyIOThreadOSWorkgroup`).
+/// A helper thread that renders for the IOProc (the AU offload worker) joins it so the
+/// scheduler treats it like the IO thread. A new aggregate has a new workgroup.
+nonisolated final class IOWorkgroup: @unchecked Sendable {
+    private let joiner: @Sendable () -> (@Sendable () -> Void)?
+
+    /// `joiner` joins the calling thread and returns the action that leaves again, or nil when
+    /// the join failed.
+    init(joiner: @escaping @Sendable () -> (@Sendable () -> Void)?) {
+        self.joiner = joiner
+    }
+
+    convenience init(_ group: WorkGroup) {
+        // The token is used by the thread that joined (join and leave run on the same thread).
+        nonisolated(unsafe) let group = group
+        self.init(joiner: {
+            nonisolated(unsafe) let token = group.join()
+            return { group.leave(token: token) }
+        })
+    }
+
+    /// Joins the calling thread. Call the result on the same thread to leave.
+    func joinCurrentThread() -> (@Sendable () -> Void)? { joiner() }
+}
 
 // MARK: - Errors
 

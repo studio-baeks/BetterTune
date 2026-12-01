@@ -28,7 +28,7 @@ struct DeviceIconPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
                     if trimmedQuery.isEmpty {
-                        gridSection(title: "Suggested", symbols: suggestedSymbols, highlighted: highlighted)
+                        gridSection(title: String(localized: "Suggested"), symbols: suggestedSymbols, highlighted: highlighted)
                         ForEach(DeviceIconCatalog.categories) { category in
                             gridSection(title: category.name, symbols: category.entries.map(\.symbol), highlighted: highlighted)
                         }
@@ -82,7 +82,7 @@ struct DeviceIconPicker: View {
 
     @ViewBuilder
     private func gridSection(title: String, symbols: [String], highlighted: String?) -> some View {
-        SectionHeader(title: title)
+        SectionHeader(verbatim: title)
             .frame(maxWidth: .infinity, alignment: .leading)
         grid(symbols: symbols, highlighted: highlighted)
     }

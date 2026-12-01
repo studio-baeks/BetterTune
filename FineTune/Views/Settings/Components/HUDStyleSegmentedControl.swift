@@ -31,8 +31,8 @@ private struct HUDStyleOption: View {
     private var label: String {
         switch style {
         case .tahoe: return "Tahoe"
-        case .classic: return "Classic"
-        case .off: return "Off"
+        case .classic: return String(localized: "Classic")
+        case .off: return String(localized: "Off")
         }
     }
 

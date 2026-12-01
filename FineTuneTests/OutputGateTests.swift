@@ -35,7 +35,7 @@ struct OutputGateArmedTests {
             frameCount: 512,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 0)
         #expect(phase == 0)
@@ -59,7 +59,7 @@ struct OutputGateArmedTests {
             frameCount: 512,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 0)
         #expect(phase == 1, "armed→ramping transition")
@@ -81,7 +81,7 @@ struct OutputGateArmedTests {
             frameCount: 512,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 0)
         #expect(phase == 0, "peak == threshold must NOT trigger ramping")
@@ -111,7 +111,7 @@ struct OutputGateRampingTests {
             frameCount: frameCount,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
         #expect(abs(progress - delta) < 1e-6, "expected progress=\(delta), got \(progress)")
         #expect(phase == 1)
 
@@ -125,7 +125,7 @@ struct OutputGateRampingTests {
             frameCount: frameCount,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
         let expectedProgress = min(Float(1.0), 2 * delta)
         #expect(abs(progress - expectedProgress) < 1e-6, "expected progress=\(expectedProgress), got \(progress)")
         // Phase is still ramping if we haven't hit the clamp; open if we have.
@@ -154,7 +154,7 @@ struct OutputGateRampingTests {
                 frameCount: frameCount,
                 rampSamples: defaultRampSamples,
                 silenceHoldSamples: defaultSilenceHold
-            )
+            ).end
             if phase == 2 && promotionStep < 0 {
                 promotionStep = step
                 openOutput = mult
@@ -199,7 +199,7 @@ struct OutputGateRampingTests {
             frameCount: 0,                       // delta = 0; progress is unchanged by the call
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(abs(mult - expected) < cosineTolerance,
                 "at progress=\(target) expected mult≈\(expected), got \(mult)")
@@ -231,7 +231,7 @@ struct OutputGateOpenTests {
             frameCount: 512,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 1.0)
         #expect(phase == 2)
@@ -252,7 +252,7 @@ struct OutputGateOpenTests {
             frameCount: 512,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 1.0)
         #expect(phase == 2)
@@ -273,7 +273,7 @@ struct OutputGateOpenTests {
             frameCount: 1024,                       // 9000 + 1024 = 10024 ≥ 9600
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
 
         #expect(mult == 1.0, "this buffer is still open passthrough")
         #expect(phase == 0, "must re-arm after hold threshold")
@@ -309,7 +309,7 @@ struct OutputGateCycleTests {
                 frameCount: frameCount,
                 rampSamples: defaultRampSamples,
                 silenceHoldSamples: defaultSilenceHold
-            )
+            ).end
             silentBuffersConsumed += 1
             #expect(mult == 1.0, "open passthrough during silence accumulation")
             if phase == 0 { break }
@@ -326,7 +326,7 @@ struct OutputGateCycleTests {
             frameCount: frameCount,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
         #expect(phase == 0)
 
         // Phase 3: feed one non-silent buffer → enters ramping (entry returns 0).
@@ -338,7 +338,7 @@ struct OutputGateCycleTests {
             frameCount: frameCount,
             rampSamples: defaultRampSamples,
             silenceHoldSamples: defaultSilenceHold
-        )
+        ).end
         #expect(entryMult == 0, "armed→ramping entry returns 0")
         #expect(phase == 1)
         #expect(progress == 0)
@@ -355,7 +355,7 @@ struct OutputGateCycleTests {
                 frameCount: frameCount,
                 rampSamples: defaultRampSamples,
                 silenceHoldSamples: defaultSilenceHold
-            )
+            ).end
             if phase == 2 {
                 #expect(mult == 1.0, "open output is exactly 1.0")
                 promoted = true
@@ -365,5 +365,39 @@ struct OutputGateCycleTests {
             }
         }
         #expect(promoted, "must have reached open phase")
+    }
+}
+
+@Suite("OutputGate — ramp start and end")
+struct OutputGateRampEdgeTests {
+    @Test("ramping buffer reports the half-cosine at its first and last frame")
+    func startAndEnd() {
+        var phase: UInt8 = 1
+        var progress: Float = 0.25
+        var silent: Int32 = 0
+        let ramp = ProcessTapController.advanceOutputGate(
+            phase: &phase, progress: &progress, silentSamples: &silent,
+            maxPeak: aboveThreshold, frameCount: 480,
+            rampSamples: defaultRampSamples, silenceHoldSamples: defaultSilenceHold
+        )
+        let expectedStart = 0.5 * (1 - cos(Float.pi * 0.25))
+        let expectedEnd = 0.5 * (1 - cos(Float.pi * 0.5))
+        #expect(abs(ramp.start - expectedStart) < cosineTolerance)
+        #expect(abs(ramp.end - expectedEnd) < cosineTolerance)
+    }
+
+    @Test("the buffer that completes the ramp ends at exactly 1")
+    func completes() {
+        var phase: UInt8 = 1
+        var progress: Float = 0.9
+        var silent: Int32 = 0
+        let ramp = ProcessTapController.advanceOutputGate(
+            phase: &phase, progress: &progress, silentSamples: &silent,
+            maxPeak: aboveThreshold, frameCount: 1920,
+            rampSamples: defaultRampSamples, silenceHoldSamples: defaultSilenceHold
+        )
+        #expect(ramp.end == 1.0)
+        #expect(ramp.start < 1.0 && ramp.start > 0.9)
+        #expect(phase == 2)
     }
 }

@@ -11,11 +11,23 @@ protocol PerformanceConditionSource: AnyObject {
     var onChange: (() -> Void)? { get set }
 
     func isRunningSomewhere(deviceID: AudioDeviceID) -> Bool
+    /// True when a process other than BetterTune that counts as "using the device for real" is
+    /// running on it: one capturing input, or one whose bundle ID is in `bundleIDs`. Plain
+    /// output-only apps do not count: `isRunningSomewhere` is true for any of them, so using it
+    /// alone would latch performance mode on for as long as a browser plays to the interface.
+    func externalClientRunning(deviceID: AudioDeviceID, bundleIDs: Set<String>) -> Bool
     func runningBundleIDs() -> Set<String>
     /// Replaces the set of devices whose running state is observed.
     func watch(deviceIDs: Set<AudioDeviceID>)
     func start()
     func stop()
+}
+
+extension PerformanceConditionSource {
+    /// Sources without per-process knowledge fall back to the device-level flag.
+    func externalClientRunning(deviceID: AudioDeviceID, bundleIDs: Set<String>) -> Bool {
+        isRunningSomewhere(deviceID: deviceID)
+    }
 }
 
 /// Real source: `kAudioDevicePropertyDeviceIsRunningSomewhere` listeners (no polling) and
@@ -38,6 +50,25 @@ final class SystemPerformanceConditionSource: PerformanceConditionSource {
 
     func isRunningSomewhere(deviceID: AudioDeviceID) -> Bool {
         (try? deviceID.readBool(kAudioDevicePropertyDeviceIsRunningSomewhere)) ?? false
+    }
+
+    func externalClientRunning(deviceID: AudioDeviceID, bundleIDs: Set<String>) -> Bool {
+        guard isRunningSomewhere(deviceID: deviceID) else { return false }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for process in (try? AudioObjectID.readProcessList()) ?? [] {
+            guard let pid = try? process.readProcessPID(), pid != ownPID else { continue }
+            let capturing = (try? process.readBool(kAudioProcessPropertyIsRunningInput)) ?? false
+            let listed = process.readProcessIsRunningOutput()
+                && process.readProcessBundleID().map(bundleIDs.contains) == true
+            guard capturing || listed else { continue }
+            for scope in [AudioScope.input, .output] {
+                let devices = (try? process.readArray(
+                    kAudioProcessPropertyDevices, scope: scope, defaultValue: AudioDeviceID.unknown
+                )) ?? []
+                if devices.contains(deviceID) { return true }
+            }
+        }
+        return false
     }
 
     func runningBundleIDs() -> Set<String> {

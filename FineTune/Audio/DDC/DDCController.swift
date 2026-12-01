@@ -18,6 +18,8 @@ final class DDCController {
     private(set) var cachedVolumes: [AudioDeviceID: Int] = [:]
 
     private var services: [AudioDeviceID: DDCService] = [:]
+    /// UIDs whose saved volume was already written back to the display this session.
+    private var restoredVolumeUIDs: Set<String> = []
     private var deviceUIDs: [AudioDeviceID: String] = [:]  // For persistence keying
     private var debounceTimers: [AudioDeviceID: DispatchWorkItem] = [:]
     private var probeWorkItem: DispatchWorkItem?
@@ -284,7 +286,10 @@ final class DDCController {
 
                 // Use persisted volumes if available, otherwise use read values
                 for (deviceID, uid) in matchedUIDsSnapshot {
-                    if let savedVolume = self.settingsManager.getDDCVolume(for: uid) {
+                    // Restore the saved level once per session. Later probes (wake, hotplug) must
+                    // trust the monitor's own level, which the OSD buttons may have changed.
+                    if let savedVolume = self.settingsManager.getDDCVolume(for: uid),
+                       self.restoredVolumeUIDs.insert(uid).inserted {
                         self.cachedVolumes[deviceID] = savedVolume
                         // Restore saved volume to the display
                         let service = matchedSnapshot[deviceID]
@@ -293,6 +298,9 @@ final class DDCController {
                         }
                     } else if let readVolume = volumesSnapshot[deviceID] {
                         self.cachedVolumes[deviceID] = readVolume
+                        if self.settingsManager.getDDCVolume(for: uid) != nil {
+                            self.settingsManager.setDDCVolume(for: uid, to: readVolume)
+                        }
                     }
                 }
 

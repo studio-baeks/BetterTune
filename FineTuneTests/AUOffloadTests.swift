@@ -159,6 +159,34 @@ struct AUOffloadPipelineTests {
         Thread.sleep(forTimeInterval: 0.1)
     }
 
+    @Test("a stuck worker keeps the plugin's host alive so its render resources stay allocated")
+    func stuckWorkerLeaksHost() async throws {
+        let release = AUTest.Flag()
+        weak var weakHost: AUHost?
+        do {
+            let host = try await AUTest.host(AUTest.delayID)
+            weakHost = host
+            let chain = AUChain(sampleRate: AUTest.rate, maxFrames: AUTest.maxFrames)
+            let slot = AUChainSlot(renderBlock: AUTest.fakeBlock { _, _, _ in
+                while !release.isSet { usleep(1000) }
+                return noErr
+            }, state: AUSlotState(component: AUTest.delayID, name: "fake"), sampleRate: AUTest.rate,
+                                   maxFrames: AUTest.maxFrames, startSettled: true, offloadFrames: block,
+                                   startsWorker: true, host: host)
+            try chain.append(slot)
+            var interleaved = [Float](repeating: 0.1, count: block * 2)
+            for _ in 0..<4 {
+                interleaved.withUnsafeMutableBufferPointer { chain.render(interleaved: $0.baseAddress!, frames: block) }
+            }
+            for _ in 0..<200 where !(slot.offloadPipeline?.isBusy ?? false) { usleep(1000) }
+            #expect(slot.offloadPipeline?.isBusy == true)
+        }
+        // The slot is gone with the worker still parked in the plugin.
+        #expect(weakHost != nil, "the host is leaked, not deallocated under the worker")
+        release.set()
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
     @Test("an offloaded slot keeps the plugin's own latency on top of the block")
     func latencyBudget() throws {
         let rig = try OffloadRig(AUTest.gainBlock(1), latency: 100)
@@ -211,18 +239,20 @@ private final class RuntimeRig {
         runtime.onQuarantined = { [unowned self] id, reason in self.quarantined.append((id, reason)) }
     }
 
-    func makeCore() async -> BusCore {
-        let core = BusTest.makeCore(store: store, apps: ["x"])
+    func makeCore(apps: [String] = ["x"]) async -> BusCore {
+        let core = BusTest.makeCore(store: store, apps: apps)
         store.attach(core)
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            runtime.prepare(core: core, key: BusKey(members: ["a"])) { c.resume() }
+            runtime.prepare(core: core, key: BusKey(members: ["a"]), workgroup: nil) { c.resume() }
         }
         return core
     }
 
-    func pump(_ core: BusCore, blocks: Int = 12) {
-        _ = BusTest.run(core, tapChannels: [2], total: blocks * 256, block: 256) { start, abl in
-            BusTest.setTap(abl, tap: 0, left: BusTest.sine(abl.frames, frequency: 440, amplitude: 0.3, from: start))
+    func pump(_ core: BusCore, blocks: Int = 12, taps: Int = 1) {
+        _ = BusTest.run(core, tapChannels: Array(repeating: 2, count: taps), total: blocks * 256, block: 256) { start, abl in
+            for tap in 0..<taps {
+                BusTest.setTap(abl, tap: tap, left: BusTest.sine(abl.frames, frequency: 440, amplitude: 0.3, from: start))
+            }
         }
     }
 
@@ -284,6 +314,22 @@ struct AUFaultHandlingTests {
         #expect(quarantine.isQuarantined(thirdParty))
         #expect(rig.quarantined.first?.0 == thirdParty)
         #expect(rig.quarantined.first?.1.contains("3 times") == true)
+    }
+
+    @Test("one crash latched on three live instances of a plugin counts once")
+    func oneCrashManyInstances() async throws {
+        let quarantine = AUQuarantine(directory: AUTest.tempDirectory())
+        let rig = RuntimeRig(faulty: true, quarantine: quarantine)
+        let thirdParty = AUComponentID(type: "aufx", subType: "tstx", manufacturer: "Test")
+        rig.store.updateMaster { $0.auChain = AUChainState(slots: [slot(thirdParty)]) }
+        rig.store.updateApp(BusAppIdentity("x")) { $0.auChain = AUChainState(slots: [slot(thirdParty)]) }
+        rig.store.updateApp(BusAppIdentity("y")) { $0.auChain = AUChainState(slots: [slot(thirdParty)]) }
+        let core = await rig.makeCore(apps: ["x", "y"])
+        rig.pump(core, taps: 2)
+        #expect(core.master.auChain?.slots.first?.isFaulted == true)
+        rig.clock.run(for: 1)            // one health pass sees all three latched instances
+        #expect(!quarantine.isQuarantined(thirdParty))
+        #expect(rig.quarantined.isEmpty)
     }
 
     @Test("faults older than the window do not count")

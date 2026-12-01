@@ -26,6 +26,8 @@ nonisolated final class MasterChain: @unchecked Sendable {
     private let rampCoefficient: Float
     private var targetGain: Float
     private var currentGain: Float
+    /// Audio-thread only: false until the first block (or a transplant) has fixed the gain ramp position.
+    private var gainPrimed = false
 
     init(sampleRate: Double, maxFrames: Int = 4096, state: MasterDSPState = MasterDSPState()) {
         self.sampleRate = sampleRate
@@ -49,9 +51,13 @@ nonisolated final class MasterChain: @unchecked Sendable {
     }
 
     /// Generation gate, 0 (silent warm-up or retiring) ... 1 (live). Ramped by the master gain.
-    func setGate(_ gate: Float) {
+    /// `snap` also jumps the ramp position to the gated target, so a core that has not rendered
+    /// yet starts silent instead of ramping down from the initial gain. Only valid before the
+    /// first render (the ramp position belongs to the audio thread).
+    func setGate(_ gate: Float, snap: Bool = false) {
         let g = gate.isFinite ? min(max(gate, 0), 1) : 1
         gateBits.store(g.bitPattern, ordering: .relaxed)
+        if snap { currentGain = targetGain * g }
     }
 
     var gate: Float { Float(bitPattern: gateBits.load(ordering: .relaxed)) }
@@ -85,6 +91,11 @@ nonisolated final class MasterChain: @unchecked Sendable {
     func process(_ mix: UnsafeMutablePointer<Float>, frames n: Int) {
         guard n > 0 else { return }
         let target = targetGain * Float(bitPattern: gateBits.load(ordering: .relaxed))
+        if !gainPrimed {
+            // A generation that starts gated must start silent, not ramp down from unity.
+            gainPrimed = true
+            currentGain = target
+        }
         var gain = currentGain
         if gain == target {
             if gain != 1 {
@@ -128,7 +139,10 @@ nonisolated final class MasterChain: @unchecked Sendable {
 
     /// Copies the gain ramp position, EQ delay lines and leveler envelope (design 7.4).
     func transplant(from old: MasterChain) {
-        currentGain = old.currentGain
+        // Never above what this core's own gate allows, so a gated warm-up stays silent.
+        let target = targetGain * Float(bitPattern: gateBits.load(ordering: .relaxed))
+        currentGain = min(old.currentGain, target)
+        gainPrimed = true
         eq.copyDelayLines(from: old.eq)
         leveler.copyState(from: old.leveler)
     }

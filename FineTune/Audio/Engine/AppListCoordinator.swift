@@ -45,13 +45,13 @@ final class AppListCoordinator {
 
     // MARK: - Ignored Apps (persistence half; tap teardown stays in AudioEngine)
 
-    func recordIgnore(_ app: AudioApp) {
+    func recordIgnore(_ app: AudioApp, keepPin: Bool = false) {
         let info = IgnoredAppInfo(
             persistenceIdentifier: app.persistenceIdentifier,
             displayName: app.name,
             bundleID: app.bundleID
         )
-        settingsManager.ignoreApp(app.persistenceIdentifier, info: info)
+        settingsManager.ignoreApp(app.persistenceIdentifier, info: info, keepPin: keepPin)
     }
 
     func clearIgnore(_ identifier: String) {
@@ -71,7 +71,7 @@ final class AppListCoordinator {
             isIgnored: settingsManager.isIgnored(app.persistenceIdentifier),
             isOptedOut: settingsManager.isDirectAppOptOut(app.persistenceIdentifier)
         ) else { return false }
-        recordIgnore(app)
+        recordIgnore(app, keepPin: true)
         return true
     }
 

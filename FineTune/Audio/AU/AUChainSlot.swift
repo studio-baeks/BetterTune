@@ -110,7 +110,7 @@ final class AUChainSlot: @unchecked Sendable {
     // MARK: Audio-thread state
 
     private var writePosition = 0
-    private var wetGain: Float
+    private(set) var wetGain: Float
     private var idleFrames = 0
     private var windowBlocks = 0
     private var windowErrors = 0
@@ -133,7 +133,7 @@ final class AUChainSlot: @unchecked Sendable {
     /// - Parameter offloadFrames: when set, the plugin renders on a worker thread and the slot
     ///   adds one IO block (this many frames) of latency (design 9.6).
     convenience init(host: AUHost, state: AUSlotState, startSettled: Bool = false,
-                     offloadFrames: Int? = nil, workgroup: WorkGroup? = nil,
+                     offloadFrames: Int? = nil, workgroup: IOWorkgroup? = nil,
                      startsWorker: Bool = true) throws {
         guard host.isAllocated else { throw AUHostError.notAllocated }
         var state = state
@@ -144,13 +144,14 @@ final class AUChainSlot: @unchecked Sendable {
                   startsWorker: startsWorker)
     }
 
-    /// Offloaded slot around a bare render block (tests with fault-injection plugins).
+    /// Offloaded slot around a bare render block (tests with fault-injection plugins). `host`
+    /// only says who owns the unit the block belongs to, so teardown can be checked.
     convenience init(renderBlock: @escaping AURenderBlock, state: AUSlotState, latencyFrames: Int = 0,
                      tailFrames: Int = 0, sampleRate: Double, maxFrames: Int, startSettled: Bool = false,
-                     offloadFrames: Int, startsWorker: Bool) {
-        self.init(state: state, host: nil, source: .block(renderBlock), latencyFrames: latencyFrames,
+                     offloadFrames: Int, startsWorker: Bool, workgroup: IOWorkgroup? = nil, host: AUHost? = nil) {
+        self.init(state: state, host: host, source: .block(renderBlock), latencyFrames: latencyFrames,
                   tailFrames: tailFrames, sampleRate: sampleRate, maxFrames: maxFrames,
-                  startSettled: startSettled, offloadFrames: offloadFrames, workgroup: nil,
+                  startSettled: startSettled, offloadFrames: offloadFrames, workgroup: workgroup,
                   startsWorker: startsWorker)
     }
 
@@ -177,7 +178,7 @@ final class AUChainSlot: @unchecked Sendable {
 
     private init(state: AUSlotState, host: AUHost?, source: RenderSource, latencyFrames: Int,
                  tailFrames: Int, sampleRate: Double, maxFrames: Int, startSettled: Bool,
-                 offloadFrames: Int? = nil, workgroup: WorkGroup? = nil, startsWorker: Bool = true) {
+                 offloadFrames: Int? = nil, workgroup: IOWorkgroup? = nil, startsWorker: Bool = true) {
         precondition(sampleRate > 0 && maxFrames > 0)
         self.id = state.id
         self.state = state
@@ -235,6 +236,9 @@ final class AUChainSlot: @unchecked Sendable {
         // A worker stuck inside the plugin still uses the context: leak it rather than free it.
         if let pipeline, !pipeline.stop() {
             _ = Unmanaged.passRetained(pipeline)
+            // The worker is still inside the plugin: releasing the host would deallocate the
+            // unit's render resources under it (use after free, or a hang on an XPC unit).
+            if let host { _ = Unmanaged.passRetained(host) }
         } else {
             bt_au_context_destroy(context)
         }
@@ -248,6 +252,11 @@ final class AUChainSlot: @unchecked Sendable {
     /// False for placeholders and for slots whose render context could not be created.
     var hasPlugin: Bool { context != nil }
 
+    /// Control thread, before the slot is inserted into a live chain: the wet path fades in
+    /// instead of appearing at full gain (a slot built with `startSettled` for a generation that
+    /// went live without waiting for it).
+    func restartFadeIn() { wetGain = 0 }
+
     var latencyFrames: Int { latency.load(ordering: .relaxed) }
     var tailFrames: Int { tail.load(ordering: .relaxed) }
     var isBypassed: Bool { userBypass.load(ordering: .relaxed) }
@@ -255,6 +264,8 @@ final class AUChainSlot: @unchecked Sendable {
     var isFaulted: Bool { faulted.load(ordering: .relaxed) }
     /// Control thread: the runtime has seen this slot's latched fault.
     var faultAcknowledged = false
+    /// Control thread: when the runtime put this instance into its chain (its clock).
+    var createdAt: TimeInterval = 0
     var isOffloaded: Bool { pipeline != nil }
     var faultCause: AUFaultCause { AUFaultCause(rawValue: causeStore.load(ordering: .relaxed)) ?? .none }
     /// Worker pipeline of an offloaded slot (tests drive it by hand).

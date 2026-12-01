@@ -241,6 +241,10 @@ struct FineTuneApp: App {
         )
         _menuBarPopupController = State(initialValue: popupController)
         _shortcutsRegistry = State(initialValue: registry)
+        engine.onSettingsReset = { [weak monitor, weak registry] in
+            registry?.resetAll()
+            monitor?.reconcile()
+        }
         _resolver = State(initialValue: resolver)
 
         // Pass engine to AppDelegate
@@ -278,6 +282,8 @@ struct FineTuneApp: App {
             queue: .main
         ) { [settings, monitor, accessibilityService, hud, coordinator, engine] _ in
             MainActor.assumeIsolated {
+                // Plugin windows still open save before the instances are torn down.
+                EffectsUIModel.shared(for: settings).controller.saveAllOpenEditorsNow()
                 engine.shutdown()
                 coordinator.stop()
                 monitor.stop()

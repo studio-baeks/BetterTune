@@ -123,7 +123,7 @@ final class ShortcutsRegistry {
     private func toggleOutputGroup() {
         guard let engine = groupController else { return }
         let active = engine.activeOutputGroup?.id
-        if let active { lastUsedGroupID = active }
+        if let active { lastUsedGroupID = active } else if let last = engine.lastActiveOutputGroupID { lastUsedGroupID = last }
         let plan = OutputGroupShortcutPlanner.toggle(
             available: availableGroupIDs(engine),
             active: active,
@@ -251,6 +251,12 @@ final class ShortcutsRegistry {
         }
 
         Self.logger.debug("ShortcutsRegistry started; \(ShortcutAction.allCases.count) action(s) registered")
+    }
+
+    /// Clears every chord from the KeyboardShortcuts library (which persists them in
+    /// UserDefaults on its own) after Reset All Settings emptied `customShortcuts`.
+    func resetAll() {
+        KeyboardShortcuts.reset(ShortcutAction.allCases.map { name(for: $0) })
     }
 
     /// Returns a closure suitable for `KeyboardShortcuts.Recorder(for:onChange:)`.

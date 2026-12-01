@@ -35,6 +35,10 @@ protocol DeviceVolumeProviding: AnyObject {
 
     func outputVolumeBackend(for deviceID: AudioDeviceID) -> VolumeControlTier
 
+    /// Volume/mute for the media keys: cached, with a live read when no entry exists yet.
+    func volumeForKeys(_ deviceID: AudioDeviceID) -> Float
+    func muteForKeys(_ deviceID: AudioDeviceID) -> Bool
+
     /// Returns the tier that auto-detection would pick, ignoring any saved override.
     /// Used by the device detail sheet to display the "Auto: <tier>" badge.
     func autoDetectedOutputVolumeBackend(for deviceID: AudioDeviceID) -> VolumeControlTier
@@ -71,4 +75,9 @@ extension DeviceVolumeProviding {
     }
 
     func refreshAfterDDCProbe() {}
+}
+
+extension DeviceVolumeProviding {
+    func volumeForKeys(_ deviceID: AudioDeviceID) -> Float { volumes[deviceID] ?? 0 }
+    func muteForKeys(_ deviceID: AudioDeviceID) -> Bool { muteStates[deviceID] ?? false }
 }

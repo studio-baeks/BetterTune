@@ -3,6 +3,7 @@
 
 import Testing
 import Foundation
+import Synchronization
 @testable import FineTune
 
 private func ticks(
@@ -201,5 +202,38 @@ struct MetronomeURLTests {
         #expect(ShortcutAction.allCases.contains(.toggleMetronome))
         #expect(ShortcutAction.toggleMetronome.supportsRepeat == false)
         #expect(ShortcutAction.toggleMetronome.displayName == "Toggle Metronome")
+    }
+}
+
+@Suite("Metronome bus restart")
+struct MetronomeBusRestartTests {
+    private func clickFrames(_ buf: [Float]) -> [Int] { buf.indices.filter { buf[$0] != 0 } }
+
+    @Test("a restart on the bus path begins at beat 0 with an immediate click")
+    func restartIsFresh() {
+        let state = MetronomeRenderState()
+        state.bpm.store(30, ordering: .relaxed)
+        let renderer = MetronomeBusRenderer(state: state)
+        var buf = [Float](repeating: 0, count: 24_000)
+        // 1.5 s: click at 0 (beat 0), click at 2 s not yet; the stop lands mid-beat.
+        buf.withUnsafeMutableBufferPointer { renderer.render(mono: $0.baseAddress!, frames: 24_000, sampleRate: 48_000) }
+        #expect(clickFrames(buf).first == 0)
+
+        renderer.reset()
+        buf.withUnsafeMutableBufferPointer { renderer.render(mono: $0.baseAddress!, frames: 512, sampleRate: 48_000) }
+        #expect(clickFrames(Array(buf[0..<512])).first == 0)
+        #expect(state.lastBeat.load(ordering: .relaxed) == 0)
+        #expect(state.beatSerial.load(ordering: .relaxed) == 1)
+    }
+
+    @Test("stopping the feeder drops the frames queued for the old run")
+    func feederStopDrains() throws {
+        let source = try #require(BusInternalSource(capacityFrames: 4096))
+        let feeder = BusInternalFeeder(source: source)
+        feeder.start(render: { mono, frames, _ in for i in 0..<frames { mono[i] = 0.1 } }, runsOnTimer: false)
+        feeder.step()
+        #expect(source.queuedFrames > 0)
+        feeder.stop()
+        #expect(source.queuedFrames == 0)
     }
 }

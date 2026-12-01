@@ -35,6 +35,11 @@ struct MasterEQPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { masterEQ = audioEngine.masterEQ }
+        // Settings → Audio or a settings reset can change the master EQ while this panel is up;
+        // mirror it so the next band move does not write the stale copy back over it.
+        .onChange(of: audioEngine.masterEQ) { _, new in
+            if new != masterEQ { masterEQ = new }
+        }
     }
 
     /// Badge, title and on/off switch; the preset menu below already names the preset.

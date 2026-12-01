@@ -20,6 +20,9 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
     /// The current default output device UID (cached to avoid redundant Core Audio calls)
     private(set) var defaultDeviceUID: String?
 
+    /// Last default UID forwarded to `onDefaultDeviceChanged` (change detection only).
+    private var lastNotifiedDefaultUID: String?
+
     /// The current system output device ID (for alerts, notifications, system sounds)
     private(set) var systemDeviceID: AudioDeviceID = .unknown
 
@@ -102,6 +105,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
 
     /// Debounce task for alert volume writes (NSAppleScript is heavy — throttle during drag)
     private var alertVolumeDebounceTask: Task<Void, Never>?
+    /// osascript writes launched but not yet exited; polls must not read the old value meanwhile.
+    private var alertWritesInFlight = 0
 
     private var defaultDeviceAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyDefaultOutputDevice,
@@ -194,6 +199,27 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         return volumes[deviceID] ?? 1.0
     }
 
+    /// Volume for the media keys: the cached value, or a live read when the device has no
+    /// entry yet (hidden default, or a key press before the list refresh ran).
+    func volumeForKeys(_ deviceID: AudioDeviceID) -> Float {
+        if let cached = volumes[deviceID] { return cached }
+        switch outputVolumeBackend(for: deviceID) {
+        case .software:
+            let uid = outputDeviceUID(for: deviceID) ?? (try? deviceID.readDeviceUID())
+            return uid.flatMap { settingsManager.getSoftwareDeviceVolume(for: $0) } ?? 1.0
+        case .ddc:
+            return 0.5
+        case .hardware:
+            return clampedVolume(deviceID.readOutputVolumeScalar())
+        }
+    }
+
+    func muteForKeys(_ deviceID: AudioDeviceID) -> Bool {
+        if let cached = muteStates[deviceID] { return cached }
+        if outputVolumeBackend(for: deviceID) == .hardware { return deviceID.readMuteState() }
+        return false
+    }
+
     func refreshOutputDeviceStates() {
         readAllStates()
     }
@@ -204,13 +230,21 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         logger.debug("Starting device volume monitor")
 
         // Load persisted "follow default" state for system sounds
-        isSystemFollowingDefault = settingsManager.isSystemSoundsFollowingDefault
+        let persistedFollow = settingsManager.systemSoundsFollowChoice
+        isSystemFollowingDefault = persistedFollow ?? true
 
         // Read initial default device
         refreshDefaultDevice()
+        lastNotifiedDefaultUID = defaultDeviceUID
 
         // Read initial system device
         refreshSystemDevice()
+
+        // Never chosen: adopt the user's existing macOS choice instead of overriding it.
+        if persistedFollow == nil, defaultDeviceUID != nil, systemDeviceUID != nil {
+            isSystemFollowingDefault = (systemDeviceUID == defaultDeviceUID)
+            settingsManager.setSystemSoundsFollowDefault(isSystemFollowingDefault)
+        }
 
         // Read volumes for all devices and set up listeners
         refreshDeviceListeners()
@@ -376,6 +410,9 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
             let success = deviceID.setOutputVolumeScalar(clamped)
             if success {
                 volumes[deviceID] = clamped
+                // The HAL echo is deduped against this stored value, so notify here.
+                onVolumeChanged?(deviceID, clamped)
+                syncEmulatedMute(for: deviceID, volume: clamped)
             } else {
                 logger.warning("Failed to set volume on device \(deviceID)")
             }
@@ -386,6 +423,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
                 let ddcVolume = Int(round(clamped * 100))
                 ddcController.setVolume(for: deviceID, to: ddcVolume)
                 volumes[deviceID] = clamped
+                onVolumeChanged?(deviceID, clamped)
             } else {
                 logger.warning("Failed to set DDC volume on device \(deviceID)")
             }
@@ -430,6 +468,40 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
 
         switch outputVolumeBackend(for: deviceID) {
+        case .hardware where !deviceID.hasOutputMuteControl():
+            // No settable mute property (VirtualMainVolume only): emulate with the scalar.
+            guard let deviceUID = outputDeviceUID(for: deviceID) else {
+                logger.warning("Cannot emulate mute: missing device UID for \(deviceID)")
+                return
+            }
+            if muted {
+                let current = volumes[deviceID] ?? clampedVolume(deviceID.readOutputVolumeScalar())
+                if current > 0 {
+                    settingsManager.setSoftwareDeviceSavedVolume(for: deviceUID, to: current)
+                }
+                guard deviceID.setOutputVolumeScalar(0) else {
+                    logger.warning("Failed to emulate mute on device \(deviceID)")
+                    return
+                }
+                volumes[deviceID] = 0
+                muteStates[deviceID] = true
+                onVolumeChanged?(deviceID, 0)
+                onMuteChanged?(deviceID, true)
+            } else {
+                let current = volumes[deviceID] ?? clampedVolume(deviceID.readOutputVolumeScalar())
+                if current == 0 {
+                    let restored = settingsManager.getSoftwareDeviceSavedVolume(for: deviceUID) ?? 0.5
+                    guard deviceID.setOutputVolumeScalar(restored) else {
+                        logger.warning("Failed to emulate unmute on device \(deviceID)")
+                        return
+                    }
+                    volumes[deviceID] = restored
+                    onVolumeChanged?(deviceID, restored)
+                }
+                muteStates[deviceID] = false
+                onMuteChanged?(deviceID, false)
+            }
+
         case .hardware:
             let success = deviceID.setMuteState(muted)
             if success {
@@ -567,10 +639,14 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
     }
 
     private func handleDefaultDeviceChanged() {
-        let oldUID = defaultDeviceUID
+        // Change detection uses the last notified UID, not the cache: the post-callback
+        // re-read below moves the cache, which would swallow the echo of the engine's own
+        // override and leave its echo token pending.
+        let oldUID = lastNotifiedDefaultUID ?? defaultDeviceUID
         logger.debug("Default output device changed")
         refreshDefaultDevice()
         if let newUID = defaultDeviceUID, newUID != oldUID {
+            lastNotifiedDefaultUID = newUID
             onDefaultDeviceChanged?(newUID)
 
             // If system sounds follows default, update it too.
@@ -634,13 +710,21 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
     }
 
+    private static func liveDefaultOutputUID() -> String? {
+        guard let id = try? AudioDeviceID.readDefaultOutputDevice(), id.isValid else { return nil }
+        return try? id.readDeviceUID()
+    }
+
     private func handleSystemDeviceChanged() {
         logger.debug("System output device changed")
         refreshSystemDevice()
 
         // Detect if external change broke "follow default" state
         if isSystemFollowingDefault {
-            let stillFollowing = (systemDeviceUID == defaultDeviceUID)
+            // Compare against the live default: both outputs usually move together and the
+            // system notification can be delivered before the default one updates the cache.
+            let liveDefaultUID = Self.liveDefaultOutputUID() ?? defaultDeviceUID
+            let stillFollowing = (systemDeviceUID == liveDefaultUID)
             if !stillFollowing {
                 // External change broke "follow default" - update our state
                 isSystemFollowingDefault = false
@@ -694,7 +778,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
     /// No CoreAudio property exists for alert volume — AppleScript is the canonical API.
     /// Safe to call periodically for live sync; skip if a debounced write is pending.
     func refreshAlertVolume() {
-        guard alertVolumeDebounceTask == nil else { return }
+        guard alertVolumeDebounceTask == nil, alertWritesInFlight == 0 else { return }
 
         let script = NSAppleScript(source: "get alert volume of (get volume settings)")
         var error: NSDictionary?
@@ -736,17 +820,21 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             process.arguments = ["-e", "set volume alert volume \(pct)"]
             process.terminationHandler = { [weak self] proc in
-                if proc.terminationStatus != 0 {
-                    Task { @MainActor [weak self] in
+                let status = proc.terminationStatus
+                Task { @MainActor [weak self] in
+                    self?.alertWritesInFlight -= 1
+                    if status != 0 {
                         self?.logger.warning(
-                            "osascript exited with status \(proc.terminationStatus) setting alert volume"
+                            "osascript exited with status \(status) setting alert volume"
                         )
                     }
                 }
             }
+            self.alertWritesInFlight += 1
             do {
                 try process.run()
             } catch {
+                self.alertWritesInFlight -= 1
                 self.logger.warning("Failed to launch osascript for alert volume: \(error)")
             }
 
@@ -771,14 +859,18 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
 
         // Remove listeners for stale devices
-        let staleVolumeIDs = trackedVolumeIDs.subtracting(currentDeviceIDs)
+        // Include state keys: a device whose listener add failed has state but no listener.
+        let staleVolumeIDs = trackedVolumeIDs
+            .union(volumes.keys)
+            .union(pendingBluetoothOutputConfirmTasks.keys)
+            .subtracting(currentDeviceIDs)
         for deviceID in staleVolumeIDs {
             removeVolumeListener(for: deviceID)
             volumes.removeValue(forKey: deviceID)
             cancelBluetoothOutputConfirmation(for: deviceID)
         }
 
-        let staleMuteIDs = trackedMuteIDs.subtracting(currentDeviceIDs)
+        let staleMuteIDs = trackedMuteIDs.union(muteStates.keys).subtracting(currentDeviceIDs)
         for deviceID in staleMuteIDs {
             removeMuteListener(for: deviceID)
             muteStates.removeValue(forKey: deviceID)
@@ -872,6 +964,16 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
     }
 
+    /// No mute property: mute is emulated as scalar 0, so keep the flag in step.
+    private func syncEmulatedMute(for deviceID: AudioDeviceID, volume: Float) {
+        guard !deviceID.hasOutputMuteControl() else { return }
+        let emulatedMute = volume == 0
+        if muteStates[deviceID] != emulatedMute {
+            muteStates[deviceID] = emulatedMute
+            onMuteChanged?(deviceID, emulatedMute)
+        }
+    }
+
     private func handleVolumeChanged(for deviceID: AudioDeviceID) {
         guard deviceID.isValid else { return }
 
@@ -891,6 +993,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
 
         volumes[deviceID] = newVolume
         onVolumeChanged?(deviceID, newVolume)
+
+        syncEmulatedMute(for: deviceID, volume: newVolume)
 
         // Debounced logging: log the settled value at .info after 300ms instead of every tick
         pendingVolumeLogTasks[deviceID]?.cancel()
@@ -941,7 +1045,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
 
     private func handleMuteChanged(for deviceID: AudioDeviceID) {
         guard deviceID.isValid else { return }
-        if outputVolumeBackend(for: deviceID) == .software { return }
+        // Software and DDC own their mute state; a HAL mute notification must not override it.
+        if outputVolumeBackend(for: deviceID) != .hardware { return }
         let newMuteState = deviceID.readMuteState()
         muteStates[deviceID] = newMuteState
         onMuteChanged?(deviceID, newMuteState)
@@ -991,7 +1096,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         let volume = clampedVolume(deviceID.readOutputVolumeScalar())
         volumes[deviceID] = volume
 
-        let muted = deviceID.readMuteState()
+        // Devices with no mute property emulate mute with a zero scalar.
+        let muted = deviceID.hasOutputMuteControl() ? deviceID.readMuteState() : volume == 0
         muteStates[deviceID] = muted
 
         // Bluetooth devices may not have valid volume immediately after appearing.
@@ -1107,14 +1213,17 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
 
         // Remove listeners for stale devices
-        let staleVolumeIDs = trackedVolumeIDs.subtracting(currentDeviceIDs)
+        let staleVolumeIDs = trackedVolumeIDs
+            .union(inputVolumes.keys)
+            .union(pendingBluetoothInputConfirmTasks.keys)
+            .subtracting(currentDeviceIDs)
         for deviceID in staleVolumeIDs {
             removeInputVolumeListener(for: deviceID)
             inputVolumes.removeValue(forKey: deviceID)
             cancelBluetoothInputConfirmation(for: deviceID)
         }
 
-        let staleMuteIDs = trackedMuteIDs.subtracting(currentDeviceIDs)
+        let staleMuteIDs = trackedMuteIDs.union(inputMuteStates.keys).subtracting(currentDeviceIDs)
         for deviceID in staleMuteIDs {
             removeInputMuteListener(for: deviceID)
             inputMuteStates.removeValue(forKey: deviceID)
@@ -1269,8 +1378,14 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
             guard let self, !Task.isCancelled, self.volumes.keys.contains(deviceID) else { return }
             let confirmedVolume = self.clampedVolume(deviceID.readOutputVolumeScalar())
             let confirmedMute = deviceID.readMuteState()
+            let oldVolume = self.volumes[deviceID]
+            let oldMute = self.muteStates[deviceID]
             self.volumes[deviceID] = confirmedVolume
             self.muteStates[deviceID] = confirmedMute
+            // The HAL listener dedupes against the stored value, so taps built from the
+            // placeholder read would never learn the confirmed one.
+            if oldVolume != confirmedVolume { self.onVolumeChanged?(deviceID, confirmedVolume) }
+            if oldMute != confirmedMute { self.onMuteChanged?(deviceID, confirmedMute) }
             self.logger.debug("Bluetooth device \(deviceID) confirmed volume: \(confirmedVolume), muted: \(confirmedMute)")
         }
     }

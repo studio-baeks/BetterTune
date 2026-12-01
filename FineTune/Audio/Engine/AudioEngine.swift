@@ -50,6 +50,7 @@ final class AudioEngine {
     private var staleCleanupTask: Task<Void, Never>?  // Debounced cleanup scheduling
     private var healthMonitorTask: Task<Void, Never>?  // Periodic tap health monitor
     private var idleMonitorTask: Task<Void, Never>?  // BetterTune: idle suspension of legacy taps
+    private var processRefreshInFlight: Set<pid_t> = []  // Taps being rebuilt for a changed process list
     private var tapRecoveryCooldownUntil: [pid_t: Date] = [:]  // Prevents tap recreation thrashing
     /// BetterTune: member soloed in the active output group (alignment checks; not persisted).
     private(set) var soloedDeviceUID: String?
@@ -222,11 +223,58 @@ final class AudioEngine {
         return outputDevices.first { $0.uid != excluding && isAliveCheck($0.id) }.map { .device($0) }
     }
 
+    /// Rank for seeding the priority list: lower wins. Virtual and aggregate devices go last.
+    var deviceTransportRank: (AudioDevice) -> Int = { device in
+        AudioEngine.priorityRank(for: device.id.readTransportType())
+    }
+
+    nonisolated static let virtualPriorityRank = 9
+
+    nonisolated static func priorityRank(for transport: TransportType) -> Int {
+        switch transport {
+        case .builtIn: return 0
+        case .usb, .thunderbolt: return 1
+        case .bluetooth, .bluetoothLE: return 2
+        case .hdmi, .displayPort: return 3
+        case .airPlay: return 4
+        case .unknown: return 5
+        case .virtual, .aggregate: return virtualPriorityRank
+        }
+    }
+
+    /// Order in which unseen devices enter the priority list: the current default first (unless
+    /// virtual), then physical devices by transport, virtual and aggregate devices last. Stable
+    /// within a rank, so ties keep the monitor's name order.
+    static func seedPriorityOrder(devices: [AudioDevice], defaultUID: String?, rank: (AudioDevice) -> Int) -> [AudioDevice] {
+        let ranked = devices.enumerated().map { index, device -> (AudioDevice, Int, Int) in
+            let r = rank(device)
+            let effective = (device.uid == defaultUID && r < virtualPriorityRank) ? -1 : r
+            return (device, effective, index)
+        }
+        return ranked.sorted { ($0.1, $0.2) < ($1.1, $1.2) }.map(\.0)
+    }
+
+    /// Adds one output device to the priority list. A physical device lands above any
+    /// virtual device already listed, so a virtual driver never outranks real hardware by default.
+    private func registerOutputDeviceInPriority(_ device: AudioDevice) {
+        let isVirtual = deviceTransportRank(device) >= Self.virtualPriorityRank
+        let virtualUIDs: Set<String> = isVirtual
+            ? []
+            : Set(outputDevices.filter { deviceTransportRank($0) >= Self.virtualPriorityRank }.map(\.uid))
+        settingsManager.ensureDeviceInPriority(device.uid, aheadOf: virtualUIDs)
+    }
+
     /// Registers any output devices not yet in the priority list.
     /// Call this when devices change (not from computed properties).
     func registerNewDevicesInPriority() {
-        for device in outputDevices {
-            settingsManager.ensureDeviceInPriority(device.uid)
+        let known = Set(settingsManager.devicePriorityOrder)
+        let fresh = outputDevices.filter { !known.contains($0.uid) }
+        for device in Self.seedPriorityOrder(
+            devices: fresh,
+            defaultUID: deviceVolumeMonitor.defaultDeviceUID,
+            rank: deviceTransportRank
+        ) {
+            registerOutputDeviceInPriority(device)
         }
         for device in inputDevices {
             settingsManager.ensureInputDeviceInPriority(device.uid)
@@ -370,15 +418,7 @@ final class AudioEngine {
                 // Start device volume monitor AFTER deviceMonitor.start() populates devices
                 self.deviceVolumeMonitor.start()
 
-                self.applyEngineMode()
-                self.applyPersistedSettings()
-                self.startPerformanceSafety()
-                self.registerNewDevicesInPriority()
-                // Seed the confirmed default from whatever macOS has at startup
-                self.lastConfirmedDefaultUID = self.deviceVolumeMonitor.defaultDeviceUID
-                if manager.appSettings.lockInputDevice {
-                    self.restoreLockedInputDevice()
-                }
+                self.runStartupSequence()
             }
         }
 
@@ -406,28 +446,36 @@ final class AudioEngine {
         }
     }
 
+    /// Pushes a device's new volume into the taps (VU meter, loudness) and the lanes (software
+    /// volume, trim keyframes, loudness level). Also used after BetterTune writes a hardware
+    /// volume itself, because the HAL listener's echo is deduped and never reaches here.
+    @discardableResult
+    private func applyDeviceVolumeChange(deviceID: AudioDeviceID, newVolume: Float) -> String? {
+        guard let deviceUID = deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid else { return nil }
+        let loudnessEnabled = settingsManager.appSettings.loudnessCompensationEnabled && !performanceState.isActive
+        for (_, tap) in taps {
+            if tap.currentDeviceUID == deviceUID {
+                tap.currentDeviceVolume = newVolume
+                if tap.currentDeviceUIDs.count == 1,
+                   outputVolumeBackend(for: deviceID) == .software {
+                    tap.volume = effectiveVolume(for: tap.app.id, deviceUIDs: tap.currentDeviceUIDs)
+                }
+                tap.updateLoudnessCompensation(
+                    volume: effectiveLoudnessVolume(for: tap),
+                    enabled: loudnessEnabled
+                )
+            }
+        }
+        // BetterTune: lanes carry each member's software volume and loudness level.
+        refreshLaneSettings(containing: deviceUID)
+        return deviceUID
+    }
+
     /// Wire all event callbacks from monitors to AudioEngine handlers.
     private func wireCallbacks() {
         // Sync device volume changes to taps for VU meter accuracy
         deviceVolumeMonitor.onVolumeChanged = { [weak self] deviceID, newVolume in
-            guard let self else { return }
-            guard let deviceUID = self.deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid else { return }
-            let loudnessEnabled = self.settingsManager.appSettings.loudnessCompensationEnabled && !self.performanceState.isActive
-            for (_, tap) in self.taps {
-                if tap.currentDeviceUID == deviceUID {
-                    tap.currentDeviceVolume = newVolume
-                    if tap.currentDeviceUIDs.count == 1,
-                       self.outputVolumeBackend(for: deviceID) == .software {
-                        tap.volume = self.effectiveVolume(for: tap.app.id, deviceUIDs: tap.currentDeviceUIDs)
-                    }
-                    tap.updateLoudnessCompensation(
-                        volume: self.effectiveLoudnessVolume(for: tap),
-                        enabled: loudnessEnabled
-                    )
-                }
-            }
-            // BetterTune: lanes carry each member's software volume and loudness level.
-            self.refreshLaneSettings(containing: deviceUID)
+            guard let self, let deviceUID = self.applyDeviceVolumeChange(deviceID: deviceID, newVolume: newVolume) else { return }
             self.handleGroupVolumeChange(deviceUID: deviceUID, newVolume: newVolume)
         }
 
@@ -532,7 +580,10 @@ final class AudioEngine {
 
         // Get pinned apps that are not currently active
         let pinnedInactiveInfos = appListCoordinator.pinnedAppInfo()
-            .filter { !activeIdentifiers.contains($0.persistenceIdentifier) }
+            .filter {
+                !activeIdentifiers.contains($0.persistenceIdentifier)
+                    && !appListCoordinator.isIgnored(identifier: $0.persistenceIdentifier)
+            }
 
         // Pinned active apps (sorted alphabetically)
         let pinnedActive = activeApps
@@ -703,30 +754,42 @@ final class AudioEngine {
             processMonitor.start()
         }
         deviceMonitor.start()
-        restoreActiveOutputGroup()
-        activateTopPriorityGroup()
-        applyEngineMode()
-        applyPersistedSettings()
-        startPerformanceSafety()
-        if permission.status == .authorized, busHost == nil {
-            startHealthMonitor()
-        }
-
-        // Restore locked input device if feature is enabled
-        if settingsManager.appSettings.lockInputDevice {
-            restoreLockedInputDevice()
-        }
-
+        runStartupSequence()
         logger.info("AudioEngine started")
     }
 
-    func stop() {
+    /// Shared by the launch Task and `start()` so the two paths cannot drift. Performance
+    /// conditions are evaluated before any tap exists: our own taps would otherwise mask a
+    /// device that a DAW already holds.
+    func runStartupSequence() {
+        restoreActiveOutputGroup()
+        activateTopPriorityGroup()
+        applyEngineMode()
+        startPerformanceSafety()
+        applyPersistedSettings()
+        registerNewDevicesInPriority()
+        // Seed the confirmed default from whatever macOS has at startup (a restored group set it already)
+        if lastConfirmedDefaultUID == nil {
+            lastConfirmedDefaultUID = deviceVolumeMonitor.defaultDeviceUID
+        }
+        if permission.status == .authorized, busHost == nil {
+            startHealthMonitor()
+        }
+        if settingsManager.appSettings.lockInputDevice {
+            restoreLockedInputDevice()
+        }
+    }
+
+    var isHealthMonitorRunning: Bool { healthMonitorTask != nil }
+
+    func stop(blocking: Bool = false) {
         stopPerformanceSafety()
         stopHealthMonitor()
         processMonitor.stop()
         deviceMonitor.stop()
         for tap in taps.values {
-            tap.invalidate()
+            // At quit the process may end before queued teardown runs and leave muting aggregates.
+            if blocking { tap.invalidateBlocking(timeout: 1.5) } else { tap.invalidate() }
         }
         taps.removeAll()
         tearDownBusImmediately()
@@ -737,7 +800,7 @@ final class AudioEngine {
     /// Call from applicationWillTerminate or equivalent lifecycle hook.
     /// Note: For menu bar apps, process exit cleans up resources anyway, so this is optional.
     func shutdown() {
-        stop()  // also destroys the bus engine's taps and aggregates
+        stop(blocking: true)  // also destroys the bus engine's taps and aggregates
         deviceVolumeMonitor.stop()
         logger.info("AudioEngine shutdown complete")
     }
@@ -748,6 +811,7 @@ final class AudioEngine {
     /// Active taps are kept alive but reverted to defaults (unity volume, unmuted, flat EQ).
     func handleSettingsReset() {
         // 1. Clear persisted state
+        let wasAutoDirectInput = settingsManager.appSettings.autoDirectInputApps
         settingsManager.resetAllSettings()
         EffectsUIModel.shared(for: settingsManager).controller.closeEditorsWithoutSlots()
 
@@ -772,12 +836,27 @@ final class AudioEngine {
             tap.updateLoudnessCompensation(volume: effectiveLoudnessVolume(for: tap), enabled: false)
         }
 
-        // 6. Re-apply from clean settings (re-establishes routing to system default)
+        // 6. Reset cleared the performance lists and restored the auto-direct default:
+        // re-evaluate watchers and conditions, and release taps if auto-direct came on.
+        performanceSettingsChanged()
+        if !wasAutoDirectInput && settingsManager.appSettings.autoDirectInputApps {
+            autoDirectInputAppsChanged()
+        }
+
+        // 7. Re-apply from clean settings (re-establishes routing to system default)
         applyEngineMode()
         applyPersistedSettings()
 
+        // 7. Things the engine does not own: bus idle suspension follows the default again, and
+        // the app resets hotkeys and re-reconciles the media-key tap.
+        idleSuspensionChanged()
+        onSettingsReset?()
+
         logger.info("Settings reset: engine state synchronized")
     }
+
+    /// Fired at the end of `handleSettingsReset`; the app wires hotkey and media-key resets here.
+    var onSettingsReset: (() -> Void)?
 
     func setVolume(for app: AudioApp, to volume: Float) {
         volumeState.setVolume(for: app.id, to: volume, identifier: app.persistenceIdentifier)
@@ -1069,6 +1148,10 @@ final class AudioEngine {
         if activeOutputGroup != nil {
             clearActiveGroup(reason: .userChoseDevice)
         }
+        // HAL posts no notification for an unchanged default, so an echo registered here would
+        // never be consumed and would swallow the next genuine change.
+        let defaultWillChange = deviceMonitor.outputDevices.first(where: { $0.id == deviceID })
+            .map { $0.uid != deviceVolumeMonitor.defaultDeviceUID } ?? true
         guard deviceVolumeMonitor.setDefaultDevice(deviceID) else {
             if let uid = deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid {
                 routeFollowsDefaultApps(to: uid)
@@ -1076,8 +1159,10 @@ final class AudioEngine {
             return false
         }
         if let uid = deviceMonitor.outputDevices.first(where: { $0.id == deviceID })?.uid {
-            outputEchoTracker.increment(uid)
-            pendingDefaultOutputUID = uid
+            if defaultWillChange {
+                outputEchoTracker.increment(uid)
+                pendingDefaultOutputUID = uid
+            }
             lastConfirmedDefaultUID = uid
             routeFollowsDefaultApps(to: uid)
         }
@@ -1112,7 +1197,10 @@ final class AudioEngine {
                 }
             }
 
-            guard appDeviceRouting[app.id] != deviceUID else { return }
+            // A tap fanned out to a group can still sit on several devices while the stored
+            // route already equals this UID (the group's clock): move it too.
+            let tapOnTarget = taps[app.id].map { $0.plannedDeviceUIDs == [deviceUID] } ?? true
+            guard appDeviceRouting[app.id] != deviceUID || !tapOnTarget else { return }
             appDeviceRouting[app.id] = deviceUID
         } else {
             // "System Audio" selected - follow default
@@ -1127,7 +1215,7 @@ final class AudioEngine {
                 return
             }
             let wanted = followDefaultOutputUIDs(defaultUID: defaultUID)
-            guard appDeviceRouting[app.id] != defaultUID || taps[app.id].map({ $0.currentDeviceUIDs != wanted }) == true else { return }
+            guard appDeviceRouting[app.id] != defaultUID || taps[app.id].map({ $0.plannedDeviceUIDs != wanted }) == true else { return }
             appDeviceRouting[app.id] = defaultUID
         }
 
@@ -1174,11 +1262,20 @@ final class AudioEngine {
         let previousMode = volumeState.getDeviceSelectionMode(for: app.id)
         volumeState.setDeviceSelectionMode(for: app.id, to: mode, identifier: app.persistenceIdentifier)
         defer { busSync() }
+        if mode == .multi { stopFollowingDefaultForMulti(app) }
 
         guard previousMode != mode else { return }
 
         Task {
             await updateTapForCurrentMode(for: app)
+        }
+    }
+
+    /// A multi-device app keeps its own device set: a later default change must not collapse it.
+    private func stopFollowingDefaultForMulti(_ app: AudioApp) {
+        guard followsDefault.remove(app.id) != nil else { return }
+        if let uid = appDeviceRouting[app.id] {
+            settingsManager.setDeviceRouting(for: app.persistenceIdentifier, deviceUID: uid)
         }
     }
 
@@ -1193,6 +1290,8 @@ final class AudioEngine {
         let previousUIDs = volumeState.getSelectedDeviceUIDs(for: app.id)
         volumeState.setSelectedDeviceUIDs(for: app.id, to: uids, identifier: app.persistenceIdentifier)
         defer { busSync() }
+
+        if getDeviceSelectionMode(for: app) == .multi { stopFollowingDefaultForMulti(app) }
 
         guard previousUIDs != uids,
               getDeviceSelectionMode(for: app) == .multi else { return }
@@ -1231,7 +1330,7 @@ final class AudioEngine {
         // Update or create tap with the device set
         if let tap = taps[app.id] {
             // Tap exists - update devices
-            if tap.currentDeviceUIDs != deviceUIDs {
+            if tap.plannedDeviceUIDs != deviceUIDs {
                 do {
                     let preferredTapSourceUID = preferredTapSourceDeviceUID(forOutputUIDs: deviceUIDs, isFollowsDefault: followsDefault.contains(app.id))
                     prepareLanes(tap, deviceUIDs: deviceUIDs)
@@ -1306,6 +1405,18 @@ final class AudioEngine {
         }
 
         for app in apps {
+            // A helper process that started audio after the tap was built is not in the tap's
+            // process list: rebuild the tap so it is captured too.
+            if appliedPIDs.contains(app.id), let tap = taps[app.id],
+               tap.app.processObjectIDs != app.processObjectIDs, !processRefreshInFlight.contains(app.id) {
+                processRefreshInFlight.insert(app.id)
+                let pid = app.id
+                Task { @MainActor in
+                    await self.recreateTap(for: pid)
+                    self.processRefreshInFlight.remove(pid)
+                }
+                continue
+            }
             guard !appliedPIDs.contains(app.id) else { continue }
             guard !settingsManager.isIgnored(app.persistenceIdentifier) else { continue }
             guard !isAutoDirect(app) else { continue }  // BetterTune: PS-4
@@ -1384,7 +1495,7 @@ final class AudioEngine {
             // If a tap already exists but is on the wrong device (e.g., app reappeared
             // after the default changed while it was absent), switch it.
             let wantedUIDs = followsDefault.contains(app.id) ? followDefaultOutputUIDs(defaultUID: deviceUID) : [deviceUID]
-            if let existingTap = taps[app.id], existingTap.currentDeviceUIDs != wantedUIDs {
+            if let existingTap = taps[app.id], existingTap.plannedDeviceUIDs != wantedUIDs {
                 let preferredSource = preferredTapSourceDeviceUID(forOutputUIDs: wantedUIDs, isFollowsDefault: followsDefault.contains(app.id))
                 prepareLanes(existingTap, deviceUIDs: wantedUIDs)
                 Task {
@@ -1538,6 +1649,8 @@ final class AudioEngine {
     /// Early-exits if all apps are already routed to the target (avoids unnecessary tap switches).
     private func routeFollowsDefaultApps(to targetUID: String, sourceDeviceDead: Bool = false) {
         defer { busSync() }
+        // Alerts join or leave the group's fan-out with the group itself.
+        defer { syncAlertTap() }
         // BetterTune: following anything other than the active group's clock device means the
         // user (or macOS, or priority fallback) moved away from the group — turn it off. This is
         // the single place that enforces GR-2/GR-8, so every default change path agrees.
@@ -1547,7 +1660,7 @@ final class AudioEngine {
 
         let targetUIDs = followDefaultOutputUIDs(defaultUID: targetUID)
         let routingChanged = !followsDefault.allSatisfy({ appDeviceRouting[$0] == targetUID })
-        let devicesChanged = followsDefault.contains { taps[$0].map { $0.currentDeviceUIDs != targetUIDs } ?? false }
+        let devicesChanged = followsDefault.contains { taps[$0].map { $0.plannedDeviceUIDs != targetUIDs } ?? false }
         guard routingChanged || devicesChanged else { return }
 
         for pid in followsDefault {
@@ -1555,9 +1668,10 @@ final class AudioEngine {
         }
 
         var tapsToSwitch: [(app: AudioApp, tap: any ProcessTapControlling)] = []
-        for app in tapApps {
-            guard followsDefault.contains(app.id), let tap = taps[app.id], tap.currentDeviceUIDs != targetUIDs else { continue }
-            tapsToSwitch.append((app, tap))
+        // Walk the taps, not the running-app list: a paused app keeps its tap for a grace period.
+        for pid in followsDefault {
+            guard let tap = taps[pid], tap.plannedDeviceUIDs != targetUIDs else { continue }
+            tapsToSwitch.append((tap.app, tap))
         }
         guard !tapsToSwitch.isEmpty else { return }
 
@@ -1580,7 +1694,7 @@ final class AudioEngine {
 
     /// Called when device disappears - updates routing and switches taps immediately
     private func handleDeviceDisconnected(_ deviceUID: String, name deviceName: String) {
-        defer { refreshPerformanceWatchers() }
+        defer { refreshPerformanceWatchers(); evaluatePerformanceConditions() }
         defer { busSync() }
         // Clean up alive watcher — use UID lookup since device is already removed from monitor
         removeAliveWatcher(forUID: deviceUID)
@@ -1604,6 +1718,14 @@ final class AudioEngine {
             excluding: deviceUID,
             isAlive: isAliveCheck
         )
+
+        // A device that is not the default left: displaced apps join the output the user is on,
+        // not the top of the priority list (which the default may legitimately differ from).
+        let displacedTargetUID: String? = {
+            guard !wasDefaultOutput, let current = deviceVolumeMonitor.defaultDeviceUID, current != deviceUID,
+                  let device = deviceMonitor.device(for: current), isAliveCheck(device.id) else { return nil }
+            return current
+        }()
 
         var affectedApps: [AudioApp] = []
         var singleModeTapsToSwitch: [(tap: any ProcessTapControlling, fallbackUID: String)] = []
@@ -1636,12 +1758,12 @@ final class AudioEngine {
             }
 
             // Single-device mode (or multi-mode with no remaining devices): switch to fallback
-            if let fallback = fallbackDevice {
-                appDeviceRouting[app.id] = fallback.uid
+            if let fallbackUID = displacedTargetUID ?? fallbackDevice?.uid {
+                appDeviceRouting[app.id] = fallbackUID
                 // Set to follow default in-memory (UI shows "System Audio")
                 // Don't persist - original device preference stays in settings for reconnection
                 followsDefault.insert(app.id)
-                singleModeTapsToSwitch.append((tap: tap, fallbackUID: fallback.uid))
+                singleModeTapsToSwitch.append((tap: tap, fallbackUID: fallbackUID))
             } else {
                 logger.error("No fallback device available for \(app.name)")
             }
@@ -1653,9 +1775,11 @@ final class AudioEngine {
                 // Handle single-mode switches — source device is dead, skip crossfade
                 for (tap, fallbackUID) in singleModeTapsToSwitch {
                     do {
-                        let preferredTapSourceUID = self.preferredTapSourceDeviceUID(forOutputUIDs: [fallbackUID], isFollowsDefault: true)
-                        try await tap.switchDevice(to: fallbackUID, preferredTapSourceDeviceUID: preferredTapSourceUID, sourceDeviceDead: true)
-                        self.applyTapOutputState(to: tap, for: tap.app.id, deviceUIDs: [fallbackUID])
+                        // On the default, a group anchored there keeps the app on every member.
+                        let targetUIDs = displacedTargetUID != nil ? self.followDefaultOutputUIDs(defaultUID: fallbackUID) : [fallbackUID]
+                        let preferredTapSourceUID = self.preferredTapSourceDeviceUID(forOutputUIDs: targetUIDs, isFollowsDefault: true)
+                        try await tap.updateDevices(to: targetUIDs, preferredTapSourceDeviceUID: preferredTapSourceUID, sourceDeviceDead: true)
+                        self.applyTapOutputState(to: tap, for: tap.app.id, deviceUIDs: targetUIDs)
                         self.applyAutoEQToTap(tap)
                     } catch {
                         self.logger.error("Failed to switch \(tap.app.name) to fallback: \(error.localizedDescription)")
@@ -1694,10 +1818,17 @@ final class AudioEngine {
 
     /// Called when a device appears - switches pinned apps back to their preferred device
     private func handleDeviceConnected(_ deviceUID: String, name deviceName: String) {
-        defer { refreshPerformanceWatchers() }
+        defer { refreshPerformanceWatchers(); evaluatePerformanceConditions() }
         defer { busSync() }
+        // DeviceVolumeMonitor only learns the new device on a later main-actor turn; sync its
+        // state now so taps and lanes built below don't fall back to a gain of 1.0.
+        deviceVolumeMonitor.refreshOutputDeviceStates()
         // Register newly connected device in priority list
-        settingsManager.ensureDeviceInPriority(deviceUID)
+        if let device = deviceMonitor.device(for: deviceUID) {
+            registerOutputDeviceInPriority(device)
+        } else {
+            settingsManager.ensureDeviceInPriority(deviceUID)
+        }
 
         var affectedApps: [AudioApp] = []
         var tapsToSwitch: [any ProcessTapControlling] = []
@@ -1818,6 +1949,12 @@ final class AudioEngine {
             // macOS already auto-switched to the lower-priority device — restore
             // what the user was on (not highest priority — they may have chosen a mid-priority device)
             restoreConfirmedDefault()
+        } else if isNewDeviceHigherPriority, deviceUID == currentDefault,
+                  let device = deviceMonitor.device(for: deviceUID), isAliveCheck(device.id) {
+            // The default moved here before the device list knew the device, so the default-change
+            // handler deferred and nothing routed the follow-default apps.
+            lastConfirmedDefaultUID = deviceUID
+            routeFollowsDefaultApps(to: deviceUID)
         }
 
         // Cancel any existing PENDING_AUTOSWITCH before entering a new one.
@@ -1914,8 +2051,8 @@ final class AudioEngine {
 
     private func showReconnectNotification(deviceName: String, affectedApps: [AudioApp]) {
         let content = UNMutableNotificationContent()
-        content.title = "Audio Device Reconnected"
-        content.body = "\"\(deviceName)\" is back. \(affectedApps.count) app(s) switched back."
+        content.title = String(localized: "Audio Device Reconnected")
+        content.body = String(localized: "\"\(deviceName)\" is back. \(affectedApps.count) apps switched back.")
         content.sound = nil
 
         let request = UNNotificationRequest(
@@ -1933,8 +2070,8 @@ final class AudioEngine {
 
     private func showDisconnectNotification(deviceName: String, fallbackName: String, affectedApps: [AudioApp]) {
         let content = UNMutableNotificationContent()
-        content.title = "Audio Device Disconnected"
-        content.body = "\"\(deviceName)\" disconnected. \(affectedApps.count) app(s) switched to \(fallbackName)"
+        content.title = String(localized: "Audio Device Disconnected")
+        content.body = String(localized: "\"\(deviceName)\" disconnected. \(affectedApps.count) apps switched to \(fallbackName)")
         content.sound = nil
 
         let request = UNNotificationRequest(
@@ -2040,7 +2177,7 @@ final class AudioEngine {
 
             let affectedApps = apps.filter { followsDefault.contains($0.id) }
             if !affectedApps.isEmpty {
-                let deviceName = deviceMonitor.device(for: newDefaultUID)?.name ?? "Default Output"
+                let deviceName = deviceMonitor.device(for: newDefaultUID)?.name ?? String(localized: "Default Output")
                 logger.info("Default changed to \(deviceName), \(affectedApps.count) app(s) following")
                 if settingsManager.appSettings.showDeviceDisconnectAlerts {
                     showDefaultChangedNotification(newDeviceName: deviceName, affectedApps: affectedApps)
@@ -2051,8 +2188,8 @@ final class AudioEngine {
 
     private func showDefaultChangedNotification(newDeviceName: String, affectedApps: [AudioApp]) {
         let content = UNMutableNotificationContent()
-        content.title = "Default Audio Device Changed"
-        content.body = "\(affectedApps.count) app(s) switched to \"\(newDeviceName)\""
+        content.title = String(localized: "Default Audio Device Changed")
+        content.body = String(localized: "\(affectedApps.count) apps switched to \"\(newDeviceName)\"")
         content.sound = nil
 
         let request = UNNotificationRequest(
@@ -2090,18 +2227,22 @@ final class AudioEngine {
         // Cancel cleanup for PIDs that reappeared — but only if bundleID matches.
         // PID reuse by a different app should not rescue the old tap.
 
+        var needsReapply = false
         for pid in activePIDs {
-            guard let task = pendingCleanup[pid] else { continue }
-
-            let reappearedApp = tapApps.first { $0.id == pid }
-            let existingTap = taps[pid]
-
-            if let reappearedApp, let existingTap,
+            if let reappearedApp = tapApps.first(where: { $0.id == pid }), let existingTap = taps[pid],
                reappearedApp.bundleID != existingTap.app.bundleID {
-                // PID was reused by a different app — let the old tap be destroyed
-                logger.debug("PID \(pid) reused by different app (\(reappearedApp.bundleID ?? "nil") vs \(existingTap.app.bundleID ?? "nil")), not cancelling cleanup")
+                // PID was reused by a different app: the old tap serves a dead process. Release it
+                // now (a pending grace-period task would otherwise see the pid alive and leave it).
+                logger.debug("PID \(pid) reused by different app (\(reappearedApp.bundleID ?? "nil") vs \(existingTap.app.bundleID ?? "nil")), releasing the old tap")
+                pendingCleanup.removeValue(forKey: pid)?.cancel()
+                taps.removeValue(forKey: pid)?.invalidate()
+                appDeviceRouting.removeValue(forKey: pid)
+                followsDefault.remove(pid)
+                appliedPIDs.remove(pid)
+                needsReapply = true
                 continue
             }
+            guard let task = pendingCleanup[pid] else { continue }
 
             pendingCleanup.removeValue(forKey: pid)
             task.cancel()
@@ -2146,6 +2287,7 @@ final class AudioEngine {
         appliedPIDs = appliedPIDs.intersection(pidsToKeep)
         followsDefault = followsDefault.intersection(pidsToKeep)
         volumeState.cleanup(keeping: pidsToKeep)
+        if needsReapply { applyPersistedSettings() }
     }
 
     /// Debounced stale tap cleanup — coalesces rapid app-list changes into a single cleanup pass.
@@ -2267,8 +2409,19 @@ final class AudioEngine {
     /// to prevent orphaned IO procs from accumulating (issue #176).
     private func recreateTap(for pid: pid_t) async {
         guard let oldTap = taps.removeValue(forKey: pid) else { return }
-        let deviceUIDs = oldTap.currentDeviceUIDs
+        var deviceUIDs = oldTap.currentDeviceUIDs
         await oldTap.invalidateAsync()
+
+        // Routing may have moved during the teardown (the pid had no tap, so nothing switched it).
+        if followsDefault.contains(pid), let defaultUID = deviceVolumeMonitor.defaultDeviceUID {
+            deviceUIDs = followDefaultOutputUIDs(defaultUID: defaultUID)
+        } else {
+            deviceUIDs = deviceUIDs.filter { deviceMonitor.device(for: $0) != nil }
+        }
+        guard !deviceUIDs.isEmpty else {
+            appliedPIDs.remove(pid)
+            return
+        }
 
         // Set cooldown to prevent thrashing
         tapRecoveryCooldownUntil[pid] = Date().addingTimeInterval(20)
@@ -2438,8 +2591,14 @@ final class AudioEngine {
     /// clock through the macOS volume keys, moves all of them. Level differences between
     /// devices are the members' trims.
     private var groupVolumeAnchorUID: String?
+    /// Last group turned on this session, so the toggle shortcut re-enables it even when the
+    /// group was switched through the popup or a URL.
+    private(set) var lastActiveOutputGroupID: UUID?
     /// Volumes BetterTune just wrote, so their listener echoes are not taken as user moves.
-    private var pendingGroupVolumeEchoes: [String: Float] = [:]
+    /// Entries expire: a hardware write whose listener echo is deduped never consumes its
+    /// entry, and a stale one must not swallow a real external change later.
+    private var pendingGroupVolumeEchoes: [String: (volume: Float, at: TimeInterval)] = [:]
+    private static let groupVolumeEchoWindow: TimeInterval = 0.5
     private var isMirroringGroupVolume = false
 
     /// Called when a group turns on or its members change: links the members and aligns
@@ -2488,8 +2647,9 @@ final class AudioEngine {
         guard let clockID = groupClockDeviceID(), let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else { return }
         if groupVolumeAnchorUID == nil { groupVolumeAnchorUID = clock }
         let clamped = min(max(value, 0), 1)
-        pendingGroupVolumeEchoes[clock] = clamped
+        pendingGroupVolumeEchoes[clock] = (clamped, ProcessInfo.processInfo.systemUptime)
         deviceVolumeMonitor.setVolume(for: clockID, to: clamped)
+        applyDeviceVolumeChange(deviceID: clockID, newVolume: deviceVolumeMonitor.volumes[clockID] ?? clamped)
         syncGroupVolume(to: clamped, except: clock)
     }
 
@@ -2498,6 +2658,20 @@ final class AudioEngine {
         if groupVolumeAnchorUID == nil { groupVolumeAnchorUID = clock }
         deviceVolumeMonitor.setMute(for: clockID, to: muted)
         mirrorGroupMuteChange(deviceUID: clock, isMuted: muted)
+    }
+
+    /// Keyboard volume step (signed `delta`) on the engaged group, in the app-slider scale the group row
+    /// shows. Moves the members' hardware volume, never the software master.
+    func stepGroupVolume(direction: Int, delta: Double) {
+        let tier = groupVolumeBackend
+        let shown = VolumeMapping.sliderToGain(VolumeMapping.sliderFraction(forSystemGain: groupVolume, tier: tier))
+        let step = VolumeMapping.stepAppGain(currentGain: shown, currentMute: isGroupMuted, direction: direction, delta: delta)
+        if let mute = step.mute { setGroupMuted(mute) }
+        setGroupVolume(VolumeMapping.systemGain(forSliderFraction: VolumeMapping.gainToSlider(step.gain), tier: tier))
+    }
+
+    func toggleGroupMute() {
+        setGroupMuted(!isGroupMuted)
     }
 
     private func groupMemberUIDs() -> [String] {
@@ -2511,8 +2685,9 @@ final class AudioEngine {
         for uid in groupMemberUIDs() where uid != source {
             guard let device = deviceMonitor.device(for: uid) else { continue }
             guard abs((deviceVolumeMonitor.volumes[device.id] ?? -1) - volume) > 0.0005 else { continue }
-            pendingGroupVolumeEchoes[uid] = volume
+            pendingGroupVolumeEchoes[uid] = (volume, ProcessInfo.processInfo.systemUptime)
             deviceVolumeMonitor.setVolume(for: device.id, to: volume)
+            applyDeviceVolumeChange(deviceID: device.id, newVolume: deviceVolumeMonitor.volumes[device.id] ?? volume)
         }
     }
 
@@ -2523,7 +2698,9 @@ final class AudioEngine {
             return
         }
         guard isOutputGroupEngaged else { return }
-        if let echo = pendingGroupVolumeEchoes.removeValue(forKey: deviceUID), abs(echo - newVolume) < 0.02 { return }
+        if let echo = pendingGroupVolumeEchoes.removeValue(forKey: deviceUID),
+           abs(echo.volume - newVolume) < 0.02,
+           ProcessInfo.processInfo.systemUptime - echo.at < Self.groupVolumeEchoWindow { return }
         if groupVolumeAnchorUID == nil, let group = activeOutputGroup { groupVolumeAnchorUID = resolvedClockUID(for: group) }
         guard groupMemberUIDs().contains(deviceUID) else { return }
         syncGroupVolume(to: newVolume, except: deviceUID)
@@ -2553,6 +2730,7 @@ final class AudioEngine {
             return false
         }
         settingsManager.setActiveOutputGroupID(id)
+        lastActiveOutputGroupID = id
         soloedDeviceUID = nil
         if deviceVolumeMonitor.defaultDeviceUID != clock {
             if deviceVolumeMonitor.setDefaultDevice(clockDevice.id) {
@@ -2565,7 +2743,7 @@ final class AudioEngine {
         refreshFollowDefaultVolumes()
         resetGroupVolumeBaseline()
         logger.info("Output group on: \(group.name, privacy: .public) (\(group.members.count) devices)")
-        showGroupNotification(title: "Output Group On", body: "Playing on \(group.members.count) devices in \"\(group.name)\"")
+        showGroupNotification(title: String(localized: "Output Group On"), body: String(localized: "Playing on \(group.members.count) devices in \"\(group.name)\""))
         return true
     }
 
@@ -2608,9 +2786,9 @@ final class AudioEngine {
         case .userTurnedOff, .userChoseDevice, .deleted:
             break
         case .defaultMoved:
-            showGroupNotification(title: "Output Group Off", body: "\"\(group.name)\" turned off because the output device changed")
+            showGroupNotification(title: String(localized: "Output Group Off"), body: String(localized: "\"\(group.name)\" turned off because the output device changed"))
         case .memberLost, .unavailable:
-            showGroupNotification(title: "Output Group Off", body: "\"\(group.name)\" turned off because a device disconnected")
+            showGroupNotification(title: String(localized: "Output Group Off"), body: String(localized: "\"\(group.name)\" turned off because a device disconnected"))
         }
         // Follow-default taps lose the master gain once the group disengages.
         Task { @MainActor [weak self] in self?.refreshFollowDefaultVolumes() }
@@ -2672,6 +2850,7 @@ final class AudioEngine {
     }
 
     func saveOutputGroup(_ group: OutputGroup) {
+        defer { syncAlertTap() }  // the "include system sounds" choice may have changed
         var group = group
         // A new group with no delays set starts aligned by what the devices report
         // (built-in speakers vs. the headphone jack differ by ~19 ms on a MacBook Air).
@@ -2700,6 +2879,8 @@ final class AudioEngine {
             }
             lastConfirmedDefaultUID = clock
             routeFollowsDefaultApps(to: clock)
+            // A new clock or member must join the shared hardware volume link.
+            resetGroupVolumeBaseline()
         } else {
             clearActiveGroup(reason: .unavailable)
             if let current = deviceVolumeMonitor.defaultDeviceUID { routeFollowsDefaultApps(to: current) }
@@ -2844,8 +3025,11 @@ final class AudioEngine {
         return settingsManager.outputGroups.first { Set($0.memberUIDs.filter(isDeviceConnected)) == set }
     }
 
-    func laneSettingsMap(for pid: pid_t, deviceUIDs: [String]) -> [String: LaneSettings] {
-        let group = laneGroup(for: pid, deviceUIDs: deviceUIDs)
+    /// `group` names the group explicitly (test tones); without it the group is inferred from
+    /// the tap, which is ambiguous when saved groups share a device set.
+    func laneSettingsMap(for pid: pid_t, deviceUIDs: [String], group explicit: OutputGroup? = nil) -> [String: LaneSettings] {
+        let group = explicit.flatMap { given in settingsManager.outputGroup(id: given.id) ?? given }
+            ?? laneGroup(for: pid, deviceUIDs: deviceUIDs)
         let isActiveGroup = group != nil && group?.id == settingsManager.activeOutputGroupID
         let appVolume = volumeState.getVolume(for: pid)
         let master: Float = (followsDefault.contains(pid) && isActiveGroup) ? groupMasterGain : 1
@@ -2964,7 +3148,7 @@ final class AudioEngine {
         resetGroupVolumeBaseline()
         outcome.groupKeptDefault = true
         if soloedDeviceUID == deviceUID { soloedDeviceUID = nil }
-        showGroupNotification(title: "Output Group", body: "\"\(deviceName)\" left \"\(group.name)\". Still playing on the other devices.")
+        showGroupNotification(title: String(localized: "Output Group"), body: String(localized: "\"\(deviceName)\" left \"\(group.name)\". Still playing on the other devices."))
         return outcome
     }
 
@@ -2980,7 +3164,7 @@ final class AudioEngine {
             lastConfirmedDefaultUID = clock
             routeFollowsDefaultApps(to: clock)
             resetGroupVolumeBaseline()
-            showGroupNotification(title: "Output Group", body: "\"\(deviceName)\" joined \"\(group.name)\"")
+            showGroupNotification(title: String(localized: "Output Group"), body: String(localized: "\"\(deviceName)\" joined \"\(group.name)\""))
             return true
         }
         // Priority order decides: when the top entry is a group that the new device completes,
@@ -3190,7 +3374,8 @@ final class AudioEngine {
         )
 
         // If the disconnected device was the default input, override to priority fallback
-        if wasDefaultInput {
+        // With the lock off, macOS picks the new default input itself.
+        if wasDefaultInput && settingsManager.appSettings.lockInputDevice {
             reEvaluateInputDefault(excluding: deviceUID)
         }
 
@@ -3223,7 +3408,7 @@ extension AudioEngine {
 
     /// True when BetterTune may create a tap for `app` right now.
     fileprivate func canTap(_ app: AudioApp) -> Bool {
-        !isAutoDirect(app) && legacyTapsAllowed(for: app.id)
+        !settingsManager.isIgnored(app.persistenceIdentifier) && !isAutoDirect(app) && legacyTapsAllowed(for: app.id)
     }
 
     // MARK: Direct list (PS-3)
@@ -3341,6 +3526,9 @@ extension AudioEngine {
     }
 
     func togglePerformanceMode() {
+        // An auto condition (DAW running, device in use) holds the mode on: a click must not latch
+        // manual, which would keep it on after the condition clears.
+        if performanceState.isActive, !performanceState.manual { return }
         setPerformanceMode(!performanceState.manual)
     }
 
@@ -3376,13 +3564,16 @@ extension AudioEngine {
     /// of continuous quiet so a DAW restarting its audio engine does not flap taps on and off.
     fileprivate func evaluatePerformanceConditions(applyExitImmediately: Bool = false) {
         let configured = settingsManager.appSettings
-        let ownDevices = Set(taps.values.flatMap(\.currentDeviceUIDs))
         let devices = PerformanceModeState.externallyUsedDevices(
             configured: configured.performanceModeAutoDeviceUIDs,
             isRunningSomewhere: { [performanceSource, deviceMonitor] uid in
-                deviceMonitor.device(for: uid).map { performanceSource.isRunningSomewhere(deviceID: $0.id) } ?? false
+                deviceMonitor.device(for: uid).map {
+                    performanceSource.externalClientRunning(deviceID: $0.id, bundleIDs: Set(configured.performanceModeAutoBundleIDs))
+                } ?? false
             },
-            usedByOwnTaps: ownDevices.union(busHost?.liveDeviceUIDs ?? [])
+            // The per-process check already ignores BetterTune and plain output apps, so own
+            // taps no longer hide the device (and protected devices no longer latch it on).
+            usedByOwnTaps: []
         )
         let bundles = PerformanceModeState.runningConfiguredBundles(
             configured: configured.performanceModeAutoBundleIDs,
@@ -3477,20 +3668,20 @@ extension AudioEngine {
 
     private func notifyPerformanceMode(entered: Bool) {
         guard settingsManager.appSettings.showDeviceDisconnectAlerts else { return }
-        let title = entered ? "Performance Mode On" : "Performance Mode Off"
+        let title = entered ? String(localized: "Performance Mode On") : String(localized: "Performance Mode Off")
         let body: String
         if !entered {
-            body = "Tone processing is back on."
+            body = String(localized: "Tone processing is back on.")
         } else if performanceState.manual {
-            body = "Input apps play directly; tone processing is off."
+            body = String(localized: "Input apps play directly; tone processing is off.")
         } else if let uid = performanceState.autoDeviceUIDs.sorted().first {
             let name = deviceMonitor.device(for: uid)?.name ?? uid
-            body = "\"\(name)\" is in use by another app. Tone processing is off."
+            body = String(localized: "\"\(name)\" is in use by another app. Tone processing is off.")
         } else if let bundleID = performanceState.autoBundleIDs.sorted().first {
             let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName ?? bundleID
-            body = "\(name) is running. Tone processing is off."
+            body = String(localized: "\(name) is running. Tone processing is off.")
         } else {
-            body = "Tone processing is off."
+            body = String(localized: "Tone processing is off.")
         }
         if let performanceNotifier {
             performanceNotifier(title, body)

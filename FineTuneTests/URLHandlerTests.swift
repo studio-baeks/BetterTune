@@ -119,6 +119,7 @@ final class MockURLEngine: URLHandlerEngine {
         return systemDevices.contains(deviceUID)
     }
     func setSystemOutputToPriorityDefault() -> Bool { priorityDefaultCalls += 1; return true }
+    func isOutputDeviceConnected(uid: String) -> Bool { systemDevices.contains(uid) }
 }
 
 @Suite("URLHandler")
@@ -241,6 +242,32 @@ struct URLHandlerTests {
         open(h, "bettertune://reset")
         #expect(e.volumes["com.a"] == 1)
         #expect(e.mutes["com.a"] == false)
+    }
+
+    @Test("set-device ignores an empty or unknown device UID")
+    func setDeviceRejectsUnknown() {
+        let (h, e) = make(apps: [app("com.a")])
+        open(h, "bettertune://set-device?app=com.a&device=ghost")
+        open(h, "bettertune://set-device?app=com.a&device=")
+        #expect(e.devices["com.a"] == nil)
+    }
+
+    @Test("reset drops boost for active, inactive and all-apps resets")
+    func resetClearsBoost() {
+        let (h, e) = make(apps: [app("com.a")])
+        open(h, "bettertune://set-volumes?app=com.a&volume=400")
+        #expect(e.boosts["com.a"] == .x4)
+        open(h, "bettertune://reset?app=com.a")
+        #expect(e.boosts["com.a"] == .x1)
+
+        open(h, "bettertune://set-volumes?app=com.a&volume=400")
+        open(h, "bettertune://reset")
+        #expect(e.boosts["com.a"] == .x1)
+
+        open(h, "bettertune://set-volumes?app=com.z&volume=400")
+        #expect(e.inactiveBoosts["com.z"] == .x4)
+        open(h, "bettertune://reset?app=com.z")
+        #expect(e.inactiveBoosts["com.z"] == .x1)
     }
 
     // MARK: set-output

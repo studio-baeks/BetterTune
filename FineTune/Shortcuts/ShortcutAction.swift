@@ -18,14 +18,14 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
 
     var displayName: String {
         switch self {
-        case .togglePopup: "Toggle BetterTune Popup"
-        case .targetAppVolumeUp: "App Volume Up"
-        case .targetAppVolumeDown: "App Volume Down"
-        case .targetAppMuteToggle: "App Mute"
-        case .toggleOutputGroup: "Toggle Output Group"
-        case .nextOutputGroup: "Next Output Group"
-        case .togglePerformanceMode: "Toggle Performance Mode"
-        case .toggleMetronome: "Toggle Metronome"
+        case .togglePopup: String(localized: "Toggle BetterTune Popup")
+        case .targetAppVolumeUp: String(localized: "App Volume Up")
+        case .targetAppVolumeDown: String(localized: "App Volume Down")
+        case .targetAppMuteToggle: String(localized: "App Mute")
+        case .toggleOutputGroup: String(localized: "Toggle Output Group")
+        case .nextOutputGroup: String(localized: "Next Output Group")
+        case .togglePerformanceMode: String(localized: "Toggle Performance Mode")
+        case .toggleMetronome: String(localized: "Toggle Metronome")
         }
     }
 

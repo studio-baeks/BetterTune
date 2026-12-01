@@ -62,6 +62,9 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
     /// Pre-gain currently applied. Audio thread only.
     private nonisolated(unsafe) var _preGainApplied: Float = 1.0
 
+    /// Pre-gain applied to the last rendered sample (tests).
+    var appliedPreGainForTesting: Float { _preGainApplied }
+
     /// Current target pre-gain in dB (<= 0).
     var preGainDB: Float {
         20.0 * log10f(Float(bitPattern: _preGainTargetBits.load(ordering: .relaxed)))
@@ -150,6 +153,12 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
 
     // MARK: - Pre-gain (RT-safe)
 
+    /// While bypassed the signal is at unity, so the next ramp starts from 1.0, not from
+    /// the value the ramp had when processing stopped.
+    override func bypassed() {
+        _preGainApplied = 1.0
+    }
+
     /// Apply the headroom pre-gain before the cascade. A change ramps linearly over
     /// `preGainRampFrames` so a volume step never produces a zipper click.
     override func preProcess(output: UnsafeMutablePointer<Float>, frameCount: Int) {
@@ -192,9 +201,11 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
 
     /// Fit the fixed four-section loudness topology to the ISO-derived target curve.
     static func fittedSectionGains(forPhon phon: Double, sampleRate: Double) -> [Float] {
-        let targetCurve = targetCurveDB(forPhon: phon)
+        let targetCurve = targetCurveDB(forPhon: phon, sampleRate: sampleRate)
         let basisResponses = basisResponsesDB(sampleRate: sampleRate)
-        let gramMatrix = gramMatrix(for: basisResponses)
+        // Sections at or above Nyquist are bypassed (see coefficientsForBands); fit only the rest.
+        let active = (0..<bandCount).filter { filterDefinitions[$0].frequency < sampleRate / 2.0 }
+        let gramMatrix = gramMatrix(for: basisResponses, indices: active)
 
         var sectionGains = [Double](repeating: 0.0, count: bandCount)
         for _ in 0..<fitIterationCount {
@@ -202,14 +213,14 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
             let residual = zip(targetCurve, realized).map { target, fitted in
                 target - fitted
             }
-            let rhs = basisResponses.map { basis in
+            let rhs = active.map { basisResponses[$0] }.map { basis in
                 zip(basis, residual).reduce(0.0) { partial, pair in
                     partial + pair.0 * pair.1
                 }
             }
             guard let delta = solveLinearSystem(gramMatrix, rhs: rhs) else { break }
-            for index in 0..<bandCount {
-                sectionGains[index] += delta[index]
+            for (position, index) in active.enumerated() {
+                sectionGains[index] += delta[position]
             }
         }
 
@@ -291,17 +302,21 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
         return magnitude
     }
 
-    private static func targetCurveDB(forPhon phon: Double) -> [Double] {
+    private static func targetCurveDB(forPhon phon: Double, sampleRate: Double) -> [Double] {
         let compensation = ISO226Contours.compensationGains(atPhon: phon)
-        let fitFrequencies = fitGridFrequencies()
+        let fitFrequencies = fitGridFrequencies(sampleRate: sampleRate)
         return fitFrequencies.map { frequency in
             ISO226Contours.interpolateCompensation(compensation, atFrequency: frequency)
         }
     }
 
     private static func basisResponsesDB(sampleRate: Double) -> [[Double]] {
-        let fitFrequencies = fitGridFrequencies()
+        let fitFrequencies = fitGridFrequencies(sampleRate: sampleRate)
         return filterDefinitions.map { filter in
+            // A bypassed section has no response (its RBJ coefficients are meaningless above Nyquist).
+            guard filter.frequency < sampleRate / 2.0 else {
+                return [Double](repeating: 0, count: fitFrequencies.count)
+            }
             let coefficients: [Double]
             switch filter.kind {
             case .lowShelf:
@@ -336,21 +351,22 @@ final class LoudnessCompensator: BiquadProcessor, @unchecked Sendable {
 
     private static func realizedResponseDB(sectionGains: [Double], sampleRate: Double) -> [Double] {
         let coefficients = coefficientsForBands(gains: sectionGains.map(Float.init), sampleRate: sampleRate)
-        return fitGridFrequencies().map { frequency in
+        return fitGridFrequencies(sampleRate: sampleRate).map { frequency in
             let omega = 2.0 * Double.pi * frequency / sampleRate
             return 20.0 * log10(cascadeMagnitude(coefficients: coefficients, sectionCount: bandCount, omega: omega))
         }
     }
 
-    private static func fitGridFrequencies() -> [Double] {
+    /// 20 Hz to 20 kHz, cut below Nyquist (the response above it only aliases).
+    private static func fitGridFrequencies(sampleRate: Double) -> [Double] {
         (0..<fitGridPointCount).map { index in
             20.0 * pow(20_000.0 / 20.0, Double(index) / Double(fitGridPointCount - 1))
-        }
+        }.filter { $0 < sampleRate / 2.0 }
     }
 
-    private static func gramMatrix(for basisResponses: [[Double]]) -> [[Double]] {
-        (0..<bandCount).map { row in
-            (0..<bandCount).map { column in
+    private static func gramMatrix(for basisResponses: [[Double]], indices: [Int]) -> [[Double]] {
+        indices.map { row in
+            indices.map { column in
                 zip(basisResponses[row], basisResponses[column]).reduce(0.0) { partial, pair in
                     partial + pair.0 * pair.1
                 }

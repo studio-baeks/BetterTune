@@ -252,6 +252,7 @@ private struct EditablePriority: View {
     @State private var isEditing = false
     @State private var inputText = ""
     @State private var isHovered = false
+    @State private var cursorTracker = PointingHandCursorTracker()
     @FocusState private var isFocused: Bool
     @State private var coordinator = ClickOutsideCoordinator()
     @State private var componentFrame: CGRect = .zero
@@ -312,12 +313,9 @@ private struct EditablePriority: View {
         .accessibilityLabel("Edit priority position")
         .onHover { hovering in
             isHovered = hovering
-            if hovering {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
+            cursorTracker.hoverChanged(hovering)
         }
+        .onDisappear { cursorTracker.disappeared() }
         .onChange(of: isEditing) { _, editing in
             if !editing {
                 coordinator.removeMonitors()

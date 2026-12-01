@@ -134,6 +134,8 @@ final class BusController {
         var retireAt: TimeInterval = 0
         var fadeStart: TimeInterval = 0
         var transplantToken: UInt32?
+        /// IO thread workgroup of this generation's aggregate (AU offload workers join it).
+        var workgroup: IOWorkgroup?
         var claimedInternal = false
         /// Idle suspension of this generation's IO (created lazily while the live generation
         /// is eligible; nil when the setting is off).
@@ -189,6 +191,10 @@ final class BusController {
         var attempts = 0
         var retryAt: TimeInterval = 0
         var failure: String?
+        /// Owner callback of an L4/L5 step, held until the retired live generation's taps are gone.
+        var pendingHandoff: (() -> Void)?
+        /// Teardown jobs of discarded generations that have not completed yet.
+        var teardownsPending = 0
         var generationCounter = 0
         init(id: BusID, key: BusKey) { self.id = id; self.key = key }
     }
@@ -324,6 +330,15 @@ final class BusController {
         let back = uids.intersection(lostDevices)
         guard !back.isEmpty else { return }
         lostDevices.subtract(back)
+        // A device came back: buses given up on (L4/L5 or a recorded failure) get a fresh start.
+        for bus in buses.values where (bus.failure != nil || bus.level != .healthy) && !back.isDisjoint(with: bus.key.members) {
+            bus.pendingHandoff = nil
+            bus.failure = nil
+            bus.attempts = 0
+            bus.retryAt = 0
+            bus.level = .healthy
+            bus.wanted = bus.requested
+        }
         if commitWork == nil { commitWork = scheduler.schedule(after: timing.debounce) { [weak self] in self?.commitNow() } }
     }
 
@@ -337,6 +352,10 @@ final class BusController {
             let planned = [bus.live?.plan, bus.next?.plan, bus.building?.plan]
             let affected = planned.contains { $0?.devices.contains { $0.rawValue == uid } == true }
             guard affected else { continue }
+            // A duplicate notification: the running generation already has the device's rate.
+            if bus.building == nil, bus.next == nil, let live = bus.live,
+               let id = hal.deviceID(forUID: uid), let rate = try? hal.nominalSampleRate(of: id),
+               rate == live.io.sampleRate { continue }
             bus.building?.cancelled = true
             dropNext(bus)
             if let l = bus.live {
@@ -391,7 +410,12 @@ final class BusController {
         sentinelWork?.cancel(); sentinelWork = nil
         idleWork?.cancel(); idleWork = nil
         for bus in buses.values {
-            bus.building?.cancelled = true
+            if let ticket = bus.building {
+                // Queued behind the in-flight build job, so what that job made is destroyed even
+                // when its completion never runs (quit).
+                ticket.cancelled = true
+                teardown(ticket.box)
+            }
             dropNext(bus)
             for g in [bus.live].compactMap({ $0 }) + bus.retiring { discard(g) }
             bus.live = nil; bus.next = nil; bus.building = nil; bus.retiring = []; bus.wanted = nil
@@ -421,6 +445,7 @@ final class BusController {
     /// Forgets given-up failures and tries again (new user action or a device came back).
     func retryFailed() {
         for bus in buses.values where bus.failure != nil || bus.level != .healthy {
+            bus.pendingHandoff = nil
             bus.failure = nil
             bus.attempts = 0
             bus.retryAt = 0
@@ -459,7 +484,9 @@ final class BusController {
         if t < settlingUntil {
             // Settling: apps that are not slotted yet stay in the rest tap.
             let slotted = Set(buses.values.flatMap { $0.live?.plan.slotMap.entries.map(\.identity) ?? [] })
-            input.apps.removeAll { $0.route == .followDefault && !slotted.contains($0.identity) }
+            // Direct apps stay: their pids must keep being excluded from the rest tap.
+            let exempt = input.directApps.union(input.autoDirectApps)
+            input.apps.removeAll { $0.route == .followDefault && !slotted.contains($0.identity) && !exempt.contains($0.identity) }
         }
         let result = BusPlanner.plan(input, previous: livePlans)
         lastResult = result
@@ -511,6 +538,16 @@ final class BusController {
         if live.devices != plan.devices { return true }
         if Set(live.taps.map(\.source)) != Set(plan.taps.map(\.source)) { return true }
         if let previous, previous.directApps != input.directApps || previous.autoDirectApps != input.autoDirectApps { return true }
+        // A process that joins a rest tap's exclusion list is captured by the live rest tap until the
+        // rebuild (I3: direct, rejected and slotted apps are never tapped), so it cannot wait for idle.
+        for tap in plan.taps {
+            guard case .exclude(let planned, _) = tap.scope else { continue }
+            var known = Set<BusProcessID>()
+            for old in live.taps where old.source == tap.source {
+                if case .exclude(let pids, _) = old.scope { known.formUnion(pids) }
+            }
+            if !Set(planned).isSubset(of: known) { return true }
+        }
         // A slot that disappears while its app still has processes means the app moved (route,
         // direct): that must switch together with the bus that takes it over.
         for entry in live.slotMap.entries where plan.slotMap.tapIndex(of: entry.identity) == nil {
@@ -527,6 +564,7 @@ final class BusController {
     private func recoverLevels(_ t: TimeInterval) {
         for bus in buses.values where bus.level > .healthy && bus.level < .legacy && bus.live != nil && bus.failure == nil {
             guard t - bus.levelSince >= timing.levelResetAfter else { continue }
+            if bus.level == .withoutAU, let live = bus.live { chains?.setChainsEnabled(true, core: live.core) }
             bus.level = .healthy
             bus.levelSince = t
             bus.requested = nil
@@ -569,7 +607,9 @@ final class BusController {
     private func advance(_ bus: Bus, _ t: TimeInterval) {
         for g in bus.retiring where g.phase == .retiring && t >= g.retireAt {
             let number = g.number
-            discard(g) { [weak self] errors in self?.record(.retired(bus.id, generation: number, teardownErrors: errors)) }
+            discard(g, bus: bus) { [weak self] errors in
+                self?.record(.retired(bus.id, generation: number, teardownErrors: errors))
+            }
         }
         bus.retiring.removeAll { $0.phase == .dead }
 
@@ -591,7 +631,9 @@ final class BusController {
                     if rec.kind == BusCoreMailbox.transplantDoneEvent && rec.tag == token { done = true }
                 }
             }
-            if !done && t >= n.deadline { record(.transplantTimedOut(bus.id)); done = true }
+            // The late command must not copy into a core that is about to render; if the copy
+            // already started there is nothing to cancel and the done event is imminent.
+            if !done && t >= n.deadline && n.core.cancelTransplant() { record(.transplantTimedOut(bus.id)); done = true }
             if done { beginWarmUp(bus, n, t) }
         case .warming:
             if t >= n.warmEnd && n.io.blocksRendered >= 2 {
@@ -622,7 +664,7 @@ final class BusController {
         l.box.update { $0.taps = []; $0.isStarted = false }
         l.core.setGate(0)
         releaseInternal(l)
-        discard(l)
+        discard(l, bus: bus)
         bus.live = nil
         bus.freezes.removeAll { t - $0 > timing.freezeWindow }
         bus.freezes.append(t)
@@ -795,7 +837,8 @@ final class BusController {
         }
         // A paused live generation must run before its successor is built: the transplant and
         // the crossfade both need it to render. The wake job runs ahead of the build jobs.
-        if let idle = bus.live?.idle, idle.isPaused { submit({ idle.wake() }, completion: { _ in }) }
+        // A wake while still running only bumps the epoch, which cancels a queued pause.
+        if let idle = bus.live?.idle { if idle.isPaused { submit({ idle.wake() }, completion: { _ in }) } else { idle.wake() } }
         bus.generationCounter += 1
         let ticket = BuildTicket(number: bus.generationCounter, plan: plan, batch: batch, epoch: epoch)
         bus.building = ticket
@@ -876,7 +919,7 @@ final class BusController {
                     sampleRate: a.rate, slotMap: ticket.plan.slotMap, layout: a.layout, maxDelayMs: timing.maxDelayMs,
                     internalSource: internalSource),
                 store: store)
-            core.setGate(0)
+            core.setGate(0, snap: true)
             let io = BusGenerationIO(core: core, sampleRate: a.rate)
             generationUIDs += 1
             let g = Generation(uid: generationUIDs, number: ticket.number, plan: ticket.plan, core: core, io: io, box: ticket.box, phase: .attaching)
@@ -897,7 +940,7 @@ final class BusController {
     }
 
     /// Job 2: IO proc, input stream usage (hardware inputs off), aggregate buffer size.
-    nonisolated private static func stageB(hal: any AudioHAL, box: BusResourceBox, io: BusGenerationIO, tapCount: Int, frames: UInt32) -> StageResult<Void> {
+    nonisolated private static func stageB(hal: any AudioHAL, box: BusResourceBox, io: BusGenerationIO, tapCount: Int, frames: UInt32) -> StageResult<IOWorkgroup?> {
         var step = "createIOProc"
         do {
             guard let aggregate = box.snapshot.aggregate else { throw HALError(operation: "aggregate gone", status: -4) }
@@ -910,19 +953,25 @@ final class BusController {
             }
             step = "bufferSize"
             try hal.setAggregateBufferFrameSize(frames, on: aggregate)
-            return .ok(())
+            // Read last and never fatal: a missing workgroup only means offload workers run
+            // without joining it.
+            return .ok(hal.ioWorkgroup(of: aggregate))
         } catch {
             return .failed(step: step)
         }
     }
 
-    private func finishStageB(_ bus: Bus, _ g: Generation, _ result: StageResult<Void>) {
+    private func finishStageB(_ bus: Bus, _ g: Generation, _ result: StageResult<IOWorkgroup?>) {
         guard g.phase == .attaching, bus.next === g else { return }
-        if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
+        switch result {
+        case .failed(let step): failBuild(bus, step: step, batch: g.batch); return
+        case .ok(let workgroup): g.workgroup = workgroup
+        }
         guard let chains else { continueAfterAttach(bus, g); return }
         // The generation stays in `attaching` until its plugins are loaded (or the runtime gives
         // up on them): the old generation keeps playing meanwhile.
-        chains.prepare(core: g.core, key: bus.key) { [weak self] in
+        // L3 builds the bus without AU chains: a plugin may be what keeps failing the build.
+        chains.prepare(core: g.core, key: bus.key, workgroup: g.workgroup, chainsEnabled: bus.level < .withoutAU) { [weak self] in
             self?.continueAfterAttach(bus, g)
         }
     }
@@ -932,7 +981,12 @@ final class BusController {
         let t = now()
         step: do {
             guard let old = bus.live else { break step }
-            if old.io.blocksRendered > 0, old.idle?.isPaused != true {
+            // A paused old core is copied while holding off its wake (the copy is not synchronised).
+            if old.io.blocksRendered > 0, let idle = old.idle,
+               idle.withPausedStable({ g.core.transplant(from: old.core) }) {
+                break step
+            }
+            if old.io.blocksRendered > 0 {
                 let token = UInt32(truncatingIfNeeded: g.number)
                 if g.core.requestTransplant(from: old.core, token: token) {
                     g.transplantToken = token
@@ -983,6 +1037,7 @@ final class BusController {
         guard g.phase == .starting, bus.next === g else { return }
         if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
         g.phase = .warming
+        chains?.coreDidStartRendering(g.core)
         armSentinelWatch()
         armIdleWatch()
         let io = g.io
@@ -1031,6 +1086,10 @@ final class BusController {
         case .healthy:
             break
         case .rebuild, .reduced, .withoutAU:
+            if level == .withoutAU {
+                // The generation that plays now stops using its chains too (they keep their instances).
+                for g in [bus.live, bus.next] { if let g { chains?.setChainsEnabled(false, core: g.core) } }
+            }
             bus.failure = nil
             bus.wanted = bus.requested?.degraded(to: level) ?? bus.wanted
             bus.retryAt = t + timing.retryBackoff
@@ -1038,12 +1097,39 @@ final class BusController {
             bus.failure = step
             record(.gaveUp(bus.id, step: step))
             record(.fallbackToLegacy(bus.id))
-            onFallbackToLegacy?(bus.key)
+            handOff(bus, t) { [weak self] in self?.onFallbackToLegacy?(bus.key) }
         case .direct:
             bus.failure = step
             record(.direct(bus.id))
-            onDirect?(bus.key)
+            handOff(bus, t) { [weak self] in self?.onDirect?(bus.key) }
         }
+    }
+
+    /// L4/L5 give the apps to the owner, so this bus must stop capturing them first (I6): the
+    /// build and the successor are dropped, the live generation retires, and `action` runs once
+    /// its taps are destroyed.
+    private func handOff(_ bus: Bus, _ t: TimeInterval, _ action: @escaping () -> Void) {
+        bus.building?.cancelled = true
+        dropNext(bus)
+        guard let l = bus.live else {
+            if bus.retiring.isEmpty && bus.teardownsPending == 0 { action() } else { bus.pendingHandoff = action }
+            return
+        }
+        bus.pendingHandoff = action
+        l.core.setGate(0)
+        l.phase = .retiring
+        l.retireAt = t + timing.retireDelay
+        bus.retiring.append(l)
+        bus.live = nil
+        releaseInternal(l)
+        record(.removed(bus.id))
+        kick()
+    }
+
+    private func runHandoff(_ bus: Bus) {
+        guard bus.teardownsPending == 0, bus.retiring.allSatisfy({ $0.phase == .dead }), let action = bus.pendingHandoff else { return }
+        bus.pendingHandoff = nil
+        action()
     }
 
     /// While generations run, look at the sentinel's verdicts every `sentinelCheck` seconds and
@@ -1079,6 +1165,8 @@ final class BusController {
         if l.phase != .live || bus.next != nil || bus.building != nil || !bus.retiring.isEmpty { return true }
         if bus.wanted == nil || (bus.live?.plan != bus.wanted && bus.failure == nil) { return true }
         if bus.key == internalTarget, internalSource?.isStreaming == true { return true }
+        // Let the AU and delay tails drain before the idle clock starts (capped for absurd tails).
+        if l.io.silentRunSeconds < min(tailSeconds(l), 60) { return true }
         return false
     }
 
@@ -1086,19 +1174,20 @@ final class BusController {
         let t = now()
         for bus in buses.values.sorted(by: { $0.key < $1.key }) {
             guard let l = bus.live else { continue }
-            guard idleSuspensionEnabled else { releaseIdle(l); continue }
-            if idleBlocked(bus, l) {
-                if let s = l.idle { s.resetIdleClock(); if s.isPaused { submit({ s.wake() }, completion: { _ in }) } }
-                continue
-            }
-            let s = ensureIdle(l)
-            if s.resumeFailed {
-                // The resume failed: the aggregate is stopped for good. Un-mute and rebuild.
+            if l.idle?.resumeFailed == true || (!idleSuspensionEnabled && releaseIdle(l)) {
+                // The resume failed: the aggregate is stopped for good. Un-mute and rebuild,
+                // whether or not the setting is still on.
                 for tap in l.box.snapshot.taps { try? hal.destroyTap(tap) }
                 handleFrozenLive(bus, l, t)
                 kick()
                 continue
             }
+            guard idleSuspensionEnabled else { continue }
+            if idleBlocked(bus, l) {
+                if let s = l.idle { s.resetIdleClock(); if s.isPaused { submit({ s.wake() }, completion: { _ in }) } }
+                continue
+            }
+            let s = ensureIdle(l)
             if let epoch = s.evaluate(now: t, blocked: false) {
                 submit({ s.pause(epoch: epoch) }, completion: { _ in })
             }
@@ -1140,13 +1229,17 @@ final class BusController {
     }
 
     /// Setting turned off (or the generation goes away): resume and drop the suspender.
-    private func releaseIdle(_ g: Generation) {
-        guard let s = g.idle else { return }
+    /// Returns true when the resume failed: the aggregate stays stopped and stays suspended.
+    @discardableResult
+    private func releaseIdle(_ g: Generation) -> Bool {
+        guard let s = g.idle else { return false }
         if s.isPaused { s.wake() }
+        let failed = s.resumeFailed
         s.dispose()
         idleRegistry.remove(s)
         g.idle = nil
-        g.io.setSuspended(false)
+        if !failed { g.io.setSuspended(false) }
+        return failed
     }
 
     // MARK: Internal source ownership
@@ -1172,7 +1265,7 @@ final class BusController {
     /// Releases a generation's HAL objects on the executor. `completion` gets the number of
     /// failed teardown steps. A frozen generation's box has no taps and is not marked started,
     /// so teardown neither destroys its taps twice nor stops a possibly stuck aggregate.
-    private func discard(_ g: Generation, completion: (@MainActor (Int) -> Void)? = nil) {
+    private func discard(_ g: Generation, bus: Bus? = nil, completion: (@MainActor (Int) -> Void)? = nil) {
         g.phase = .dead
         if let s = g.idle {
             s.dispose()
@@ -1186,7 +1279,14 @@ final class BusController {
         // The audio callback may still run until the IO proc is destroyed: the job keeps the
         // core, the IO and anything the core must keep alive until it is done.
         let keep: [AnyObject] = [g.core, g.io] + g.holds
-        teardown(g.box, keeping: keep, completion: completion)
+        bus?.teardownsPending += 1
+        teardown(g.box, keeping: keep, completion: { [weak self] errors in
+            completion?(errors)
+            if let bus {
+                bus.teardownsPending -= 1
+                self?.runHandoff(bus)
+            }
+        })
     }
 
     /// Drops the warming generation. When its transplant command may still be queued in the
@@ -1195,7 +1295,7 @@ final class BusController {
     private func dropNext(_ bus: Bus) {
         guard let n = bus.next else { return }
         if n.transplantToken != nil, let old = bus.live { old.holds.append(n.core) }
-        discard(n)
+        discard(n, bus: bus)
         bus.next = nil
     }
 

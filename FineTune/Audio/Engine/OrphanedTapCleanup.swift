@@ -9,12 +9,25 @@ private let logger = Logger(subsystem: "com.studiobaeks.BetterTune", category: "
 /// Orphans occur when FineTune crashes or is force-killed (`kill -9`), leaving
 /// aggregate devices with `.mutedWhenTapped` process taps that silently mute apps.
 enum OrphanedTapCleanup {
-    /// True when another BetterTune process (same bundle id, not this one) is running.
+    /// Bundle id family shared by the release and debug builds.
+    static let bundleFamilyPrefix = "com.studiobaeks.BetterTune"
+
+    /// True when a process of the BetterTune family other than `ownPID` is running. Matches by
+    /// family prefix, so a Debug build sees a running release build and vice versa.
+    static func otherInstanceRunning(
+        among apps: [(bundleID: String?, pid: pid_t, isTerminated: Bool)],
+        ownPID: pid_t
+    ) -> Bool {
+        apps.contains {
+            $0.pid != ownPID && !$0.isTerminated && ($0.bundleID?.hasPrefix(bundleFamilyPrefix) ?? false)
+        }
+    }
+
     static func otherInstanceRunning() -> Bool {
-        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
-        let me = getpid()
-        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-            .contains { $0.processIdentifier != me && !$0.isTerminated }
+        otherInstanceRunning(
+            among: NSWorkspace.shared.runningApplications.map { ($0.bundleIdentifier, $0.processIdentifier, $0.isTerminated) },
+            ownPID: getpid()
+        )
     }
 
     /// Destroys aggregate devices named "BetterTune-*" left over from a previous session.

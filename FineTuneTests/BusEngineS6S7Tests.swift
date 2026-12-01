@@ -31,6 +31,22 @@ nonisolated final class ManualBusHALExecutor: BusHALExecutor, @unchecked Sendabl
     func drain() { while runNext() {} }
 }
 
+/// Runs each job's work but keeps its main-actor completion back until told (a quit before the
+/// run loop gets to it).
+nonisolated final class WorkOnlyBusHALExecutor: BusHALExecutor, @unchecked Sendable {
+    private var jobs: [() -> Void] = []
+    private(set) var completions: [() -> Void] = []
+
+    func run<T: Sendable>(_ work: @escaping @Sendable () -> T, completion: @escaping @MainActor (T) -> Void) {
+        jobs.append { [self] in
+            let result = work()
+            completions.append { MainActor.assumeIsolated { completion(result) } }
+        }
+    }
+
+    func drain() { while !jobs.isEmpty { jobs.removeFirst()() } }
+}
+
 @MainActor
 private final class EventCollector {
     var events: [HALEvent] = []
@@ -99,6 +115,24 @@ struct BusLaneLayoutTests {
 @Suite("Bus S6: HAL events")
 @MainActor
 struct BusHALEventTests {
+    @Test("a device re-enumerated with a new object id is lost then found, with a fresh rate listener")
+    func reenumeratedDevice() {
+        let hal = SimulatedHAL(clock: SimClock())
+        hal.addDevice("spk")
+        hal.addDevice("dac")
+        let collector = EventCollector()
+        let source = BusHALEventSource(hal: hal, hop: BusHALEventSource.inline)
+        source.start { collector.events.append($0) }
+        let listeners = hal.listenerCount
+        hal.addDevice("dac")  // same uid, new object id, one list notification
+        #expect(collector.events == [.devicesLost(["dac"]), .devicesFound(["dac"])])
+        #expect(hal.listenerCount == listeners, "the stale rate listener is replaced, not leaked")
+        hal.setRate("dac", 96_000)
+        #expect(collector.events.last == .sampleRateChanged("dac"))
+        source.stop()
+        #expect(hal.listenerCount == 0)
+    }
+
     @Test("the event source reports device loss, discovery, rate and default changes, then stops")
     func eventSource() {
         let clock = SimClock()
@@ -207,6 +241,18 @@ struct BusHALExecutorTests {
         #expect(rig.controller.livePlans.count == 1)
         #expect(rig.hal.rawLevel("spk") == 0)
         #expect(rig.violations.isEmpty, "\(rig.violations)")
+    }
+
+    @Test("shutdown destroys what a build job made even when its completion never runs")
+    func shutdownWithoutCompletion() {
+        let executor = WorkOnlyBusHALExecutor()
+        let rig = BusRig(halExecutor: executor)
+        rig.setApp("music", pids: [10])
+        rig.run(1)
+        rig.controller.shutdown()
+        executor.drain()  // the quit path: queued jobs run, completions do not
+        #expect(rig.hal.liveTaps.isEmpty)
+        #expect(rig.hal.liveAggregates.isEmpty)
     }
 
     @Test("a plan change while a job is in flight is coalesced into one follow-up")
@@ -326,6 +372,22 @@ struct BusSentinelTests {
         #expect(sentinel.watchedCount == 0)
     }
 
+    @Test("a resumed generation gets a grace window for its first callback")
+    func resumeGrace() {
+        let io = BusGenerationIO(core: BusTest.makeCore(store: BusParamStore(), apps: ["a"]), sampleRate: 48_000)
+        let sentinel = BusSentinel()
+        sentinel.watch(id: 1, now: 0, taps: [], heartbeat: { io.heartbeat() }, destroyTap: { _ in })
+        var t = 0.0
+        io.setSuspended(true)
+        for _ in 0..<10 { t += 0.1; sentinel.poll(now: t) }
+        #expect(!sentinel.isFailed(1))
+        io.setSuspended(false)  // IO restarted, the first callback is slow
+        for _ in 0..<10 { t += 0.1; sentinel.poll(now: t) }
+        #expect(!sentinel.isFailed(1), "1 s after resume is still inside the grace window")
+        for _ in 0..<(BusGenerationIO.resumeGraceLooks + 5) { t += 0.1; sentinel.poll(now: t) }
+        #expect(sentinel.isFailed(1), "a generation that never calls back is still failed")
+    }
+
     @Test("the sentinel thread starts and stops")
     func thread() {
         let thread = BusSentinelThread(sentinel: BusSentinel())
@@ -431,6 +493,60 @@ struct BusLadderTests {
         rig.settle()
         #expect(rig.controller.statuses.first?.level == .healthy)
         #expect(rig.controller.livePlans.count == 1)
+    }
+
+    @Test("a device coming back revives a bus that gave up at L4")
+    func deviceFoundRevivesLegacyBus() {
+        let rig = BusRig()
+        rig.hal.failAlways("createTap")
+        rig.setApp("music", pids: [10]) { $0.configured = true }
+        rig.settle(maxSeconds: 40)
+        #expect(rig.controller.statuses.first?.level == .legacy)
+        rig.hal.clearFailures()
+        rig.controller.deviceLost("spk")
+        rig.controller.deviceFound("spk")
+        rig.settle()
+        #expect(rig.controller.statuses.first?.level == .healthy)
+        #expect(rig.controller.statuses.first?.liveGeneration != nil)
+    }
+
+    @Test("reaching L4 or L5 retires the live generation before the owner is told")
+    func legacyRetiresLive() {
+        let rig = BusRig()
+        let fallbacks = Mutable<[Int]>([])
+        let directs = Mutable<[Int]>([])
+        rig.controller.onFallbackToLegacy = { _ in fallbacks.value.append(rig.hal.liveObjectCount) }
+        rig.controller.onDirect = { _ in directs.value.append(rig.hal.liveObjectCount) }
+        rig.setApp("music", pids: [10])
+        rig.settle()
+        #expect(rig.controller.livePlans.count == 1)
+        rig.hal.failAlways("createTap")
+        rig.setApp("music") { $0.configured = true }
+        rig.run(60)
+        #expect(rig.controller.statuses.first?.level == .legacy)
+        #expect(fallbacks.value == [0], "the old taps are gone when the owner starts legacy taps")
+        #expect(rig.controller.livePlans.isEmpty)
+        #expect(rig.controller.core(for: BusKey(members: ["spk"])) == nil)
+        #expect(rig.hal.liveObjectCount == 0)
+
+        rig.controller.reportLegacyFailed(BusKey(members: ["spk"]))
+        #expect(directs.value == [0])
+    }
+
+    @Test("L4 waits for every queued teardown, not only the retiring list")
+    func legacyWaitsForQueuedTeardowns() {
+        let executor = ManualBusHALExecutor()
+        let rig = BusRig(halExecutor: executor)
+        let taps = Mutable<[Int]>([])
+        rig.controller.onFallbackToLegacy = { _ in taps.value.append(rig.hal.liveTaps.count) }
+        rig.setApp("music", pids: [10])
+        for _ in 0..<80 { rig.run(0.05); executor.drain() }
+        #expect(rig.controller.livePlans.count == 1)
+        rig.hal.failAlways("createTap")
+        rig.setApp("music") { $0.configured = true }
+        for _ in 0..<1200 { rig.run(0.05); executor.runNext() }
+        executor.drain()
+        #expect(taps.value == [0], "the owner starts after every bus tap is destroyed")
     }
 
     @Test("a group falls back to its clock device at L2 and returns to the full set after a healthy minute")

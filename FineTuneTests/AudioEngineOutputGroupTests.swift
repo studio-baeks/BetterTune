@@ -372,6 +372,42 @@ struct AudioEngineOutputGroupTests {
         #expect(abs((fix.settings.outputGroup(id: group.id)?.member(for: "spk")?.trimDB ?? 0) - -3) < 1e-3)
     }
 
+    @Test("a group volume write that reads back silently still refreshes the lanes")
+    func groupVolumeRefreshesLanesOnHardwareWrites() async {
+        let fix = GroupFixture()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.2
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: -6)
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.6
+        fix.volume.onVolumeChanged?(GroupFixture.speakers.id, 0.6)
+        fix.engine.setMemberTrim(groupID: group.id, deviceUID: "spk", db: 0)
+
+        fix.volume.silentWrites = true
+        fix.engine.setGroupVolume(0.4)
+        let gain = fix.tap?.laneSettingsUpdates.last?["spk"]?.gain ?? 0
+        #expect(abs(gain - powf(10, -3 / 20)) < 1e-3)
+        #expect(fix.tap?.currentDeviceVolume == 0.4)
+
+    }
+
+    @Test("an explicit group wins over device-set matching when groups share members")
+    func explicitGroupBeatsSetMatching() {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let first = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], autoActivate: false)
+        let second = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp", delayMs: 20)], autoActivate: false)
+        #expect(first.id != second.id)
+
+        // Set matching picks the first group; the test tone names its own.
+        #expect(fix.engine.laneSettingsMap(for: -1, deviceUIDs: ["spk", "hp"])["hp"]?.delayMs == 0)
+        #expect(fix.engine.laneSettingsMap(for: -1, deviceUIDs: ["spk", "hp"], group: second)["hp"]?.delayMs == 20)
+        // A device dropped from the layout (no stereo stream) does not make the group neutral.
+        #expect(fix.engine.laneSettingsMap(for: -1, deviceUIDs: ["hp"], group: second)["hp"]?.delayMs == 20)
+    }
+
     @Test("an ad-hoc multi-device app reuses a saved group's member settings")
     func adHocUsesSavedGroup() {
         let fix = GroupFixture()
@@ -449,6 +485,43 @@ struct AudioEngineOutputGroupTests {
         #expect(fix.volume.setMuteCalls.last?.muted == true)
     }
 
+    @Test("editing the active group's clock re-anchors the shared volume")
+    func clockChangeReanchorsVolume() async {
+        let fix = GroupFixture()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.5
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.3
+        fix.engine.applyPersistedSettings()
+        var group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.3
+        group.clockDeviceUID = "hp"
+        fix.engine.saveOutputGroup(group)
+        // The new clock's volume wins immediately.
+        #expect(fix.volume.volumes[GroupFixture.speakers.id] == 0.3)
+
+        // Media keys move the new clock: the other member follows.
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.7
+        fix.volume.onVolumeChanged?(GroupFixture.headphones.id, 0.7)
+        #expect(fix.volume.volumes[GroupFixture.speakers.id] == 0.7)
+    }
+
+    @Test("adding a member to the active group aligns it to the clock's volume")
+    func addedMemberAlignsToClock() async {
+        let fix = GroupFixture(connected: [GroupFixture.speakers, GroupFixture.headphones, GroupFixture.usb])
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.5
+        fix.volume.volumes[GroupFixture.usb.id] = 0.1
+        fix.engine.applyPersistedSettings()
+        var group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        group.members.append(GroupMember(deviceUID: "usb"))
+        fix.engine.saveOutputGroup(group)
+        #expect(fix.volume.volumes[GroupFixture.usb.id] == 0.5)
+    }
+
     @Test("deleting the active group returns apps to the default device")
     func deleteActiveGroup() async {
         let fix = GroupFixture()
@@ -471,6 +544,41 @@ struct AudioEngineOutputGroupTests {
         #expect(fix.settings.devicePriorityOrder.first == group.priorityEntry)
         fix.engine.deleteOutputGroup(group.id)
         #expect(!fix.settings.devicePriorityOrder.contains(group.priorityEntry))
+    }
+
+    @Test("a virtual device never outranks real hardware in the seeded priority order")
+    func virtualDevicesSeedLast() {
+        let blackHole = AudioDevice(id: 13, uid: "bh", name: "BlackHole 2ch", icon: nil, supportsAutoEQ: false)
+        // The monitor lists devices alphabetically, so the virtual driver comes first.
+        let fix = GroupFixture(connected: [blackHole, GroupFixture.speakers, GroupFixture.usb])
+        fix.engine.deviceTransportRank = { device in
+            switch device.uid {
+            case "spk": return AudioEngine.priorityRank(for: .builtIn)
+            case "usb": return AudioEngine.priorityRank(for: .usb)
+            case "hp": return AudioEngine.priorityRank(for: .builtIn)
+            default: return AudioEngine.priorityRank(for: .virtual)
+            }
+        }
+        fix.engine.registerNewDevicesInPriority()
+        #expect(fix.settings.devicePriorityOrder == ["spk", "usb", "bh"])
+
+        // A device that connects later also lands above the virtual one.
+        fix.plug(GroupFixture.headphones)
+        #expect(fix.settings.devicePriorityOrder.firstIndex(of: "hp")! < fix.settings.devicePriorityOrder.firstIndex(of: "bh")!)
+    }
+
+    @Test("seed order puts the default first, then transports, virtual last")
+    func seedOrderHelper() {
+        func dev(_ uid: String) -> AudioDevice { AudioDevice(id: 1, uid: uid, name: uid, icon: nil, supportsAutoEQ: false) }
+        let ranks = ["bh": 9, "usb": 1, "hdmi": 3, "spk": 0, "bt": 2]
+        let order = AudioEngine.seedPriorityOrder(
+            devices: ["bh", "bt", "hdmi", "spk", "usb"].map(dev), defaultUID: "bt", rank: { ranks[$0.uid]! }
+        )
+        #expect(order.map(\.uid) == ["bt", "spk", "usb", "hdmi", "bh"])
+        let virtualDefault = AudioEngine.seedPriorityOrder(
+            devices: ["bh", "spk"].map(dev), defaultUID: "bh", rank: { ranks[$0.uid]! }
+        )
+        #expect(virtualDefault.map(\.uid) == ["spk", "bh"])
     }
 
     @Test("a group above a device auto-activates when its members connect")
@@ -549,5 +657,25 @@ struct AudioEngineOutputGroupTests {
             priorityOrder: ["spk", group.priorityEntry, "hp"]
         )
         #expect(rows.map(\.id) == ["spk", group.priorityEntry, "hp"])
+    }
+
+    @Test("keyboard volume moves the group's hardware volume and leaves the software master alone")
+    func keysMoveGroupNotMaster() async {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        fix.engine.activateOutputGroup(group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+        fix.volume.volumes[10] = 0.5
+
+        let before = fix.engine.groupVolume
+        fix.engine.stepGroupVolume(direction: -1, delta: -0.0625)
+        #expect(fix.engine.groupVolume < before)
+        #expect(fix.engine.masterVolume == 1)
+        #expect(!fix.engine.isMasterMuted)
+
+        fix.engine.toggleGroupMute()
+        #expect(fix.engine.isGroupMuted)
+        #expect(!fix.engine.isMasterMuted)
     }
 }

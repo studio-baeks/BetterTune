@@ -106,7 +106,9 @@ private func processWithDefaults(
     eqProc: EQProcessor? = nil,
     autoEQProc: AutoEQProcessor? = nil,
     loudnessEqualizerProc: LoudnessEqualizer? = nil,
-    loudnessCompensatorProc: LoudnessCompensator? = nil
+    loudnessCompensatorProc: LoudnessCompensator? = nil,
+    stereoScratch: UnsafeMutablePointer<Float>? = nil,
+    stereoScratchFrames: Int = 0
 ) {
     ProcessTapController.processMappedBuffers(
         inputBuffers: input.bufferList,
@@ -121,7 +123,9 @@ private func processWithDefaults(
         eqProc: eqProc,
         autoEQProc: autoEQProc,
         loudnessEqualizerProc: loudnessEqualizerProc,
-        loudnessCompensatorProc: loudnessCompensatorProc
+        loudnessCompensatorProc: loudnessCompensatorProc,
+        stereoScratch: stereoScratch,
+        stereoScratchFrames: stereoScratchFrames
     )
 }
 
@@ -1186,5 +1190,128 @@ struct LoudnessIntegrationTests {
         }
         #expect(diffCount > 0,
                 "Adding loudness equalizer should change output beyond compensator alone")
+    }
+}
+
+
+// MARK: - Wide and mono outputs
+
+@Suite("Legacy pipeline — wide and mono outputs")
+struct WideAndMonoOutputTests {
+    private func sine(_ input: TestABL, frames: Int) {
+        let data = input.data(at: 0)
+        let omega = 2.0 * Double.pi * 1000.0 / 48000.0
+        for f in 0..<frames {
+            let v = Float(0.25 * sin(omega * Double(f)))
+            data[f * 2] = v
+            data[f * 2 + 1] = v
+        }
+    }
+
+    private func render(outputChannels: UInt32, left: Int, right: Int, eq: EQProcessor?, chunk: Int) -> [Float] {
+        let frames = 512
+        let input = TestABL(buffers: [(channels: 2, frames: frames)])
+        let output = TestABL(buffers: [(channels: outputChannels, frames: frames)])
+        sine(input, frames: frames)
+        let scratch = UnsafeMutablePointer<Float>.allocate(capacity: chunk * 2)
+        defer { scratch.deallocate() }
+        var vol: Float = 1
+        processWithDefaults(input: input, output: output, preferredStereoLeft: left, preferredStereoRight: right,
+                            currentVol: &vol, eqProc: eq, stereoScratch: scratch, stereoScratchFrames: chunk)
+        return Array(UnsafeBufferPointer(start: output.data(at: 0), count: frames * Int(outputChannels)))
+    }
+
+    private func boostEQ() -> EQProcessor {
+        let eq = EQProcessor(sampleRate: 48000)
+        var gains = [Float](repeating: 0, count: 10)
+        gains[4] = 12
+        eq.updateSettings(EQSettings(bandGains: gains, isEnabled: true))
+        return eq
+    }
+
+    @Test("EQ runs for a stereo tap on a 6-channel output and only touches the preferred pair")
+    func eqOnSixChannels() {
+        let plain = render(outputChannels: 6, left: 2, right: 3, eq: nil, chunk: 8192)
+        let boosted = render(outputChannels: 6, left: 2, right: 3, eq: boostEQ(), chunk: 8192)
+        var differs = false
+        for f in 0..<512 {
+            for ch in [0, 1, 4, 5] {
+                #expect(boosted[f * 6 + ch] == 0)
+            }
+            if abs(boosted[f * 6 + 2] - plain[f * 6 + 2]) > 1e-4 { differs = true }
+        }
+        #expect(differs, "the EQ boost must change the signal on the preferred channels")
+    }
+
+    @Test("chunking a long buffer through a small scratch matches one large block")
+    func chunkedMatchesWhole() {
+        let whole = render(outputChannels: 4, left: 0, right: 1, eq: boostEQ(), chunk: 8192)
+        let chunked = render(outputChannels: 4, left: 0, right: 1, eq: boostEQ(), chunk: 100)
+        #expect(whole.count == chunked.count)
+        for i in whole.indices { #expect(abs(whole[i] - chunked[i]) < 1e-5) }
+    }
+
+    @Test("stereo tap on a mono output is folded down, not cut to the left channel")
+    func stereoToMono() {
+        let frames = 64
+        let input = TestABL(buffers: [(channels: 2, frames: frames)])
+        let output = TestABL(buffers: [(channels: 1, frames: frames)])
+        let inData = input.data(at: 0)
+        for f in 0..<frames {
+            inData[f * 2] = 0
+            inData[f * 2 + 1] = 0.8
+        }
+        var vol: Float = 1
+        processWithDefaults(input: input, output: output, currentVol: &vol)
+        for f in 0..<frames { #expect(abs(output.data(at: 0)[f] - 0.4) < 1e-6) }
+    }
+}
+
+// MARK: - Per-sample gate / crossfade ramps
+
+@Suite("ProcessTapController — gate and crossfade ramp per sample")
+struct GateCrossfadeRampTests {
+    private func render(crossfade: Float, crossfadeStart: Float?, gate: Float, gateStart: Float?, frames: Int) -> [Float] {
+        let input = TestABL(buffers: [(channels: 2, frames: frames)])
+        let output = TestABL(buffers: [(channels: 2, frames: frames)])
+        fill(input, bufferIndex: 0, value: 1.0)
+        var vol: Float = 1.0
+        ProcessTapController.processMappedBuffers(
+            inputBuffers: input.bufferList,
+            outputBuffers: output.bufferList,
+            targetVol: 1.0,
+            crossfadeMultiplier: crossfade,
+            outputGateMultiplier: gate,
+            crossfadeMultiplierStart: crossfadeStart,
+            outputGateMultiplierStart: gateStart,
+            rampCoefficient: 1.0,
+            preferredStereoLeft: 0,
+            preferredStereoRight: 1,
+            currentVol: &vol,
+            eqProc: nil, autoEQProc: nil,
+            loudnessEqualizerProc: nil, loudnessCompensatorProc: nil
+        )
+        return (0..<frames).map { output.data(at: 0)[2 * $0] }
+    }
+
+    @Test("gate ramp interpolates across the buffer instead of one constant")
+    func gateRampsPerSample() {
+        let out = render(crossfade: 1, crossfadeStart: nil, gate: 1, gateStart: 0, frames: 64)
+        #expect(out[0] == 0)
+        #expect(out[63] > 0.95)
+        for f in 1..<64 { #expect(out[f] > out[f - 1]) }
+    }
+
+    @Test("crossfade ramp interpolates across the buffer")
+    func crossfadeRampsPerSample() {
+        let out = render(crossfade: 0, crossfadeStart: 1, gate: 1, gateStart: nil, frames: 64)
+        #expect(out[0] > 0.95)
+        #expect(out[63] < 0.05)
+    }
+
+    @Test("without a start value the multipliers stay constant")
+    func constantWithoutStart() {
+        let out = render(crossfade: 0.5, crossfadeStart: nil, gate: 1, gateStart: nil, frames: 32)
+        for v in out { #expect(abs(v - 0.5) < 1e-6) }
     }
 }
