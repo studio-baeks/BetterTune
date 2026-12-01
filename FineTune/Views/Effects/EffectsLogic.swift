@@ -16,9 +16,9 @@ nonisolated enum EffectsGating {
         requested == .bus && busReady ? .bus : .legacy
     }
 
-    static func controlsEnabled(requested: EngineMode, busReady: Bool) -> Bool {
-        effectiveMode(requested: requested, busReady: busReady) == .bus
-    }
+    /// The controls take effect only while the bus engine is the one that is running; the
+    /// persisted engine setting alone says nothing (the bus may be unavailable or have failed).
+    static func controlsEnabled(busRunning: Bool) -> Bool { busRunning }
 
     /// Whether the user may pick `mode` in the Engine row.
     static func isSelectable(_ mode: EngineMode, busReady: Bool) -> Bool {

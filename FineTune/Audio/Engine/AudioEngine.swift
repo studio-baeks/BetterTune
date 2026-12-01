@@ -83,6 +83,8 @@ final class AudioEngine {
     /// The running bus engine, nil in legacy mode. Non-nil while the bus drains at a mode switch.
     @ObservationIgnored var busHost: BusEngineHost?
     @ObservationIgnored var busDraining = false
+    /// Receives the effects controller's chain changes while the bus engine runs.
+    @ObservationIgnored var effectsBridge: BusEffectsBridge?
     /// Apps that run on legacy taps because their bus reached ladder level L4.
     @ObservationIgnored var busFallback: [BusKey: Set<pid_t>] = [:]
     /// Builds the bus engine (production: `CoreAudioHAL`; tests: `SimulatedHAL`).

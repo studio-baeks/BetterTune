@@ -57,7 +57,7 @@ private struct SnapshotScene: View {
                     selectedDeviceUID: devices[0].uid, boost: panel ? .x2 : .x3, onVolumeChange: { _ in },
                     onMuteChange: { _ in }, onDeviceSelected: { _ in }, isEQExpanded: panel
                 )
-                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busReady: false))
+                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busRunning: false))
                 AlertVolumeRow(
                     controller: AlertVolumeController(read: { 70 }, write: { _ in }),
                     deviceVolumeMonitor: DeviceVolumeMonitor(deviceMonitor: AudioDeviceMonitor(), settingsManager: engine.settingsManager),
@@ -67,7 +67,7 @@ private struct SnapshotScene: View {
                     onDeleteUserPreset: { _ in }, onRenameUserPreset: { _, _ in },
                     isEQExpanded: panel, onEQToggle: {}
                 )
-                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busReady: true))
+                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busRunning: true))
             } else if let tab {
                 HStack(alignment: .center) {
                     PopupTabBar(selection: $selection, namespace: ns, eqEnabled: true, metronomeRunning: true, metronomeBeat: 1)

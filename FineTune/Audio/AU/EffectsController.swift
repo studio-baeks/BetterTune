@@ -8,12 +8,29 @@ import Observation
 
 // MARK: - Seams
 
+/// What the render side knows about one slot, for the chain editor.
+struct AUSlotStatus: Equatable, Sendable {
+    /// Why the slot passes audio dry although it is switched on (fault, load failure), or nil.
+    var failure: String?
+    /// Latency of the plugin instance that is rendering, in frames (offload block excluded).
+    var latencyFrames: Int
+}
+
 /// Receives chain changes. The bus engine implements this later; until then the app
 /// installs `NoOpEffectsRenderer`.
 @MainActor
 protocol EffectsRendering: AnyObject {
     func effectsChainDidChange(_ location: EffectsLocation, slots: [AUSlotState])
     func effectsBypassDidChange(_ bypassed: Bool)
+    /// A plugin window opened its editing instance. The renderer mirrors the instance's
+    /// parameter edits into the render instances of the slot.
+    func effectsEditorOpened(slotID: UUID, unit: AUAudioUnit?)
+    func effectsEditorClosed(slotID: UUID)
+}
+
+extension EffectsRendering {
+    func effectsEditorOpened(slotID: UUID, unit: AUAudioUnit?) {}
+    func effectsEditorClosed(slotID: UUID) {}
 }
 
 @MainActor
@@ -95,12 +112,16 @@ final class EffectsController {
     private(set) var catalogLoaded = false
     /// Per-slot failure shown in the chain editor ("could not open", "quarantined").
     private(set) var editorErrors: [UUID: String] = [:]
+    /// Slots that run as passthrough because the plugin faulted or could not load (badge text).
+    private(set) var slotFailures: [UUID: String] = [:]
+    /// One quiet line about plugins that were quarantined (at launch or after repeated faults).
+    private(set) var quarantineNotice: String?
     /// Bumped on every change so views refresh even for same-count edits.
     private(set) var revision = 0
 
     @ObservationIgnored private let settings: SettingsManager
     @ObservationIgnored private let catalog: AUComponentCatalog
-    @ObservationIgnored private let quarantine: AUQuarantine?
+    @ObservationIgnored let quarantine: AUQuarantine?
     @ObservationIgnored private let factory: any EffectsSessionFactory
     @ObservationIgnored private let scheduler: any EngineScheduling
     @ObservationIgnored var renderer: any EffectsRendering
@@ -148,6 +169,46 @@ final class EffectsController {
     /// True when the catalog has been scanned and does not contain the slot's plugin.
     func isMissing(_ slot: AUSlotState) -> Bool {
         catalogLoaded && !plugins.contains { $0.id == slot.component }
+    }
+
+    // MARK: Render-side status
+
+    /// The renderer reports a slot's state: badge reason and the latency of the live instance.
+    /// A latency that differs from the stored value is saved, so the chain editor shows the
+    /// real figure without a plugin window having been opened.
+    func applySlotStatus(slotID: UUID, status: AUSlotStatus?) {
+        let failure = status?.failure
+        if slotFailures[slotID] != failure {
+            slotFailures[slotID] = failure
+            revision += 1
+        }
+        guard let status else { return }
+        for (location, slots) in settings.allEffectChains {
+            guard let slot = slots.first(where: { $0.id == slotID }) else { continue }
+            if slot.latencyFrames != status.latencyFrames {
+                mutate(slotID, in: location) { $0.latencyFrames = max(0, status.latencyFrames) }
+            }
+            return
+        }
+    }
+
+    /// Words a quiet notice about quarantined plugins (names come from the saved chains).
+    func noteQuarantined(_ components: [AUComponentID], reason: String? = nil) {
+        guard !components.isEmpty else { return }
+        let known = settings.allEffectChains.values.joined()
+        let names = components.map { id in
+            known.first { $0.component == id }.map { $0.name.isEmpty ? id.fourCCString : $0.name } ?? id.fourCCString
+        }
+        let list = names.joined(separator: ", ")
+        quarantineNotice = reason.map { "\(list) was turned off: \($0)" }
+            ?? "\(list) was turned off because BetterTune quit while using it"
+        revision += 1
+    }
+
+    func dismissQuarantineNotice() {
+        guard quarantineNotice != nil else { return }
+        quarantineNotice = nil
+        revision += 1
     }
 
     // MARK: Reading
@@ -245,6 +306,11 @@ final class EffectsController {
 
     var openEditorIDs: Set<UUID> { Set(editors.keys) }
 
+    /// Editing instances of the open plugin windows, by slot.
+    var openEditorUnits: [UUID: AUAudioUnit] {
+        editors.compactMapValues { $0.session.audioUnit }
+    }
+
     /// Instantiates the plugin and asks the presenter for a window. A second call for a
     /// slot that is already open or opening does nothing.
     func openEditor(slotID: UUID, in location: EffectsLocation, ownerName: String) async {
@@ -265,6 +331,7 @@ final class EffectsController {
             if latency != slot.latencyFrames {
                 mutate(slotID, in: location) { $0.latencyFrames = max(0, latency) }
             }
+            renderer.effectsEditorOpened(slotID: slotID, unit: session.audioUnit)
             presenter?.present(session: session, slotID: slotID,
                                title: "\(slot.name) \u{2014} \(ownerName)",
                                frameName: "BetterTune.Plugin.\(slot.component.fourCCString)")
@@ -279,6 +346,7 @@ final class EffectsController {
     /// unless `saveFirst` is false, then releases the plugin.
     func closeEditor(slotID: UUID, saveFirst: Bool = true) {
         guard let editor = editors.removeValue(forKey: slotID) else { return }
+        renderer.effectsEditorClosed(slotID: slotID)
         presenter?.dismiss(slotID: slotID)
         if editors.isEmpty { timer?.cancel(); timer = nil }
         let session = editor.session

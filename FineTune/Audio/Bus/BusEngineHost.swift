@@ -14,6 +14,9 @@ nonisolated struct BusEngineState {
     var master = MasterDSPState()
     var lanes: [String: LaneDSPState] = [:]
     var apps: [BusAppIdentity: AppDSPState] = [:]
+    /// Every Audio Unit chain passes audio dry (performance mode, "Bypass All Effects"). The
+    /// stored chains stay as they are, so ending it restores them exactly.
+    var auBypass = false
 }
 
 @MainActor
@@ -30,6 +33,8 @@ final class BusEngineHost {
         var eventSource: BusHALEventSource?
         /// Run the internal-source feeder on its own timer thread (production).
         var feederRunsOnTimer: Bool
+        /// Loads the plugins of the chains; nil uses the real Audio Unit host.
+        var slotBuilder: (any AUSlotBuilding)?
 
         @MainActor
         static func production() -> Dependencies {
@@ -37,13 +42,16 @@ final class BusEngineHost {
             return Dependencies(
                 hal: hal, scheduler: TaskEngineScheduler(), halExecutor: QueueBusHALExecutor(),
                 now: { ProcessInfo.processInfo.systemUptime }, sentinel: BusSentinel(),
-                runSentinelThread: true, eventSource: BusHALEventSource(hal: hal), feederRunsOnTimer: true)
+                runSentinelThread: true, eventSource: BusHALEventSource(hal: hal), feederRunsOnTimer: true,
+                slotBuilder: nil)
         }
     }
 
     let store = BusParamStore()
     let controller: BusController
     let sentinel: BusSentinel
+    /// Render instances of the Audio Unit chains of every core (design 9.7).
+    let effects: BusEffectsRuntime
     private var sentinelThread: BusSentinelThread?
     private let feeder: BusInternalFeeder?
     private let feederRunsOnTimer: Bool
@@ -74,6 +82,9 @@ final class BusEngineHost {
             hal: deps.hal, scheduler: deps.scheduler, store: store, halExecutor: deps.halExecutor,
             sentinel: deps.sentinel, now: deps.now)
         self.controller = controller
+        effects = BusEffectsRuntime(store: store, scheduler: deps.scheduler,
+                                    builder: deps.slotBuilder ?? AUHostSlotBuilder(quarantine: nil), now: deps.now)
+        controller.chains = effects
         feeder = controller.internalSource.map { BusInternalFeeder(source: $0) }
         feederRunsOnTimer = deps.feederRunsOnTimer
         if deps.runSentinelThread {
@@ -101,6 +112,8 @@ final class BusEngineHost {
         for (identity, app) in state.apps where store.app(identity) != app {
             store.updateApp(identity) { $0 = app }
         }
+        effects.setBypassAll(state.auBypass)
+        effects.reconcileAll()
         let plan = BusPlanner.plan(state.input)
         systemKey = plan.plans.first { $0.role == .system }?.key
         controller.update(state.input)
@@ -117,6 +130,7 @@ final class BusEngineHost {
         stopInternal()
         routeWork?.cancel(); routeWork = nil
         controller.shutdown()
+        effects.shutdown()
         if blocking { halExecutor.drain() }
         sentinelThread?.stop()
         sentinelThread = nil

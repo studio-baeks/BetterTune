@@ -20,14 +20,27 @@ const STYLE = {
 };
 
 function target(fontName, size, override) {
-  if (override) {
-    const [family, style] = override.split("|");
-    return { family, style: style || "Regular" };
-  }
+  if (override) return parseOverride(override);
   const style = STYLE[fontName.style] || fontName.style;
   if (fontName.family === "Inter") return { family: size >= 20 ? "SF Pro Display" : "SF Pro Text", style };
   if (fontName.family === "Roboto Mono") return { family: "SF Mono", style };
   return null;
+}
+
+// "SF Pro Text|Semibold", "SF Pro Text Semibold", "SF Pro Text/Semibold" or a JSON
+// {"family": …, "style": …} all name the same font.
+const FAMILIES = ["SF Pro Display", "SF Pro Rounded", "SF Pro Text", "SF Compact", "SF Mono", "SF Pro"];
+function parseOverride(raw) {
+  const text = raw.trim();
+  if (text.startsWith("{")) {
+    try { const j = JSON.parse(text); return { family: j.family, style: STYLE[j.style] || j.style || "Regular" }; } catch (e) {}
+  }
+  const split = text.split(/[|\/]/).map(s => s.trim());
+  if (split.length >= 2) return { family: split[0], style: STYLE[split[1]] || split[1] || "Regular" };
+  const family = FAMILIES.find(f => text === f || text.startsWith(f + " "));
+  if (!family) return { family: text, style: "Regular" };
+  const rest = text.slice(family.length).trim();
+  return { family, style: STYLE[rest] || rest || "Regular" };
 }
 
 // Newer SF Pro installers ship one variable family "SF Pro" next to (or instead of) Text/Display.
@@ -67,7 +80,7 @@ async function load(font, missing) {
     let nodes = 0, ranges = 0;
     const missing = new Set();
     for (const t of texts) {
-      const override = t.getPluginData("bt.font");
+      const override = t.getPluginData("bt.font") || t.getSharedPluginData("bettertune", "font");
       const segs = t.getStyledTextSegments(["fontName", "fontSize"]);
       if (!override && !segs.some(s => target(s.fontName, s.fontSize, ""))) continue;
       for (const s of segs) await figma.loadFontAsync(s.fontName);

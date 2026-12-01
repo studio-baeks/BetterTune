@@ -39,6 +39,21 @@ struct EffectsChainEditor: View {
         .accessibilityLabel("Add effect")
     }
 
+    private func quarantineNote(_ text: String) -> some View {
+        HStack(spacing: DesignTokens.Spacing.xs) {
+            Text(text)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.mutedIndicator)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Button { controller.dismissQuarantineNotice() } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+        }
+    }
+
     private var bypassedBadge: some View {
         Text("Bypassed")
             .font(DesignTokens.Typography.caption)
@@ -72,6 +87,7 @@ struct EffectsChainEditor: View {
                 Spacer()
                 addButton
             }
+            if let notice = controller.quarantineNotice { quarantineNote(notice) }
             if inPanel {
                 if !controller.slots(for: location).isEmpty { slotList }
             } else {
@@ -88,6 +104,7 @@ struct EffectsChainEditor: View {
         let missing = controller.isMissing(slot)
         let quarantined = controller.disabledReason(for: slot.component)
         let isOpen = controller.openEditorIDs.contains(slot.id)
+        let failure = controller.slotFailures[slot.id]
         HStack(spacing: DesignTokens.Spacing.sm) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 9))
@@ -133,6 +150,18 @@ struct EffectsChainEditor: View {
                 }
             }
             Spacer(minLength: 4)
+
+            if let failure {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(DesignTokens.Colors.mutedIndicator)
+                    .help("Passing audio unchanged: \(failure)")
+                    .accessibilityLabel("\(slot.name) failed: \(failure)")
+            } else if slot.isBypassed {
+                Text("Bypassed")
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+            }
 
             let latency = EffectsFormatting.latency(frames: slot.latencyFrames)
             if !latency.isEmpty {
@@ -214,6 +243,14 @@ struct PluginBrowserView: View {
             TextField("Search plugins", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .padding(DesignTokens.Spacing.sm)
+            if let notice = controller.quarantineNotice {
+                Text(notice)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.mutedIndicator)
+                    .padding(.horizontal, DesignTokens.Spacing.sm)
+                    .padding(.bottom, DesignTokens.Spacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Divider()
             if !controller.catalogLoaded {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 80)

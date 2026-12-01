@@ -16,7 +16,9 @@ struct BusRTLintTests {
         "Audio/Bus/Core/BusLoadMeter.swift",
         "Audio/Bus/Core/BusMath.swift",
         "Audio/Bus/Core/LaneChain.swift",
-        "Audio/Bus/Core/MasterChain.swift"
+        "Audio/Bus/Core/MasterChain.swift",
+        "Audio/AU/AUChainSlot.swift",
+        "Audio/AU/AUChain.swift"
     ]
 
     @Test("RT files avoid forbidden constructs", arguments: files)

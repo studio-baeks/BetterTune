@@ -257,6 +257,9 @@ final class BusController {
     var onFallbackToLegacy: ((BusKey) -> Void)?
     /// L5 reached for this bus: leave its apps untapped.
     var onDirect: ((BusKey) -> Void)?
+    /// Builds and attaches the Audio Unit chains of every new core before it starts (design
+    /// 9.7). Nil in tests that do not host plugins.
+    weak var chains: (any BusCoreChainProviding)?
     private static let logLimit = 1024
 
     /// The bus whose live core reads `internalSource` (the bus that carries BetterTune's own
@@ -475,6 +478,7 @@ final class BusController {
             if let live = bus.live, bus.next == nil, bus.building == nil, bus.wanted != effective,
                live.plan.canAdopt(effective), live.core.canRelabel(to: effective.slotMap) {
                 live.core.relabel(to: effective.slotMap, store: store)
+                chains?.coreDidRelabel(live.core)
                 live.plan = effective
                 bus.wanted = effective
                 record(.relabeled(bus.id))
@@ -915,6 +919,16 @@ final class BusController {
     private func finishStageB(_ bus: Bus, _ g: Generation, _ result: StageResult<Void>) {
         guard g.phase == .attaching, bus.next === g else { return }
         if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
+        guard let chains else { continueAfterAttach(bus, g); return }
+        // The generation stays in `attaching` until its plugins are loaded (or the runtime gives
+        // up on them): the old generation keeps playing meanwhile.
+        chains.prepare(core: g.core, key: bus.key) { [weak self] in
+            self?.continueAfterAttach(bus, g)
+        }
+    }
+
+    private func continueAfterAttach(_ bus: Bus, _ g: Generation) {
+        guard g.phase == .attaching, bus.next === g else { return }
         let t = now()
         step: do {
             guard let old = bus.live else { break step }
@@ -1166,6 +1180,7 @@ final class BusController {
             g.idle = nil
         }
         store.detach(g.core)
+        chains?.release(core: g.core)
         sentinel.unwatch(id: g.uid)
         releaseInternal(g)
         // The audio callback may still run until the IO proc is destroyed: the job keeps the

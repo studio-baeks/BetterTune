@@ -7,17 +7,16 @@ import Testing
 
 @Suite("Effects gating")
 struct EffectsGatingTests {
-    @Test("classic engine never enables the controls")
-    func classic() {
-        #expect(!EffectsGating.controlsEnabled(requested: .legacy, busReady: true))
-        #expect(!EffectsGating.controlsEnabled(requested: .legacy, busReady: false))
+    @Test("the controls follow the engine that runs, not the persisted setting")
+    func followsRunningEngine() {
+        #expect(!EffectsGating.controlsEnabled(busRunning: false))
+        #expect(EffectsGating.controlsEnabled(busRunning: true))
     }
 
-    @Test("a persisted bus mode is ignored until the engine is ready")
+    @Test("a persisted bus mode is ignored by the picker until the engine is ready")
     func busNotReady() {
         #expect(EffectsGating.effectiveMode(requested: .bus, busReady: false) == .legacy)
-        #expect(!EffectsGating.controlsEnabled(requested: .bus, busReady: false))
-        #expect(EffectsGating.controlsEnabled(requested: .bus, busReady: true))
+        #expect(EffectsGating.effectiveMode(requested: .bus, busReady: true) == .bus)
     }
 
     @Test("the shipped flag keeps Mix bus unselectable")

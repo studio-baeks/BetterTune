@@ -4,6 +4,7 @@
 import Accelerate
 import AudioToolbox
 import Foundation
+import os
 import Synchronization
 
 /// Counters of one slot, readable from any thread.
@@ -22,9 +23,27 @@ struct AUSlotHealth: Equatable, Sendable {
     var isFaulted = false
     /// OSStatus of the most recent failed render (0 when none failed).
     var lastErrorStatus: Int32 = 0
+    /// Offloaded slots: blocks whose result was not there in time (dry was used).
+    var offloadMisses: UInt64 = 0
+    var faultCause: AUFaultCause = .none
 
     /// Design 9.6 item 4: three auto-bypasses in one session disable the slot.
     var isUnstable: Bool { autoBypassCount >= AUChainSlot.unstableAutoBypassCount }
+}
+
+/// Why a slot latched its fault (shown as the reason of the failed badge).
+enum AUFaultCause: UInt8, Sendable {
+    case none, renderError, invalidOutput, tooSlow, timedOut
+
+    var reason: String {
+        switch self {
+        case .none: "no fault"
+        case .renderError: "the plugin returned an error"
+        case .invalidOutput: "the plugin produced invalid audio"
+        case .tooSlow: "the plugin was too slow for the audio cycle"
+        case .timedOut: "the plugin did not answer in time"
+        }
+    }
 }
 
 /// One plugin position in an `AUChain`.
@@ -70,6 +89,8 @@ final class AUChainSlot: @unchecked Sendable {
     private let lastError = Atomic<Int32>(0)
     /// Mach time at which the current plugin call started, 0 outside a call (design 9.6 item 3).
     private let inRenderSince = Atomic<UInt64>(0)
+    private let causeStore = Atomic<UInt8>(0)
+    private let missBlocks = Atomic<UInt64>(0)
 
     // MARK: Fixed resources
 
@@ -82,6 +103,9 @@ final class AUChainSlot: @unchecked Sendable {
     private let maxLatencyFrames: Int
     private let fadeStep: Float
     private let ticksPerFrame: Double
+    /// Offloaded slots only: the worker pipeline and the one block it adds (design 9.6).
+    private let pipeline: AUOffloadPipeline?
+    let pipelineFrames: Int
 
     // MARK: Audio-thread state
 
@@ -91,18 +115,43 @@ final class AUChainSlot: @unchecked Sendable {
     private var windowBlocks = 0
     private var windowErrors = 0
     private var overloadStreak = 0
+    private var pipelineSeq: UInt64 = 0
+    private var pipelinePrimed = false
+    private var smoothPrimed = false
+    private var smoothSubstituted = false
+    private var smoothLastL: Float = 0
+    private var smoothLastR: Float = 0
+    private var smoothOffL: Float = 0
+    private var smoothOffR: Float = 0
+    private var smoothRemaining = 0
 
     // MARK: Creation
 
     /// A slot around an allocated plugin. `startSettled` skips the fade-in (state restore);
     /// live insertion keeps it so the plugin crossfades in.
-    convenience init(host: AUHost, state: AUSlotState, startSettled: Bool = false) throws {
+    ///
+    /// - Parameter offloadFrames: when set, the plugin renders on a worker thread and the slot
+    ///   adds one IO block (this many frames) of latency (design 9.6).
+    convenience init(host: AUHost, state: AUSlotState, startSettled: Bool = false,
+                     offloadFrames: Int? = nil, workgroup: WorkGroup? = nil,
+                     startsWorker: Bool = true) throws {
         guard host.isAllocated else { throw AUHostError.notAllocated }
         var state = state
         state.latencyFrames = host.latencyFrames
         self.init(state: state, host: host, source: .unit(host.audioUnit), latencyFrames: host.latencyFrames,
                   tailFrames: host.tailFrames, sampleRate: host.sampleRate, maxFrames: host.maxFrames,
-                  startSettled: startSettled)
+                  startSettled: startSettled, offloadFrames: offloadFrames, workgroup: workgroup,
+                  startsWorker: startsWorker)
+    }
+
+    /// Offloaded slot around a bare render block (tests with fault-injection plugins).
+    convenience init(renderBlock: @escaping AURenderBlock, state: AUSlotState, latencyFrames: Int = 0,
+                     tailFrames: Int = 0, sampleRate: Double, maxFrames: Int, startSettled: Bool = false,
+                     offloadFrames: Int, startsWorker: Bool) {
+        self.init(state: state, host: nil, source: .block(renderBlock), latencyFrames: latencyFrames,
+                  tailFrames: tailFrames, sampleRate: sampleRate, maxFrames: maxFrames,
+                  startSettled: startSettled, offloadFrames: offloadFrames, workgroup: nil,
+                  startsWorker: startsWorker)
     }
 
     /// A slot around a bare render block. Used by tests to inject faulty plugins.
@@ -127,7 +176,8 @@ final class AUChainSlot: @unchecked Sendable {
     }
 
     private init(state: AUSlotState, host: AUHost?, source: RenderSource, latencyFrames: Int,
-                 tailFrames: Int, sampleRate: Double, maxFrames: Int, startSettled: Bool) {
+                 tailFrames: Int, sampleRate: Double, maxFrames: Int, startSettled: Bool,
+                 offloadFrames: Int? = nil, workgroup: WorkGroup? = nil, startsWorker: Bool = true) {
         precondition(sampleRate > 0 && maxFrames > 0)
         self.id = state.id
         self.state = state
@@ -143,7 +193,9 @@ final class AUChainSlot: @unchecked Sendable {
         self.ringFrames = capacity
         self.ringMask = capacity - 1
         self.maxLatencyFrames = capacity - maxFrames
-        self.latency = Atomic(min(max(0, latencyFrames), capacity - maxFrames))
+        let pipelineLatency = offloadFrames.map { min(max(1, $0), maxFrames) } ?? 0
+        self.pipelineFrames = pipelineLatency
+        self.latency = Atomic(min(max(0, latencyFrames) + pipelineLatency, capacity - maxFrames))
         self.tail = Atomic(max(0, tailFrames))
 
         ring = .allocate(capacity: 2 * capacity)
@@ -169,12 +221,23 @@ final class AUChainSlot: @unchecked Sendable {
         case .block(let block): context = bt_au_context_create(block, UInt32(maxFrames))
         case .none: context = nil
         }
+        if let context, offloadFrames != nil {
+            pipeline = AUOffloadPipeline(context: context, maxFrames: maxFrames, startsThread: startsWorker,
+                                         workgroup: workgroup)
+        } else {
+            pipeline = nil
+        }
         let wantsWet = context != nil && state.isEnabled && !state.isBypassed
         wetGain = (startSettled && wantsWet) ? 1 : 0
     }
 
     deinit {
-        bt_au_context_destroy(context)
+        // A worker stuck inside the plugin still uses the context: leak it rather than free it.
+        if let pipeline, !pipeline.stop() {
+            _ = Unmanaged.passRetained(pipeline)
+        } else {
+            bt_au_context_destroy(context)
+        }
         ring.deallocate()
         UnsafeMutableRawPointer(abl).deallocate()
         timestamp.deallocate()
@@ -190,6 +253,12 @@ final class AUChainSlot: @unchecked Sendable {
     var isBypassed: Bool { userBypass.load(ordering: .relaxed) }
     var isEnabled: Bool { enabled.load(ordering: .relaxed) }
     var isFaulted: Bool { faulted.load(ordering: .relaxed) }
+    /// Control thread: the runtime has seen this slot's latched fault.
+    var faultAcknowledged = false
+    var isOffloaded: Bool { pipeline != nil }
+    var faultCause: AUFaultCause { AUFaultCause(rawValue: causeStore.load(ordering: .relaxed)) ?? .none }
+    /// Worker pipeline of an offloaded slot (tests drive it by hand).
+    var offloadPipeline: AUOffloadPipeline? { pipeline }
 
     func setBypass(_ bypass: Bool) {
         state.isBypassed = bypass
@@ -216,8 +285,8 @@ final class AUChainSlot: @unchecked Sendable {
     /// Re-reads latency and tail from the plugin (it may change after a parameter edit).
     func refreshLatency() {
         guard let host else { return }
-        let frames = min(host.latencyFrames, maxLatencyFrames)
-        latency.store(frames, ordering: .relaxed)
+        let frames = min(host.latencyFrames, maxLatencyFrames - pipelineFrames)
+        latency.store(frames + pipelineFrames, ordering: .relaxed)
         tail.store(host.tailFrames, ordering: .relaxed)
         state.latencyFrames = frames
     }
@@ -238,7 +307,9 @@ final class AUChainSlot: @unchecked Sendable {
                      lastRenderTicks: context.map { bt_au_last_render_ticks($0) } ?? 0,
                      maxRenderTicks: maxTicks.load(ordering: .relaxed),
                      isFaulted: faulted.load(ordering: .relaxed),
-                     lastErrorStatus: lastError.load(ordering: .relaxed))
+                     lastErrorStatus: lastError.load(ordering: .relaxed),
+                     offloadMisses: missBlocks.load(ordering: .relaxed),
+                     faultCause: faultCause)
     }
 
     /// Mach time at which the plugin call in progress started, or 0 when none is running. The
@@ -281,6 +352,8 @@ final class AUChainSlot: @unchecked Sendable {
         // Steady dry: nothing to render, only the latency-matched delay.
         if target == 0 && wetGain == 0 {
             idleFrames = 0
+            pipelinePrimed = false
+            smoothPrimed = false
             if delay == 0 { return false }
             ringWrite(inL, inR, frames: frames)
             ringRead(outL, outR, frames: frames, delay: delay)
@@ -300,6 +373,8 @@ final class AUChainSlot: @unchecked Sendable {
             outL.update(repeating: 0, count: frames)
             outR.update(repeating: 0, count: frames)
             idleSkippedBlocks.wrappingAdd(1, ordering: .relaxed)
+            pipelinePrimed = false
+            smoothPrimed = false
         } else {
             useDry = !renderPlugin(inL, inR, outL, outR, frames: frames, sampleTime: sampleTime, delay: delay)
         }
@@ -323,8 +398,65 @@ final class AUChainSlot: @unchecked Sendable {
             crossfade(wet: outR, dry: dryR, frames: frames, from: startGain, step: target > startGain ? fadeStep : -fadeStep, limit: target)
             wetGain = endGain
         }
+        if pipeline != nil { smoothSourceChange(outL, outR, frames: frames, substituted: useDry) }
         writePosition &+= frames
         return true
+    }
+
+    /// Offloaded slots: when the output switches between the plugin's result and the dry
+    /// substitute (a miss, or the recovery after one), the two signals differ at the seam. The
+    /// difference is added back and decays over the fade time, so there is no step (10 ms).
+    private final func smoothSourceChange(_ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>,
+                                          frames: Int, substituted: Bool) {
+        let fadeFrames = max(1, Int((Self.fadeSeconds * sampleRate).rounded()))
+        if smoothPrimed && substituted != smoothSubstituted {
+            smoothOffL = smoothLastL - outL[0]
+            smoothOffR = smoothLastR - outR[0]
+            smoothRemaining = fadeFrames
+        }
+        if smoothRemaining > 0 {
+            var i = 0
+            let scale = 1 / Float(fadeFrames)
+            while i < frames && smoothRemaining > 0 {
+                let w = Float(smoothRemaining) * scale
+                outL[i] += smoothOffL * w
+                outR[i] += smoothOffR * w
+                smoothRemaining -= 1
+                i += 1
+            }
+        }
+        smoothLastL = outL[frames - 1]
+        smoothLastR = outR[frames - 1]
+        smoothSubstituted = substituted
+        smoothPrimed = true
+    }
+
+    /// Offloaded plugin: hands this block to the worker and takes the previous block's result.
+    /// Returns false (dry substitute) when that result is not there; the IO proc never waits.
+    private final func renderOffloaded(_ pipeline: AUOffloadPipeline,
+                                       _ inL: UnsafePointer<Float>, _ inR: UnsafePointer<Float>,
+                                       _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>,
+                                       frames: Int) -> Bool {
+        pipelineSeq &+= 1
+        let seq = pipelineSeq
+        let queued = pipeline.submit(left: inL, right: inR, frames: frames, seq: seq)
+        let expectResult = pipelinePrimed
+        pipelinePrimed = queued
+        var ok = false
+        if expectResult {
+            ok = pipeline.fetch(seq: seq &- 1, frames: frames, left: outL, right: outR) == .result
+        }
+        guard expectResult else { return false }
+        renderedBlocks.wrappingAdd(1, ordering: .relaxed)
+        windowBlocks &+= 1
+        if !ok {
+            missBlocks.wrappingAdd(1, ordering: .relaxed)
+            errorBlocks.wrappingAdd(1, ordering: .relaxed)
+            windowErrors &+= 1
+            if windowErrors >= Self.errorsPerWindowLimit { latchFault(.timedOut) }
+        }
+        if windowBlocks >= Self.errorWindowBlocks { windowBlocks = 0; windowErrors = 0 }
+        return ok
     }
 
     /// Renders the plugin into `out`. Returns false when the block failed validation.
@@ -332,6 +464,7 @@ final class AUChainSlot: @unchecked Sendable {
                                     _ outL: UnsafeMutablePointer<Float>, _ outR: UnsafeMutablePointer<Float>,
                                     frames: Int, sampleTime: Double, delay: Int) -> Bool {
         guard let context else { return false }
+        if let pipeline { return renderOffloaded(pipeline, inL, inR, outL, outR, frames: frames) }
         bt_au_set_input(context, inL, inR)
         let list = UnsafeMutableAudioBufferListPointer(abl)
         let bytes = UInt32(frames * MemoryLayout<Float>.size)
@@ -366,7 +499,7 @@ final class AUChainSlot: @unchecked Sendable {
             if status != noErr { lastError.store(status, ordering: .relaxed) }
             errorBlocks.wrappingAdd(1, ordering: .relaxed)
             windowErrors &+= 1
-            if windowErrors >= Self.errorsPerWindowLimit { latchFault() }
+            if windowErrors >= Self.errorsPerWindowLimit { latchFault(status != noErr ? .renderError : .invalidOutput) }
         }
         if windowBlocks >= Self.errorWindowBlocks { windowBlocks = 0; windowErrors = 0 }
 
@@ -374,15 +507,16 @@ final class AUChainSlot: @unchecked Sendable {
         if Double(ticks) > Self.overloadFraction * Double(frames) * ticksPerFrame {
             overloadBlocks.wrappingAdd(1, ordering: .relaxed)
             overloadStreak &+= 1
-            if overloadStreak >= Self.overloadStreakLimit { latchFault() }
+            if overloadStreak >= Self.overloadStreakLimit { latchFault(.tooSlow) }
         } else {
             overloadStreak = 0
         }
         return ok
     }
 
-    private final func latchFault() {
+    private final func latchFault(_ cause: AUFaultCause) {
         guard !faulted.exchange(true, ordering: .relaxed) else { return }
+        causeStore.store(cause.rawValue, ordering: .relaxed)
         autoBypasses.wrappingAdd(1, ordering: .relaxed)
         windowBlocks = 0
         windowErrors = 0

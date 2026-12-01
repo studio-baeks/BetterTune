@@ -52,6 +52,7 @@ extension AudioEngine {
         host.onInternalRouteChanged = { [weak self] in self?.metronome.busRouteChanged() }
         host.setIdleSuspension(settingsManager.appSettings.pauseWhenIdle)
         busHost = host
+        attachEffects(to: host)
         metronome.busOutput = self
         applyPersistedSettings()
         metronome.busRouteChanged()
@@ -63,6 +64,7 @@ extension AudioEngine {
         guard let host = busHost else { return }
         logger.info("Engine mode: leaving mix bus")
         busDraining = true
+        detachEffects()
         host.stopInternal()
         host.apply(BusEngineState())
         drainBus(host, waited: 0, shutDown: false)
@@ -104,12 +106,40 @@ extension AudioEngine {
     /// Destroys the bus engine at once (engine stop, app quit).
     func tearDownBusImmediately() {
         guard let host = busHost else { return }
+        detachEffects()
         host.shutdown(blocking: true)
         busHost = nil
         busDraining = false
         busFallback.removeAll()
         metronome.busOutput = nil
         metronome.busRouteChanged()
+    }
+
+    // MARK: Effects (Audio Unit chains)
+
+    /// The effects UI follows the engine that really runs, not the persisted setting.
+    private func attachEffects(to host: BusEngineHost) {
+        let model = EffectsUIModel.shared(for: settingsManager)
+        let controller = model.controller
+        host.effects.setBuilder(AUHostSlotBuilder(quarantine: controller.quarantine))
+        host.effects.quarantine = controller.quarantine
+        host.effects.cycleFrames = Int(host.controller.timing.aggregateBufferFrames)
+        host.effects.onStatus = { [weak controller] id, status in controller?.applySlotStatus(slotID: id, status: status) }
+        host.effects.onQuarantined = { [weak controller] component, reason in
+            controller?.noteQuarantined([component], reason: reason)
+        }
+        let bridge = BusEffectsBridge(engine: self)
+        effectsBridge = bridge
+        model.controller.renderer = bridge
+        for (slotID, unit) in model.controller.openEditorUnits { host.effects.editorOpened(slotID: slotID, unit: unit) }
+        model.busRunning = true
+    }
+
+    private func detachEffects() {
+        let model = EffectsUIModel.shared(for: settingsManager)
+        model.busRunning = false
+        model.controller.renderer = NoOpEffectsRenderer()
+        effectsBridge = nil
     }
 
     // MARK: Ladder callbacks
@@ -215,6 +245,7 @@ extension AudioEngine {
             || settingsManager.getEQSettings(for: id).isEnabled
             || settingsManager.appBalance(for: id) != 0
             || settingsManager.isAppLevelerEnabled(for: id)
+            || !settingsManager.effectChain(for: .app(id)).isEmpty
             || !(settingsManager.isFollowingDefault(for: id))
             || settingsManager.appGroupRoute(for: id) != nil
     }
@@ -252,6 +283,7 @@ extension AudioEngine {
             if isAutoDirect(app) { autoDirect.insert(identity) }
             var appState = busAppState(app)
             if bypass { appState.bypassTonalDSP() }
+            appState.auChain = AUChainState(slots: settingsManager.effectChain(for: .app(app.persistenceIdentifier)))
             state.apps[identity] = appState
         }
         input.apps = planned
@@ -269,11 +301,15 @@ extension AudioEngine {
         master.eq = settingsManager.masterEQ
         master.leveler.enabled = settingsManager.appSettings.loudnessEqualizationEnabled
         if bypass { master.bypassTonalDSP() }
+        master.auChain = AUChainState(slots: settingsManager.effectChain(for: .master))
         state.master = master
+        // Performance mode and the global A/B switch only turn the chains' wet path off.
+        state.auBypass = bypass || settingsManager.effectsBypassed
 
         for device in outputs {
             var lane = busLane(for: device)
-            if bypass { lane.settings.bypassTonalDSP(); lane.auChain = AUChainState() }
+            if bypass { lane.settings.bypassTonalDSP() }
+            lane.auChain = AUChainState(slots: settingsManager.effectChain(for: .device(device.uid)))
             state.lanes[device.uid] = lane
         }
         return state
@@ -378,4 +414,23 @@ extension AudioEngine: BusMetronomeOutput {
     func stopBusInternal() { busHost?.stopInternal() }
 
     var busInternalIsLive: Bool { busHost?.isInternalActive == true && busHost?.canPlayInternal == true }
+}
+
+
+// MARK: - Effects bridge
+
+/// Forwards chain edits from the effects controller to the bus engine. Chain contents travel
+/// through `makeBusState()`, so every change is a state sync; plugin windows are handed to the
+/// runtime for parameter mirroring.
+@MainActor
+final class BusEffectsBridge: EffectsRendering {
+    private weak var engine: AudioEngine?
+    init(engine: AudioEngine) { self.engine = engine }
+
+    func effectsChainDidChange(_ location: EffectsLocation, slots: [AUSlotState]) { engine?.busSync() }
+    func effectsBypassDidChange(_ bypassed: Bool) { engine?.busSync() }
+    func effectsEditorOpened(slotID: UUID, unit: AUAudioUnit?) {
+        engine?.busHost?.effects.editorOpened(slotID: slotID, unit: unit)
+    }
+    func effectsEditorClosed(slotID: UUID) { engine?.busHost?.effects.editorClosed(slotID: slotID) }
 }

@@ -172,12 +172,12 @@ final class BusParamStore {
 
 /// Performance mode keeps playback, volume, mute and alignment but drops tonal and heavy
 /// processing. These only change what is handed to the bus; the stored settings stay intact, so
-/// leaving performance mode restores everything exactly.
+/// leaving performance mode restores everything exactly. Audio Unit chains are not touched here:
+/// `BusEngineState.auBypass` turns their wet path off and the instances stay loaded.
 extension AppDSPState {
     nonisolated mutating func bypassTonalDSP() {
         eq = EQSettings(isEnabled: false)
         leveler.enabled = false
-        auChain = AUChainState()
     }
 }
 
@@ -185,7 +185,6 @@ extension MasterDSPState {
     nonisolated mutating func bypassTonalDSP() {
         eq = EQSettings(isEnabled: false)
         leveler.enabled = false
-        auChain = AUChainState()
     }
 }
 

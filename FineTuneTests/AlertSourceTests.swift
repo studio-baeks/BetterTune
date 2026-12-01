@@ -57,6 +57,14 @@ private final class AlertFixture {
 
 @MainActor private final class TapLog { var taps: [RecordingProcessTapController] = [] }
 
+/// The re-route runs in a Task; a fixed sleep was too short when the full suite ran in parallel.
+/// Polls the main actor until the condition holds (or 2 s pass, and the #expect reports it).
+@MainActor private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+}
+
 @Suite("Alert sounds as a source")
 @MainActor
 struct AlertSourceTests {
@@ -122,13 +130,13 @@ struct AlertSourceTests {
 
         fix.volume.systemDeviceUID = "spk"
         fix.engine.alertRouteChanged()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitUntil { fix.engine.taps[app.id]?.currentDeviceUIDs == ["spk"] }
         #expect(fix.engine.taps[app.id]?.currentDeviceUIDs == ["spk"])
 
         fix.volume.isSystemFollowingDefault = true
         fix.volume.defaultDeviceUID = "hp"
         fix.engine.alertRouteChanged()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitUntil { fix.engine.taps[app.id]?.currentDeviceUIDs == ["hp"] }
         #expect(fix.engine.taps[app.id]?.currentDeviceUIDs == ["hp"])
         #expect(fix.engine.followsDefault.contains(app.id))
     }
