@@ -1,27 +1,14 @@
 // FineTune/Views/Rows/AppRowControls.swift
 import SwiftUI
 
-/// Shared controls for app rows: mute button, volume slider, percentage, VU meter, device picker, EQ button.
+/// Shared controls for app rows: mute button, volume slider, percentage and the settings button.
 /// Used by both AppRow (active apps) and InactiveAppRow (pinned inactive apps).
 struct AppRowControls: View {
     let volume: Float
     let isMuted: Bool
-    let devices: [AudioDevice]
-    var deviceIconOverrides: [String: String] = [:]
-    let selectedDeviceUID: String
-    let selectedDeviceUIDs: Set<String>
-    let isFollowingDefault: Bool
-    let defaultDeviceUID: String?
-    let deviceSelectionMode: DeviceSelectionMode
-    let boost: BoostLevel
     let isEQExpanded: Bool
     let onVolumeChange: (Float) -> Void
     let onMuteChange: (Bool) -> Void
-    let onBoostChange: (BoostLevel) -> Void
-    let onDeviceSelected: (String) -> Void
-    let onDevicesSelected: (Set<String>) -> Void
-    let onDeviceModeChange: (DeviceSelectionMode) -> Void
-    let onSelectFollowDefault: () -> Void
     let onEQToggle: () -> Void
     var isRowFocused: Bool = false
 
@@ -80,7 +67,7 @@ struct AppRowControls: View {
                     }
                 }
             )
-            .frame(width: DesignTokens.Dimensions.sliderWidth)
+            .frame(width: DesignTokens.Dimensions.rowSliderWidth)
             .opacity(showMutedIcon ? 0.5 : 1.0)
             .scrollWheelStep(sliderBinding, in: 0.0...1.0)
             .onChange(of: volume) { _, newVolume in
@@ -108,28 +95,11 @@ struct AppRowControls: View {
                 isRowFocused: isRowFocused
             )
 
-            // Boost chevrons
-            BoostChevrons(level: boost, onTap: { onBoostChange(boost.next) })
-
-            DevicePicker(
-                devices: devices,
-                deviceIconOverrides: deviceIconOverrides,
-                selectedDeviceUID: selectedDeviceUID,
-                selectedDeviceUIDs: selectedDeviceUIDs,
-                isFollowingDefault: isFollowingDefault,
-                defaultDeviceUID: defaultDeviceUID,
-                mode: deviceSelectionMode,
-                onModeChange: onDeviceModeChange,
-                onDeviceSelected: onDeviceSelected,
-                onDevicesSelected: onDevicesSelected,
-                onSelectFollowDefault: onSelectFollowDefault,
-                showModeToggle: true,
-                triggerWidth: 0,
-                triggerStyle: .iconOnly
-            )
-
-            // EQ button
-            EQToggleButton(isExpanded: isEQExpanded, action: onEQToggle)
+            // The one trailing slot: opens the panel (Output, EQ).
+            HStack(spacing: 0) {
+                EQToggleButton(isExpanded: isEQExpanded, action: onEQToggle)
+                    .rowTrailingSlot()
+            }
         }
         .fixedSize()
     }
@@ -138,6 +108,8 @@ struct AppRowControls: View {
 /// The equalizer button of a row: the sliders icon that turns into a close mark while the panel is open.
 struct EQToggleButton: View {
     let isExpanded: Bool
+    /// Accent tint while the effects behind the panel are on.
+    var isActive = false
     let action: () -> Void
 
     @State private var isHovered = false
@@ -145,6 +117,8 @@ struct EQToggleButton: View {
     private var color: Color {
         if isExpanded {
             return DesignTokens.Colors.interactiveActive
+        } else if isActive {
+            return DesignTokens.Colors.accentPrimary
         } else if isHovered {
             return DesignTokens.Colors.interactiveHover
         } else {
@@ -166,17 +140,48 @@ struct EQToggleButton: View {
             .font(.system(size: 12))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(color)
-            .frame(
-                minWidth: DesignTokens.Dimensions.minTouchTarget,
-                minHeight: DesignTokens.Dimensions.minTouchTarget
-            )
+            .frame(width: DesignTokens.Dimensions.rowTrailingSlot, height: DesignTokens.Dimensions.rowTrailingSlot)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .rowButtonHover(width: DesignTokens.Dimensions.rowTrailingSlot, height: DesignTokens.Dimensions.rowTrailingSlot)
         .accessibilityLabel(isExpanded ? "Close Equalizer" : "Equalizer")
         .onHover { isHovered = $0 }
         .help(isExpanded ? "Close Equalizer" : "Equalizer")
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isExpanded)
         .animation(DesignTokens.Animation.hover, value: isHovered)
+    }
+}
+
+/// The routing picker of an app's expanded panel (incl. groups), as the old trailing picker.
+struct AppOutputPicker: View {
+    let devices: [AudioDevice]
+    var deviceIconOverrides: [String: String] = [:]
+    let selectedDeviceUID: String
+    let selectedDeviceUIDs: Set<String>
+    let isFollowingDefault: Bool
+    let defaultDeviceUID: String?
+    let deviceSelectionMode: DeviceSelectionMode
+    let onDeviceSelected: (String) -> Void
+    let onDevicesSelected: (Set<String>) -> Void
+    let onDeviceModeChange: (DeviceSelectionMode) -> Void
+    let onSelectFollowDefault: () -> Void
+
+    var body: some View {
+        DevicePicker(
+            devices: devices,
+            deviceIconOverrides: deviceIconOverrides,
+            selectedDeviceUID: selectedDeviceUID,
+            selectedDeviceUIDs: selectedDeviceUIDs,
+            isFollowingDefault: isFollowingDefault,
+            defaultDeviceUID: defaultDeviceUID,
+            mode: deviceSelectionMode,
+            onModeChange: onDeviceModeChange,
+            onDeviceSelected: onDeviceSelected,
+            onDevicesSelected: onDevicesSelected,
+            onSelectFollowDefault: onSelectFollowDefault,
+            showModeToggle: true,
+            triggerWidth: DesignTokens.Dimensions.panelFieldWidth
+        )
     }
 }

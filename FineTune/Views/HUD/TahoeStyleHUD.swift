@@ -147,17 +147,17 @@ struct TahoeStyleHUD: View {
             .init(color: .white.opacity(0.35), location: 1)
         ])
         let edges = LinearGradient(stops: [
-            .init(color: .white.opacity(0.85), location: 0),
-            .init(color: .white.opacity(0.22), location: 0.5),
-            .init(color: .white.opacity(0.6), location: 1)
+            .init(color: .white.opacity(0.5), location: 0),
+            .init(color: .white.opacity(0.12), location: 0.5),
+            .init(color: .white.opacity(0.35), location: 1)
         ], startPoint: .top, endPoint: .bottom)
         return ZStack {
             Capsule()
-                .strokeBorder(edges, lineWidth: 1)
+                .strokeBorder(edges, lineWidth: 0.5)
                 .mask(LinearGradient(gradient: ends, startPoint: .leading, endPoint: .trailing))
             Capsule()
-                .strokeBorder(edges.opacity(0.35), lineWidth: 5)
-                .blur(radius: 3)
+                .strokeBorder(edges.opacity(0.2), lineWidth: 3)
+                .blur(radius: 2)
                 .mask(Capsule())
                 .mask(LinearGradient(gradient: ends, startPoint: .leading, endPoint: .trailing))
         }

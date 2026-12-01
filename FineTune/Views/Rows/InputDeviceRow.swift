@@ -86,7 +86,11 @@ struct InputDeviceRow: View {
 
     private var deviceHeader: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
+            // No input level is available yet: the meter column stays empty but keeps its width.
+            RowLevelMeter()
+
             DeviceBadge(icon: displayIcon, isSelected: isDefault, fallbackSymbol: "mic")
+                .rowIconSlot()
 
             // Device name
             Text(device.name)
@@ -117,6 +121,7 @@ struct InputDeviceRow: View {
                     isEditing = editing
                 }
             )
+            .frame(width: DesignTokens.Dimensions.rowSliderWidth)
             .opacity(showMutedIcon ? 0.5 : 1.0)
             .onChange(of: sliderValue) { _, newValue in
                 // Skip write-back when syncing from device (breaks USB DAC quantization spiral)
@@ -141,6 +146,9 @@ struct InputDeviceRow: View {
                 range: 0...100,
                 isRowFocused: isFocused
             )
+
+            // The empty trailing slot keeps the columns of the Output tab.
+            RowTrailingSpacer()
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
     }

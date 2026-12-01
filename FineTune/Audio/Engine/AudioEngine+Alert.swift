@@ -17,6 +17,7 @@ extension AudioEngine {
 
     func setAlertBoost(_ boost: BoostLevel) {
         setBoost(for: alertSourceApp, to: boost)
+        syncAlertTap()
     }
 
     var alertEQSettings: EQSettings { getEQSettings(for: alertSourceApp) }
@@ -24,6 +25,7 @@ extension AudioEngine {
     func setAlertEQSettings(_ settings: EQSettings) {
         settingsManager.setEQSettings(settings, for: AudioApp.alertSourceIdentifier)
         setEQSettings(settings, for: alertSourceApp)
+        syncAlertTap()
     }
 
     func alertIsConfigured(_ app: AudioApp) -> Bool {
@@ -64,8 +66,19 @@ extension AudioEngine {
             return
         }
 
-        // The slider is the macOS alert volume, so the tap itself stays at unity.
         _ = volumeState.loadSavedBoost(for: pid, identifier: app.persistenceIdentifier)
+        // Untouched alerts stay untapped: a tap on the always-running daemon keeps the
+        // output busy (and can keep the Mac awake, FineTune #465) for no audible change.
+        guard alertIsConfigured(app) else {
+            if let tap = taps.removeValue(forKey: pid) {
+                tap.invalidate()
+                appDeviceRouting.removeValue(forKey: pid)
+                followsDefault.remove(pid)
+            }
+            return
+        }
+
+        // The slider is the macOS alert volume, so the tap itself stays at unity.
         volumeState.setVolume(for: pid, to: 1, identifier: app.persistenceIdentifier)
         volumeState.setMute(for: pid, to: false, identifier: app.persistenceIdentifier)
         if target.followsDefault { followsDefault.insert(pid) } else { followsDefault.remove(pid) }

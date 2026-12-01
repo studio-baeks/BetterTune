@@ -154,6 +154,14 @@ enum DesignTokens {
             dark: NSColor.white.withAlphaComponent(0.07)
         )
 
+        /// Hover well behind an icon button inside a row: one step above `hoverSurface`, so
+        /// the button under the pointer still reads while its whole row is lit.
+        static let controlHoverSurface = dynamicColor(
+            name: "controlHoverSurface",
+            light: NSColor.black.withAlphaComponent(0.09),
+            dark: NSColor.white.withAlphaComponent(0.11)
+        )
+
         /// Default row fill. Transparent — rows blend with the popup
         /// material at rest, like System Settings / Notification Center.
         /// Hover reveals `hoverSurface` as the meaningful interaction signal.
@@ -449,6 +457,21 @@ enum DesignTokens {
 
         /// Percentage text width (fixed to prevent layout shift)
         static let percentageWidth: CGFloat = 40
+
+        // MARK: Row Grid (every Output-tab row shares these columns)
+        // [VU][icon slot][name flex][mute][slider][%][one trailing slot]
+
+        /// Level-meter column at the left of a row
+        static let rowVUColumn: CGFloat = 10
+
+        /// Icon slot: device badge (circle) and app icon (rounded tile) both fill it
+        static let rowIconSlot: CGFloat = 28
+
+        /// Volume slider column
+        static let rowSliderWidth: CGFloat = 100
+
+        /// The one trailing slot (settings button or AutoEQ wand)
+        static let rowTrailingSlot: CGFloat = 24
 
         // MARK: VU Meter
 

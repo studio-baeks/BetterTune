@@ -39,7 +39,6 @@ struct AppRow: View {
     /// BetterTune: performance mode, auto-direct or interface-latency notice.
     let statusNote: AppStatusNote?
 
-    @State private var isIconHovered = false
     @State private var localEQSettings: EQSettings
 
     init(
@@ -118,25 +117,15 @@ struct AppRow: View {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 // VU Meter
                 VUMeter(level: audioLevel, isMuted: isMutedExternal || volume == 0)
+                    .padding(.trailing, 6)
 
-                // App icon - clickable to activate app
-                Button(action: onAppActivate) {
-                    Image(nsImage: app.icon)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: DesignTokens.Dimensions.rowContentHeight - 4, height: DesignTokens.Dimensions.rowContentHeight - 4)
-                        .opacity(isIconHovered ? 0.7 : 1.0)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(app.name)")
-                .onHover { hovering in
-                    isIconHovered = hovering
-                    if hovering {
-                        NSCursor.pointingHand.push()
-                    } else {
-                        NSCursor.pop()
-                    }
-                }
+                // App icon; a boost above 1x shows as stacked chevrons on its corner.
+                Image(nsImage: app.icon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
                 // system default; the same VStack-with-subtitle pattern as device
@@ -146,6 +135,7 @@ struct AppRow: View {
                         .font(DesignTokens.Typography.rowName)
                         .lineLimit(1)
                         .help(app.name)
+                        .onTapGesture(perform: onAppActivate)
 
                     if let statusNote {
                         Text(statusNote.text)
@@ -173,22 +163,9 @@ struct AppRow: View {
                 AppRowControls(
                     volume: volume,
                     isMuted: isMutedExternal,
-                    devices: devices,
-                    deviceIconOverrides: deviceIconOverrides,
-                    selectedDeviceUID: selectedDeviceUID,
-                    selectedDeviceUIDs: selectedDeviceUIDs,
-                    isFollowingDefault: isFollowingDefault,
-                    defaultDeviceUID: defaultDeviceUID,
-                    deviceSelectionMode: deviceSelectionMode,
-                    boost: boost,
                     isEQExpanded: isEQExpanded,
                     onVolumeChange: onVolumeChange,
                     onMuteChange: onMuteChange,
-                    onBoostChange: onBoostChange,
-                    onDeviceSelected: onDeviceSelected,
-                    onDevicesSelected: onDevicesSelected,
-                    onDeviceModeChange: onDeviceModeChange,
-                    onSelectFollowDefault: onSelectFollowDefault,
                     onEQToggle: onEQToggle,
                     isRowFocused: isFocused
                 )
@@ -197,29 +174,34 @@ struct AppRow: View {
             }
             .frame(height: DesignTokens.Dimensions.rowContentHeight)
         } expandedContent: {
-            // EQ panel - shown when expanded
-            // SwiftUI calculates natural height via conditional rendering
-            EQPanelView(
-                settings: $localEQSettings,
+            AppExpandedPanel(
+                eq: $localEQSettings,
+                boost: boost,
+                onBoostChange: onBoostChange,
                 userPresets: userPresets,
-                onPresetSelected: { preset in
-                    localEQSettings = preset.settings
-                    onEQChange(preset.settings)
-                },
-                onUserPresetSelected: { userPreset in
-                    localEQSettings = userPreset.settings
-                    onUserPresetSelected(userPreset)
-                },
-                onSettingsChanged: { settings in
-                    onEQChange(settings)
-                },
+                onEQChange: onEQChange,
+                onUserPresetSelected: onUserPresetSelected,
                 onSavePreset: onSavePreset,
                 onDeleteUserPreset: onDeleteUserPreset,
                 onRenameUserPreset: onRenameUserPreset,
-                effectsLocation: .app(app.persistenceIdentifier),
+                effectsIdentifier: app.persistenceIdentifier,
                 effectsOwnerName: app.name
-            )
-            .padding(.top, DesignTokens.Spacing.sm)
+            ) {
+                AppOutputPicker(
+                    devices: devices,
+                    deviceIconOverrides: deviceIconOverrides,
+                    selectedDeviceUID: selectedDeviceUID,
+                    selectedDeviceUIDs: selectedDeviceUIDs,
+                    isFollowingDefault: isFollowingDefault,
+                    defaultDeviceUID: defaultDeviceUID,
+                    deviceSelectionMode: deviceSelectionMode,
+                    onDeviceSelected: onDeviceSelected,
+                    onDevicesSelected: onDevicesSelected,
+                    onDeviceModeChange: onDeviceModeChange,
+                    onSelectFollowDefault: onSelectFollowDefault
+                )
+                .disabled(statusNote?.disablesControls == true)
+            }
         }
         .onChange(of: eqSettings) { _, newValue in
             // Sync from parent when external EQ settings change

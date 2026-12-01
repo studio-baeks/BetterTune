@@ -39,6 +39,13 @@ protocol ProcessTapControlling: AnyObject, Sendable {
     func updateDeviceEQ(_ settings: EQSettings)
     func updateLaneSettings(_ settings: [String: LaneSettings])
     func setIOBufferFrames(_ frames: Int)
+
+    // BetterTune: idle suspension
+    /// The aggregate's IO is stopped because nothing the app captures plays.
+    var isIdleSuspended: Bool { get }
+    /// Resuming failed; the tap must be recreated.
+    var idleNeedsRebuild: Bool { get }
+    func idleTick(enabled: Bool, now: TimeInterval)
 }
 
 extension ProcessTapControlling {
@@ -76,4 +83,7 @@ extension ProcessTapControlling {
     func updateDeviceEQ(_ settings: EQSettings) {}
     func updateLaneSettings(_ settings: [String: LaneSettings]) {}
     func setIOBufferFrames(_ frames: Int) {}
+    var isIdleSuspended: Bool { false }
+    var idleNeedsRebuild: Bool { false }
+    func idleTick(enabled: Bool, now: TimeInterval) {}
 }

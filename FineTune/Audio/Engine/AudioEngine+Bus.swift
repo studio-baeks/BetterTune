@@ -50,6 +50,7 @@ extension AudioEngine {
         host.onDirect = { [weak self] key in self?.busWentDirect(key) }
         host.onDefaultOutputChange = { [weak self] _ in self?.busSync() }
         host.onInternalRouteChanged = { [weak self] in self?.metronome.busRouteChanged() }
+        host.setIdleSuspension(settingsManager.appSettings.pauseWhenIdle)
         busHost = host
         metronome.busOutput = self
         applyPersistedSettings()
@@ -318,7 +319,7 @@ extension AudioEngine {
             gain *= deviceVolumeMonitor.outputProcessingGain(for: device.id)
         }
         lane.gain = gain
-        lane.deviceEQ = settingsManager.deviceEQ(for: uid)
+        lane.deviceEQ = (found?.isActive == true ? member?.eq : nil) ?? settingsManager.deviceEQ(for: uid)
         lane.autoEQProfile = autoEQProfileForActivation(deviceUID: uid)
         lane.autoEQPreampEnabled = settingsManager.autoEQPreampEnabled
         lane.loudnessCompensationEnabled = settingsManager.appSettings.loudnessCompensationEnabled

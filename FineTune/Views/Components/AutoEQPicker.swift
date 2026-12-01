@@ -17,6 +17,8 @@ struct AutoEQPicker: View {
     var onCorrectionToggle: ((Bool) -> Void)?
     var preampEnabled: Bool = true
     var onPreampToggle: (() -> Void)?
+    /// When set, the trigger is a labelled field (the unified panel) instead of the wand icon.
+    var fieldTitle: String?
 
     @State private var isExpanded = false
     @State private var isButtonHovered = false
@@ -60,7 +62,47 @@ struct AutoEQPicker: View {
 
     // MARK: - Trigger Button
 
+    @ViewBuilder
     private var triggerButton: some View {
+        if let fieldTitle {
+            fieldTrigger(fieldTitle)
+        } else {
+            iconTrigger
+        }
+    }
+
+    private func fieldTrigger(_ title: String) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: DesignTokens.Spacing.xs) {
+                Image(systemName: "wand.and.sparkles")
+                    .font(.system(size: 11))
+                    .foregroundStyle(iconColor)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, DesignTokens.Spacing.sm)
+            .padding(.vertical, 4)
+            .frame(width: 210)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background { RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius).fill(.regularMaterial) }
+        .overlay {
+            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
+                .strokeBorder(isButtonHovered ? DesignTokens.Colors.glassRowBorderHover : DesignTokens.Colors.glassRowBorder, lineWidth: 0.5)
+        }
+        .onHover { isButtonHovered = $0 }
+        .help("AutoEQ correction")
+    }
+
+    private var iconTrigger: some View {
         Button {
             withAnimation(.snappy(duration: 0.2)) {
                 isExpanded.toggle()

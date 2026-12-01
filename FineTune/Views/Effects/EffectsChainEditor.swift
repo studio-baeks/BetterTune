@@ -8,6 +8,8 @@ struct EffectsChainEditor: View {
     /// App or device name, used in the plugin window title.
     let ownerName: String
     let model: EffectsUIModel
+    /// Inside a panel line: the line's own label says "Effects", so the header is just the Add button.
+    var inPanel = false
 
     @State private var showingBrowser = false
     @State private var renamingID: UUID?
@@ -21,15 +23,17 @@ struct EffectsChainEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
             HStack {
-                Text("Effects")
-                    .font(DesignTokens.Typography.pickerText)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                if !inPanel {
+                    Text("Effects")
+                        .font(DesignTokens.Typography.pickerText)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                }
                 if controller.effectsBypassed {
                     Text("Bypassed")
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.mutedIndicator)
                 }
-                Spacer()
+                if !inPanel { Spacer() }
                 Button {
                     showingBrowser = true
                 } label: {
@@ -269,7 +273,7 @@ private struct GatingNote: View {
     }
 }
 
-/// Balance, leveler and effects of one app, shown under the EQ in the app panel.
+/// Balance, leveler and effects of one app, as lines of the app panel grid.
 struct AppEffectsSection: View {
     let identifier: String
     let name: String
@@ -277,33 +281,43 @@ struct AppEffectsSection: View {
 
     var body: some View {
         let enabled = model.controlsEnabled
+        let balance = Binding(
+            get: { model.settings.appBalance(for: identifier) },
+            set: { model.settings.setAppBalance($0, for: identifier) })
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            Rectangle().fill(DesignTokens.Colors.separator).frame(height: 0.5)
-            BalanceRow(
-                value: Binding(
-                    get: { model.settings.appBalance(for: identifier) },
-                    set: { model.settings.setAppBalance($0, for: identifier) }),
-                isEnabled: enabled)
-            HStack(spacing: 6) {
-                Toggle("", isOn: Binding(
-                    get: { model.settings.isAppLevelerEnabled(for: identifier) },
-                    set: { model.settings.setAppLevelerEnabled($0, for: identifier) }))
-                    .toggleStyle(.switch)
-                    .scaleEffect(0.7)
-                    .labelsHidden()
-                    .frame(width: 34)
-                    .disabled(!enabled)
-                Text("Leveler")
-                    .font(DesignTokens.Typography.pickerText)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                Text("Evens out loud and quiet passages")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                Spacer(minLength: 0)
+            PanelRow(label: "Balance", help: "Double-click the slider to centre") {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text("L")
+                        .font(DesignTokens.Typography.eqLabel)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    BalanceSlider(value: balance, isEnabled: enabled)
+                    Text("R")
+                        .font(DesignTokens.Typography.eqLabel)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                    Text(BalanceMapping.label(for: balance.wrappedValue))
+                        .font(DesignTokens.Typography.percentage)
+                        .foregroundStyle(DesignTokens.Colors.textSecondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
             }
-            .opacity(enabled ? 1 : 0.45)
-            EffectsChainEditor(location: .app(identifier), ownerName: name, model: model)
-            if !enabled { GatingNote() }
+            PanelRow(label: "Leveler") {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text("Evens out loud and quiet passages")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    PanelSwitch(isOn: Binding(
+                        get: { model.settings.isAppLevelerEnabled(for: identifier) },
+                        set: { model.settings.setAppLevelerEnabled($0, for: identifier) }))
+                        .disabled(!enabled)
+                }
+                .opacity(enabled ? 1 : 0.45)
+            }
+            PanelRow(label: "Effects", alignment: .top) {
+                EffectsChainEditor(location: .app(identifier), ownerName: name, model: model, inPanel: true)
+            }
+            if !enabled { PanelNote(text: EffectsGating.requiresBusNote) }
         }
     }
 }

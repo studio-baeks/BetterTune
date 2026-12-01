@@ -17,6 +17,9 @@ struct EQPanelView: View {
     var showsToggle = true
     /// False when the panel sits directly on the popup background (Master EQ).
     var showsBackground = true
+    /// Lays the header and bands on the panel grid (label column + controls), with no
+    /// surface of its own; the host panel supplies the effects rows.
+    var usesPanelGrid = false
 
     @Environment(\.effectsUI) private var effectsUI
 
@@ -57,6 +60,79 @@ struct EQPanelView: View {
     private var isCustomCurve: Bool { selectedPickerItem == nil }
 
     var body: some View {
+        if usesPanelGrid { gridBody } else { legacyBody }
+    }
+
+    private var presetPicker: some View {
+        EQPresetPicker(
+            selectedItem: selectedPickerItem,
+            userPresets: userPresets,
+            onBuiltInSelected: onPresetSelected,
+            onUserPresetSelected: onUserPresetSelected,
+            onDeleteUserPreset: onDeleteUserPreset,
+            onRenameUserPreset: onRenameUserPreset,
+            width: DesignTokens.Dimensions.panelFieldWidth
+        )
+    }
+
+    private var gridBody: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+            PanelRow(label: showsToggle ? "EQ" : "Preset") {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    if isRenaming {
+                        renamePresetField.frame(width: DesignTokens.Dimensions.panelFieldWidth)
+                    } else if isSaving {
+                        savePresetField.frame(width: DesignTokens.Dimensions.panelFieldWidth)
+                    } else {
+                        presetPicker
+                        if currentUserPreset != nil {
+                            renameButton
+                        } else if isCustomCurve {
+                            saveButton
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if showsToggle {
+                        PanelSwitch(isOn: $settings.isEnabled)
+                            .onChange(of: settings.isEnabled) { _, _ in onSettingsChanged(settings) }
+                    }
+                }
+            }
+            .zIndex(1)  // Ensure dropdown renders above sliders
+
+            PanelRow {
+                bands
+            }
+            .padding(.top, DesignTokens.Spacing.xs)
+        }
+        .animation(DesignTokens.Animation.quick, value: isSaving)
+        .animation(DesignTokens.Animation.quick, value: isRenaming)
+    }
+
+    private var bands: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<10, id: \.self) { index in
+                EQSliderView(
+                    frequency: frequencyLabels[index],
+                    gain: Binding(
+                        get: { settings.bandGains[index] },
+                        set: { newValue in
+                            settings.bandGains[index] = newValue
+                            onSettingsChanged(settings)
+                        }
+                    )
+                )
+                .frame(width: 26, height: 100)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 100)
+        .opacity(settings.isEnabled ? 1.0 : 0.3)
+        .allowsHitTesting(settings.isEnabled)
+        .animation(.easeInOut(duration: 0.2), value: settings.isEnabled)
+    }
+
+    private var legacyBody: some View {
         // Entire EQ panel content inside recessed background
         VStack(spacing: 12) {
             // Header: Toggle left, save field or spacer in middle, Preset right

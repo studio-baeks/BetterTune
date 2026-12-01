@@ -63,6 +63,7 @@ struct AlertVolumeRow: View {
         ExpandableGlassRow(isExpanded: isEQExpanded, isFocused: false) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 VUMeter(level: 0, isMuted: controller.isMuted)
+                    .padding(.trailing, 6)
                 // A system-app style tile, so it sits in the icon column like the apps.
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(LinearGradient(colors: [Color(white: 0.62), Color(white: 0.42)], startPoint: .top, endPoint: .bottom))
@@ -71,7 +72,9 @@ struct AlertVolumeRow: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.white)
                     }
-                    .frame(width: DesignTokens.Dimensions.rowContentHeight - 4, height: DesignTokens.Dimensions.rowContentHeight - 4)
+                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .rowIconSlot()
                 Text("Alert Volume")
                     .font(DesignTokens.Typography.rowName)
                     .lineLimit(1)
@@ -81,7 +84,7 @@ struct AlertVolumeRow: View {
                     controller.setMuted(!controller.isMuted)
                 }
                 LiquidGlassSlider(value: Binding(get: { controller.level }, set: { controller.setLevel($0) }))
-                    .frame(width: DesignTokens.Dimensions.sliderWidth)
+                    .frame(width: DesignTokens.Dimensions.rowSliderWidth)
                     .opacity(controller.isMuted ? 0.5 : 1)
                 EditablePercentage(
                     percentage: Binding(
@@ -90,7 +93,24 @@ struct AlertVolumeRow: View {
                     ),
                     range: 0...100
                 )
-                BoostChevrons(level: boost, onTap: { onBoostChange(boost.next) })
+                EQToggleButton(isExpanded: isEQExpanded, action: onEQToggle)
+                    .rowTrailingSlot()
+            }
+            .frame(height: DesignTokens.Dimensions.rowContentHeight)
+        } expandedContent: {
+            AppExpandedPanel(
+                eq: $localEQSettings,
+                boost: boost,
+                onBoostChange: onBoostChange,
+                userPresets: userPresets,
+                onEQChange: onEQChange,
+                onUserPresetSelected: onUserPresetSelected,
+                onSavePreset: onSavePreset,
+                onDeleteUserPreset: onDeleteUserPreset,
+                onRenameUserPreset: onRenameUserPreset,
+                effectsIdentifier: AudioApp.alertSourceIdentifier,
+                effectsOwnerName: "Alert Sounds"
+            ) {
                 DevicePicker(
                     devices: devices,
                     deviceIconOverrides: deviceIconOverrides,
@@ -108,35 +128,10 @@ struct AlertVolumeRow: View {
                     onDevicesSelected: { _ in },
                     onSelectFollowDefault: { deviceVolumeMonitor.setSystemFollowDefault() },
                     showModeToggle: false,
-                    triggerWidth: 0,
-                    triggerStyle: .iconOnly
+                    triggerWidth: DesignTokens.Dimensions.panelFieldWidth
                 )
                 .help("Where alert sounds play")
-                EQToggleButton(isExpanded: isEQExpanded, action: onEQToggle)
             }
-            .frame(height: DesignTokens.Dimensions.rowContentHeight)
-        } expandedContent: {
-            EQPanelView(
-                settings: $localEQSettings,
-                userPresets: userPresets,
-                onPresetSelected: { preset in
-                    localEQSettings = preset.settings
-                    onEQChange(preset.settings)
-                },
-                onUserPresetSelected: { userPreset in
-                    localEQSettings = userPreset.settings
-                    onUserPresetSelected(userPreset)
-                },
-                onSettingsChanged: { settings in
-                    onEQChange(settings)
-                },
-                onSavePreset: onSavePreset,
-                onDeleteUserPreset: onDeleteUserPreset,
-                onRenameUserPreset: onRenameUserPreset,
-                effectsLocation: .app(AudioApp.alertSourceIdentifier),
-                effectsOwnerName: "Alert Sounds"
-            )
-            .padding(.top, DesignTokens.Spacing.sm)
         }
         .onChange(of: eqSettings) { _, newValue in
             localEQSettings = newValue

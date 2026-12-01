@@ -105,6 +105,12 @@ final class RecordingProcessTapController: ProcessTapControlling {
     func isHealthCheckEligible(minActiveSeconds: Double) -> Bool { false }
 
     func refreshTapSource(_ preferredDeviceUID: String?) async throws {}
+
+    // Idle suspension
+    private(set) var idleTicks: [(enabled: Bool, now: TimeInterval)] = []
+    var isIdleSuspended = false
+    var idleNeedsRebuild = false
+    func idleTick(enabled: Bool, now: TimeInterval) { idleTicks.append((enabled, now)) }
 }
 
 // MARK: - Process monitor stub
@@ -516,5 +522,35 @@ struct RecordingProcessTapControllerContractTests {
         } else {
             Issue.record("activate() did not record an .activate event")
         }
+    }
+}
+
+
+// MARK: - Idle suspension (legacy engine)
+
+@Suite("AudioEngine idle sweep")
+@MainActor
+struct AudioEngineIdleSweepTests {
+    @Test("the sweep hands every legacy tap the setting and the clock")
+    func sweepForwards() throws {
+        let fix = makeFixture()
+        fix.engine.setDevice(for: fix.app, deviceUID: fix.device.uid)
+        let tap = try #require(fix.lastTap())
+        fix.engine.idleSweep(now: 42)
+        #expect(tap.idleTicks.count == 1)
+        #expect(tap.idleTicks[0].enabled == true, "default on")
+        #expect(tap.idleTicks[0].now == 42)
+    }
+
+    @Test("turning the setting off sweeps with enabled = false so paused taps resume")
+    func settingOffSweeps() throws {
+        let fix = makeFixture()
+        fix.engine.setDevice(for: fix.app, deviceUID: fix.device.uid)
+        let tap = try #require(fix.lastTap())
+        var s = fix.settings.appSettings
+        s.pauseWhenIdle = false
+        fix.settings.updateAppSettings(s)
+        fix.engine.idleSuspensionChanged()
+        #expect(tap.idleTicks.last?.enabled == false)
     }
 }

@@ -59,6 +59,7 @@ struct EQPresetPicker: View {
     let onUserPresetSelected: (UserEQPreset) -> Void
     let onDeleteUserPreset: (UUID) -> Void
     let onRenameUserPreset: (UUID, String) -> Void
+    var width: CGFloat = 100
 
     private var sections: [EQPickerSection] {
         var result: [EQPickerSection] = []
@@ -94,8 +95,8 @@ struct EQPresetPicker: View {
             sectionTitle: { $0.title },
             selectedItem: selectedItem,
             maxHeight: 320,
-            width: 100,
-            popoverWidth: 170,
+            width: width,
+            popoverWidth: max(170, width),
             onSelect: handleSelect
         ) { selected in
             Text(selected?.name ?? "Custom")

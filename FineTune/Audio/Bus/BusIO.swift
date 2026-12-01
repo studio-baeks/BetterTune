@@ -18,6 +18,8 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
     private let blocks = Atomic<Int>(0)
     private let silentFrames = Atomic<Int>(0)
     private let lastFrames = Atomic<Int>(0)
+    private let suspendedFlag = Atomic<Bool>(false)
+    private let suspendedBeats = Atomic<Int>(0)
 
     init(core: BusCore, sampleRate: Double) {
         self.core = core
@@ -31,6 +33,18 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
     /// Consecutive output frames below the silence threshold, up to now.
     var silentRunFrames: Int { silentFrames.load(ordering: .relaxed) }
     var silentRunSeconds: Double { Double(silentRunFrames) / max(sampleRate, 1) }
+
+    /// Idle suspension (CaptureIdleSuspender) stopped or restarted this generation's IO.
+    func setSuspended(_ on: Bool) { suspendedFlag.store(on, ordering: .relaxed) }
+    var isSuspended: Bool { suspendedFlag.load(ordering: .relaxed) }
+
+    /// What the sentinel watches: the block count, plus one extra beat per look while IO is
+    /// suspended, so a generation that is stopped on purpose never reads as frozen. Sentinel
+    /// thread only.
+    func heartbeat() -> Int {
+        if suspendedFlag.load(ordering: .relaxed) { suspendedBeats.wrappingAdd(1, ordering: .relaxed) }
+        return blocks.load(ordering: .relaxed) &+ suspendedBeats.load(ordering: .relaxed)
+    }
 
     /// Audio thread. Frame count comes from the first output buffer.
     func process(input: UnsafePointer<AudioBufferList>?, output: UnsafeMutablePointer<AudioBufferList>?) {

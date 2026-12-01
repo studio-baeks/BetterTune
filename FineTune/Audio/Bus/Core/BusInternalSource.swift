@@ -37,6 +37,8 @@ nonisolated final class BusInternalSource: @unchecked Sendable {
     private let streaming = Atomic<Bool>(false)
     private let underrunBlocks = Atomic<UInt64>(0)
     private let pulledFrames = Atomic<UInt64>(0)
+    /// Set once by the controller before any producer exists; never changed while streaming.
+    nonisolated(unsafe) private var wakeHook: (@Sendable () -> Void)?
 
     /// `capacityFrames` must be a power of two (2...2^30); nil otherwise.
     init?(capacityFrames: Int = BusInternalSource.defaultCapacityFrames) {
@@ -64,7 +66,14 @@ nonisolated final class BusInternalSource: @unchecked Sendable {
 
     /// The producer declares whether it is feeding a continuous stream. Underruns only count
     /// while it is.
-    func setStreaming(_ on: Bool) { streaming.store(on, ordering: .relaxed) }
+    func setStreaming(_ on: Bool) {
+        let was = streaming.exchange(on, ordering: .relaxed)
+        if on, !was, let hook = wakeHook { hook() }
+    }
+
+    /// Called (on the producer's thread) when the producer starts streaming, so a suspended bus
+    /// resumes its IO before the first frames are due. The controller owns it.
+    func setWakeHook(_ hook: (@Sendable () -> Void)?) { wakeHook = hook }
     var isStreaming: Bool { streaming.load(ordering: .relaxed) }
 
     // MARK: Ownership (main thread)

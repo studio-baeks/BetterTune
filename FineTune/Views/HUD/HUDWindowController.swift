@@ -331,10 +331,10 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 let y = visibleFrame.maxY - size.height - 8
                 return NSPoint(x: x, y: y)
             } else {
-                // macOS 27.2's volume HUD: the top-right corner, 9.5 pt from the right
-                // edge and 10 pt below the menu bar.
-                let x = visibleFrame.maxX - 9.5 - size.width
-                let y = visibleFrame.maxY - size.height - 10
+                // Where BetterDisplay's macOS 27 OSD sits, so the two overlap exactly:
+                // 20 pt from the right edge, 11 pt below the menu bar.
+                let x = visibleFrame.maxX - 20 - size.width
+                let y = visibleFrame.maxY - size.height - 11
                 return NSPoint(x: x, y: y)
             }
         case .classic, .off:

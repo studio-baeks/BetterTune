@@ -45,6 +45,8 @@ nonisolated protocol AudioHAL: Sendable {
     func processIDs() throws -> [AudioObjectID]
     func processPID(of process: AudioObjectID) throws -> pid_t
     func processBundleID(of process: AudioObjectID) -> String?
+    /// `kAudioProcessPropertyIsRunningOutput`: the process has an IO context running with output.
+    func processIsRunningOutput(_ process: AudioObjectID) -> Bool
 
     func tapFormat(of tap: TapHandle) throws -> AudioStreamBasicDescription
     /// Polls (pumping HAL events) until the aggregate reports alive or `timeout` seconds pass.

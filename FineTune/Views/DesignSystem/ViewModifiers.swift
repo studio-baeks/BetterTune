@@ -26,6 +26,28 @@ struct HoverableRowModifier: ViewModifier {
 }
 
 /// Hover surface on one control (a menu or button inside a row) rather than the whole row.
+/// Hover well for an icon button inside a row. Drawn behind the button without changing its
+/// layout, so the row's columns stay put; the well is the button's own hover signal on top of
+/// the row's `hoverSurface`.
+struct RowButtonHoverModifier: ViewModifier {
+    let width: CGFloat
+    let height: CGFloat
+    let cornerRadius: CGFloat
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(isHovered ? DesignTokens.Colors.controlHoverSurface : Color.clear)
+                    .frame(width: width, height: height)
+                    .allowsHitTesting(false)
+            }
+            .onHover { isHovered = $0 }
+            .animation(DesignTokens.Animation.hover, value: isHovered)
+    }
+}
+
 struct HoverableControlModifier: ViewModifier {
     @State private var isHovered = false
 
@@ -166,7 +188,12 @@ extension View {
         modifier(HoverableRowModifier(isFocused: isFocused))
     }
 
-    /// Hover surface on a single control inside a row.
+    /// Hover well behind an icon button inside a row (see `RowButtonHoverModifier`).
+    func rowButtonHover(width: CGFloat = 24, height: CGFloat = 24, cornerRadius: CGFloat = 6) -> some View {
+        modifier(RowButtonHoverModifier(width: width, height: height, cornerRadius: cornerRadius))
+    }
+
+    /// Hover surface on a single control inside a row (padded pill).
     func hoverableControl() -> some View {
         modifier(HoverableControlModifier())
     }

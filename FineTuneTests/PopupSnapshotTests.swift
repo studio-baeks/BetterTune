@@ -21,6 +21,9 @@ private struct SnapshotScene: View {
     let isEditing: Bool
     let editGroup: Bool
     var tab: PopupTab?
+    var grid = false
+    var panel = false
+    var devPanel = false
     @State private var editorTarget: GroupEditorTarget?
     @Namespace private var ns
     @State private var selection: PopupTab = .output
@@ -35,7 +38,37 @@ private struct SnapshotScene: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let tab {
+            if grid {
+                ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
+                    DeviceRow(
+                        device: device, isDefault: index == 0, volume: 0.62, isMuted: false,
+                        onSetDefault: {}, onVolumeChange: { _ in }, onMuteToggle: {},
+                        getLevel: index == 0 ? { 0.55 } : nil,
+                        eqPanel: AnyView(DeviceEffectsPanel(audioEngine: engine, deviceUID: device.uid)),
+                        isEQActive: index == 0, startsOpen: devPanel && index == 1
+                    )
+                }
+                OutputGroupRows(audioEngine: engine, onlyGroupID: group.id,
+                                initiallyExpandedGroupID: devPanel ? group.id : nil,
+                                onOpenSettings: { _ in }, initiallyEQMemberUID: devPanel ? "hp" : nil)
+                SectionHeader(title: "Sounds").padding(.vertical, DesignTokens.Spacing.xs)
+                AppRow(
+                    app: app, volume: 0.8, audioLevel: 0.6, devices: devices,
+                    selectedDeviceUID: devices[0].uid, boost: panel ? .x2 : .x3, onVolumeChange: { _ in },
+                    onMuteChange: { _ in }, onDeviceSelected: { _ in }, isEQExpanded: panel
+                )
+                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busReady: false))
+                AlertVolumeRow(
+                    controller: AlertVolumeController(read: { 70 }, write: { _ in }),
+                    deviceVolumeMonitor: DeviceVolumeMonitor(deviceMonitor: AudioDeviceMonitor(), settingsManager: engine.settingsManager),
+                    devices: devices, boost: .x2, onBoostChange: { _ in },
+                    eqSettings: EQSettings(), userPresets: [], onEQChange: { _ in },
+                    onUserPresetSelected: { _ in }, onSavePreset: { _, _ in },
+                    onDeleteUserPreset: { _ in }, onRenameUserPreset: { _, _ in },
+                    isEQExpanded: panel, onEQToggle: {}
+                )
+                .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busReady: true))
+            } else if let tab {
                 HStack(alignment: .center) {
                     PopupTabBar(selection: $selection, namespace: ns, eqEnabled: true, metronomeRunning: true, metronomeBeat: 1)
                     Spacer()
@@ -55,7 +88,9 @@ private struct SnapshotScene: View {
                 default: EmptyView()
                 }
             }
-            if tab?.isDeviceTab == false {
+            if grid {
+                EmptyView()
+            } else if tab?.isDeviceTab == false {
                 Divider().padding(.vertical, DesignTokens.Spacing.xs)
                 SectionHeader(title: "Apps").padding(.bottom, DesignTokens.Spacing.xs)
                 AppRow(
@@ -157,12 +192,13 @@ struct PopupSnapshotTests {
             GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "usb", deviceName: "USB DAC"),
         ]))
 
+        settings.appSettings.engineMode = .bus  // lets the Alert panel show its effects enabled
         let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
-        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome")] {
+        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
             for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
                 for dark in [false, true] {
                     let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
-                                              isEditing: edit, editGroup: editGroup, tab: tabs[label])
+                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel")
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
                     let host = NSHostingView(rootView: scene)

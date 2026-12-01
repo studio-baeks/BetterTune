@@ -68,6 +68,8 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
     var isMuted: Bool = false
     /// Last known device name, shown while the device is disconnected.
     var deviceName: String?
+    /// This member's EQ while the group plays; the device's own EQ applies outside the group.
+    var eq: EQSettings = EQSettings(isEnabled: false)
 
     var id: String { deviceUID }
 
@@ -80,7 +82,8 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         channelMode: LaneChannelMode = .stereo,
         invertPolarity: Bool = false,
         isMuted: Bool = false,
-        deviceName: String? = nil
+        deviceName: String? = nil,
+        eq: EQSettings = EQSettings(isEnabled: false)
     ) {
         self.deviceUID = deviceUID
         self.deviceName = deviceName
@@ -91,6 +94,7 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         self.channelMode = channelMode
         self.invertPolarity = invertPolarity
         self.isMuted = isMuted
+        self.eq = eq
     }
 
     init(from decoder: Decoder) throws {
@@ -104,6 +108,8 @@ nonisolated struct GroupMember: Codable, Equatable, Hashable, Identifiable, Send
         invertPolarity = try c.decodeIfPresent(Bool.self, forKey: .invertPolarity) ?? false
         isMuted = try c.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
         deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName)
+        // Groups saved before member EQ existed carry none: off.
+        eq = (try? c.decodeIfPresent(EQSettings.self, forKey: .eq)) ?? EQSettings(isEnabled: false)
     }
 
     static func clampDelay(_ ms: Double) -> Double {

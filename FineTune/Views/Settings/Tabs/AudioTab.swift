@@ -45,6 +45,9 @@ struct AudioTab: View {
         .onChange(of: settings.appSettings.loudnessEqualizationEnabled) { _, newValue in
             audioEngine.setLoudnessEqualizationEnabled(newValue)
         }
+        .onChange(of: settings.appSettings.pauseWhenIdle) { _, _ in
+            audioEngine.idleSuspensionChanged()
+        }
         .onChange(of: settings.appSettings.autoDirectInputApps) { _, _ in
             audioEngine.autoDirectInputAppsChanged()
         }
@@ -247,6 +250,16 @@ struct AudioTab: View {
 
     private var performanceSection: some View {
         SettingsSection("Performance") {
+            SettingsRow(
+                "Pause BetterTune when nothing plays (lets the Mac sleep)",
+                description: "Stops audio capture while no app plays. The first moment of a sound after a pause may play unprocessed"
+            ) {
+                Toggle("", isOn: $settings.appSettings.pauseWhenIdle)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+            SettingsRowDivider()
             SettingsRow(
                 "Skip Apps Using Input",
                 description: "Apps that record or monitor input are never tapped"

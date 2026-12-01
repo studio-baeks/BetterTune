@@ -45,7 +45,15 @@ struct DeviceRow: View {
     let iconOverrideSymbol: String?
     /// Plays as a member of the active output group: the badge gets a light accent tint.
     let isGroupMember: Bool
+    /// Level of the audio going to this device (nil leaves the meter column empty).
+    let getLevel: (() -> Float)?
+    let isPopupVisible: Bool
+    /// Per-device EQ editor of the settings panel (nil: no panel EQ).
+    let eqPanel: AnyView?
+    /// The device's EQ or AutoEQ is on: tints the settings button.
+    let isEQActive: Bool
 
+    @State private var isPanelOpen: Bool
     @State private var sliderValue: Double
     @State private var isEditing = false
     @State private var suppressSliderAutoUnmute = false
@@ -97,9 +105,19 @@ struct DeviceRow: View {
         onAutoEQPreampToggle: (() -> Void)? = nil,
         isFocused: Bool = false,
         iconOverrideSymbol: String? = nil,
-        isGroupMember: Bool = false
+        isGroupMember: Bool = false,
+        getLevel: (() -> Float)? = nil,
+        isPopupVisible: Bool = true,
+        eqPanel: AnyView? = nil,
+        isEQActive: Bool = false,
+        startsOpen: Bool = false
     ) {
+        self.eqPanel = eqPanel
+        self.isEQActive = isEQActive
+        self._isPanelOpen = State(initialValue: startsOpen)
         self.isGroupMember = isGroupMember
+        self.getLevel = getLevel
+        self.isPopupVisible = isPopupVisible
         self.device = device
         self.isDefault = isDefault
         self.volume = volume
@@ -126,19 +144,26 @@ struct DeviceRow: View {
     }
 
     var body: some View {
-        deviceHeader
-            .contentShape(Rectangle())
-            .onTapGesture {
-                // Whole-row tap sets this device as default. Inner controls
-                // (volume slider, mute button, AutoEQ picker, percent field)
-                // are Button/Slider/TextField subviews that capture their
-                // own gestures, so they do not propagate to this handler.
-                // Mirrors the macOS Sound submenu pattern.
-                if !isDefault {
-                    onSetDefault()
+        ExpandableGlassRow(isExpanded: isPanelOpen, isFocused: isFocused) {
+            deviceHeader
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // Whole-row tap sets this device as default. Inner controls
+                    // (volume slider, mute button, settings button, percent field)
+                    // are Button/Slider/TextField subviews that capture their
+                    // own gestures, so they do not propagate to this handler.
+                    // Mirrors the macOS Sound submenu pattern.
+                    if !isDefault {
+                        onSetDefault()
+                    }
                 }
-            }
-            .hoverableRow(isFocused: isFocused)
+        } expandedContent: {
+            settingsPanel
+        }
+    }
+
+    private var settingsPanel: some View {
+        eqPanel
     }
 
     // MARK: - Device Header
@@ -149,7 +174,10 @@ struct DeviceRow: View {
             // Selection is now signalled by accent-colored gradient on the
             // badge plus bold device name; the row-level gesture in `body`
             // handles tap-to-set-default.
+            RowLevelMeter(isMuted: showMutedIcon, isPopupVisible: isPopupVisible, getLevel: getLevel)
+
             DeviceBadge(icon: displayIcon, isSelected: isDefault, isGroupMember: isGroupMember)
+                .rowIconSlot()
 
             // Device name + optional AutoEQ profile subtitle
             VStack(alignment: .leading, spacing: 1) {
@@ -166,34 +194,6 @@ struct DeviceRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            // AutoEQ wand: a fixed slot (empty when the device has no AutoEQ) so every row's
-            // volume columns start at the same x.
-            Group {
-                if device.allowsAutoEQ,
-                   let profileManager = autoEQProfileManager,
-                   let onSelect = onAutoEQSelect,
-                   let onImport = onAutoEQImport {
-                    AutoEQPicker(
-                        profileManager: profileManager,
-                        profileName: autoEQProfileName,
-                        selection: autoEQSelection,
-                        favoriteIDs: autoEQFavoriteIDs,
-                        onSelect: onSelect,
-                        onImport: onImport,
-                        onToggleFavorite: { id in onAutoEQToggleFavorite?(id) },
-                        importError: autoEQImportError,
-                        looksLikeHeadphones: device.supportsAutoEQ,
-                        isCorrectionEnabled: autoEQEnabled,
-                        onCorrectionToggle: onAutoEQToggle,
-                        preampEnabled: autoEQPreampEnabled,
-                        onPreampToggle: onAutoEQPreampToggle
-                    )
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(width: DesignTokens.Dimensions.accessorySlot)
 
             // Mute button
             MuteButton(isMuted: showMutedIcon, levelFraction: sliderValue) {
@@ -219,6 +219,7 @@ struct DeviceRow: View {
                     isEditing = editing
                 }
             )
+            .frame(width: DesignTokens.Dimensions.rowSliderWidth)
             .opacity(showMutedIcon ? 0.5 : 1.0)
             .onChange(of: sliderValue) { _, newValue in
                 // Skip write-back when syncing from device (breaks USB DAC quantization spiral)
@@ -248,8 +249,17 @@ struct DeviceRow: View {
                 isRowFocused: isFocused
             )
 
-            // Trailing slot, empty here; group rows put their expander in it.
-            Color.clear.frame(width: DesignTokens.Dimensions.accessorySlot, height: 1)
+            // The one trailing slot: settings button (AutoEQ, EQ).
+            Group {
+                if eqPanel != nil {
+                    EQToggleButton(isExpanded: isPanelOpen, isActive: isEQActive) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { isPanelOpen.toggle() }
+                    }
+                } else {
+                    Color.clear
+                }
+            }
+            .rowTrailingSlot()
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .onChange(of: volume) { _, newValue in

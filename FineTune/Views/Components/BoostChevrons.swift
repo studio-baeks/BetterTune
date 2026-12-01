@@ -39,13 +39,11 @@ struct BoostChevrons: View {
                         .foregroundStyle(chevronColor(at: index))
                 }
             }
-            .frame(
-                minWidth: DesignTokens.Dimensions.minTouchTarget,
-                minHeight: DesignTokens.Dimensions.minTouchTarget
-            )
+            .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .rowButtonHover(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot, cornerRadius: 7)
         .onHover { isHovered = $0 }
         .help("Volume boost: \(level.label)")
         .accessibilityLabel("Volume boost \(level.label)")

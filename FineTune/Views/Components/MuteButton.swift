@@ -82,6 +82,7 @@ private struct BaseMuteButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(MuteButtonPressStyle())
+        .rowButtonHover(width: 26, height: 24)
         .onHover { hovering in
             isHovered = hovering
         }

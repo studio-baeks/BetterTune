@@ -80,6 +80,7 @@ nonisolated final class CoreAudioHAL: AudioHAL, @unchecked Sendable {
     func processIDs() throws -> [AudioObjectID] { try AudioObjectID.readProcessList() }
     func processPID(of process: AudioObjectID) throws -> pid_t { try process.readProcessPID() }
     func processBundleID(of process: AudioObjectID) -> String? { process.readProcessBundleID() }
+    func processIsRunningOutput(_ process: AudioObjectID) -> Bool { process.readProcessIsRunningOutput() }
 
     func tapFormat(of tap: TapHandle) throws -> AudioStreamBasicDescription {
         try tap.id.readAudioTapStreamBasicDescription()

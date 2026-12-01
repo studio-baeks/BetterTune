@@ -69,13 +69,16 @@ struct AlertSourceTests {
         #expect(fix.engine.directAppInfos.isEmpty)
     }
 
-    @Test("an idle daemon is tapped and plays on the default output")
+    @Test("untouched alerts stay untapped; a boost taps the idle daemon on the default output")
     func tappedWhileIdle() {
         let fix = AlertFixture()
         let app = fix.startDaemon()
+        #expect(fix.alertTaps.isEmpty)
+        fix.engine.setAlertBoost(.x2)
         #expect(fix.alertTaps.count == 1)
         #expect(fix.engine.taps[app.id]?.currentDeviceUIDs == ["spk"])
-        #expect(fix.engine.taps[app.id]?.volume == 1)
+        fix.engine.setAlertBoost(.x1)
+        #expect(fix.engine.taps[app.id] == nil)
     }
 
     @Test("boost and EQ reach the alert tap")
@@ -113,6 +116,7 @@ struct AlertSourceTests {
         let fix = AlertFixture()
         fix.volume.isSystemFollowingDefault = false
         fix.volume.systemDeviceUID = "hp"
+        fix.settings.setBoost(for: AudioApp.alertSourceIdentifier, to: .x2)
         let app = fix.startDaemon()
         #expect(fix.engine.taps[app.id]?.currentDeviceUIDs == ["hp"])
 
@@ -132,6 +136,7 @@ struct AlertSourceTests {
     @Test("a restarted daemon (new pid) gets a fresh tap and the old one is dropped")
     func daemonRestart() {
         let fix = AlertFixture()
+        fix.settings.setBoost(for: AudioApp.alertSourceIdentifier, to: .x2)
         let first = fix.startDaemon(pid: 777)
         let old = fix.engine.taps[first.id]
         let second = fix.startDaemon(pid: 888)
@@ -181,7 +186,6 @@ struct AlertSourceBusTests {
         fix.settle()
         let identity = BusAppIdentity(AudioApp.alertSourceIdentifier)
         let disposition = fix.host?.controller.lastResult.dispositions[identity]
-        #expect(disposition != nil)
         if case .slot? = disposition { Issue.record("unconfigured alert took a slot") }
     }
 }

@@ -119,6 +119,7 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     private var nextToken: UInt64 = 0
     private var devices: [String: Device] = [:]
     private var processes: [AudioObjectID: SimProcess] = [:]
+    private var runningOverride: [AudioObjectID: Bool] = [:]
     private var taps: [AudioObjectID: Tap] = [:]
     private var aggregates: [AudioObjectID: Aggregate] = [:]
     private var ioProcs: Set<UInt64> = []
@@ -212,6 +213,13 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     }
 
     func setAmplitude(pid: pid_t, _ amplitude: Float) { processes[AudioObjectID(1000) + AudioObjectID(pid)]?.amplitude = amplitude }
+    /// Sets what `kAudioProcessPropertyIsRunningOutput` reads for a process (default: it has
+    /// signal) and fires the listeners, like coreaudiod does.
+    func setRunningOutput(pid: pid_t, _ on: Bool) {
+        let object = AudioObjectID(1000) + AudioObjectID(pid)
+        runningOverride[object] = on
+        fire(object, kAudioProcessPropertyIsRunningOutput)
+    }
     func removeProcess(pid: pid_t) { processes.removeValue(forKey: AudioObjectID(1000) + AudioObjectID(pid)) }
     func moveProcess(pid: pid_t, to device: String) { processes[AudioObjectID(1000) + AudioObjectID(pid)]?.deviceUID = device }
 
@@ -346,6 +354,10 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
         return p.pid
     }
     func processBundleID(of process: AudioObjectID) -> String? { processes[process]?.bundle }
+    func processIsRunningOutput(_ process: AudioObjectID) -> Bool {
+        guard let p = processes[process] else { return false }
+        return runningOverride[process] ?? (p.amplitude > 0)
+    }
     func tapFormat(of tap: TapHandle) throws -> AudioStreamBasicDescription {
         AudioStreamBasicDescription(mSampleRate: config.sampleRate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagsNativeFloatPacked,
                                     mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)

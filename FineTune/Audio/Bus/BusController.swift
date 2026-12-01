@@ -65,6 +65,10 @@ final class BusController {
         var levelResetAfter = 60.0
         var aggregateBufferFrames: UInt32 = 512
         var maxDelayMs = GroupMember.maxDelayMs
+        /// Idle suspension: a live generation stops its IO after this much silence from every
+        /// process it captures, and looks at that every `idleCheck` seconds.
+        var idleAfter = CaptureIdleSuspender.defaultIdleAfter
+        var idleCheck = 1.0
     }
 
     enum SwitchMode: Equatable, Sendable { case cold, silentWindow, forcedFade }
@@ -131,6 +135,9 @@ final class BusController {
         var fadeStart: TimeInterval = 0
         var transplantToken: UInt32?
         var claimedInternal = false
+        /// Idle suspension of this generation's IO (created lazily while the live generation
+        /// is eligible; nil when the setting is off).
+        var idle: CaptureIdleSuspender?
         /// Objects that must outlive this generation's audio callback: cores of discarded
         /// successors whose transplant command may still sit in this core's mailbox.
         var holds: [AnyObject] = []
@@ -211,6 +218,15 @@ final class BusController {
     /// of `internalTarget` reads it. Producers render at that bus's sample rate (`io(for:)`).
     let internalSource: BusInternalSource?
     var timing: Timing
+    /// Pause the IO of live generations while nothing they capture plays, so the Mac can
+    /// idle-sleep (coreaudiod holds a sleep assertion for every running IO context). Resuming
+    /// is event-driven (property listeners); see `CaptureIdleSuspender` for the trade-off.
+    var idleSuspensionEnabled = false {
+        didSet {
+            guard idleSuspensionEnabled != oldValue else { return }
+            if idleSuspensionEnabled { armIdleWatch() } else { idlePass() }
+        }
+    }
 
     private var buses: [BusKey: Bus] = [:]
     private var busCounter = 0
@@ -225,6 +241,8 @@ final class BusController {
     private var pumpWork: EngineScheduledWork?
     private var settleWork: EngineScheduledWork?
     private var sentinelWork: EngineScheduledWork?
+    private var idleWork: EngineScheduledWork?
+    private let idleRegistry = CaptureIdleRegistry()
     /// HAL jobs submitted and not yet completed.
     private var inFlight = 0
     private var eventSource: BusHALEventSource?
@@ -262,6 +280,8 @@ final class BusController {
         self.sentinel = sentinel
         self.internalSource = internalSource
         self.now = now
+        let registry = idleRegistry
+        internalSource?.setWakeHook { registry.wakeAll() }
     }
 
     // MARK: Public API
@@ -366,6 +386,7 @@ final class BusController {
         pumpWork?.cancel(); pumpWork = nil
         settleWork?.cancel(); settleWork = nil
         sentinelWork?.cancel(); sentinelWork = nil
+        idleWork?.cancel(); idleWork = nil
         for bus in buses.values {
             bus.building?.cancelled = true
             dropNext(bus)
@@ -768,6 +789,9 @@ final class BusController {
             settleWork?.cancel()
             settleWork = scheduler.schedule(after: timing.settlingDuration) { [weak self] in self?.commitNow() }
         }
+        // A paused live generation must run before its successor is built: the transplant and
+        // the crossfade both need it to render. The wake job runs ahead of the build jobs.
+        if let idle = bus.live?.idle, idle.isPaused { submit({ idle.wake() }, completion: { _ in }) }
         bus.generationCounter += 1
         let ticket = BuildTicket(number: bus.generationCounter, plan: plan, batch: batch, epoch: epoch)
         bus.building = ticket
@@ -894,7 +918,7 @@ final class BusController {
         let t = now()
         step: do {
             guard let old = bus.live else { break step }
-            if old.io.blocksRendered > 0 {
+            if old.io.blocksRendered > 0, old.idle?.isPaused != true {
                 let token = UInt32(truncatingIfNeeded: g.number)
                 if g.core.requestTransplant(from: old.core, token: token) {
                     g.transplantToken = token
@@ -946,11 +970,12 @@ final class BusController {
         if case .failed(let step) = result { failBuild(bus, step: step, batch: g.batch); return }
         g.phase = .warming
         armSentinelWatch()
+        armIdleWatch()
         let io = g.io
         let hal = self.hal
         sentinel.watch(
             id: g.uid, now: now(), taps: g.box.snapshot.taps,
-            heartbeat: { io.blocksRendered },
+            heartbeat: { io.heartbeat() },
             destroyTap: { tap in try? hal.destroyTap(tap) })
     }
 
@@ -1020,6 +1045,96 @@ final class BusController {
         }
     }
 
+    // MARK: Idle suspension
+
+    /// While generations run (and the setting is on), looks every `idleCheck` seconds at whether
+    /// the live generation of each bus may pause its IO.
+    private func armIdleWatch() {
+        guard idleWork == nil, idleSuspensionEnabled else { return }
+        idleWork = scheduler.schedule(after: timing.idleCheck) { [weak self] in
+            guard let self else { return }
+            self.idleWork = nil
+            self.idlePass()
+            if self.idleSuspensionEnabled, self.buses.values.contains(where: { $0.live != nil }) { self.armIdleWatch() }
+        }
+    }
+
+    /// Never pause while a switch, a rebuild or a retire is in flight, while the bus is going
+    /// away, or while an internal source (metronome, test signal) streams into this bus.
+    private func idleBlocked(_ bus: Bus, _ l: Generation) -> Bool {
+        if l.phase != .live || bus.next != nil || bus.building != nil || !bus.retiring.isEmpty { return true }
+        if bus.wanted == nil || (bus.live?.plan != bus.wanted && bus.failure == nil) { return true }
+        if bus.key == internalTarget, internalSource?.isStreaming == true { return true }
+        return false
+    }
+
+    private func idlePass() {
+        let t = now()
+        for bus in buses.values.sorted(by: { $0.key < $1.key }) {
+            guard let l = bus.live else { continue }
+            guard idleSuspensionEnabled else { releaseIdle(l); continue }
+            if idleBlocked(bus, l) {
+                if let s = l.idle { s.resetIdleClock(); if s.isPaused { submit({ s.wake() }, completion: { _ in }) } }
+                continue
+            }
+            let s = ensureIdle(l)
+            if s.resumeFailed {
+                // The resume failed: the aggregate is stopped for good. Un-mute and rebuild.
+                for tap in l.box.snapshot.taps { try? hal.destroyTap(tap) }
+                handleFrozenLive(bus, l, t)
+                kick()
+                continue
+            }
+            if let epoch = s.evaluate(now: t, blocked: false) {
+                submit({ s.pause(epoch: epoch) }, completion: { _ in })
+            }
+        }
+    }
+
+    private func ensureIdle(_ g: Generation) -> CaptureIdleSuspender {
+        if let s = g.idle { return s }
+        let held = g.box.snapshot
+        let hal = self.hal, box = g.box, io = g.io
+        let own = pid
+        let taps = g.plan.taps
+        let aggregate = held.aggregate, proc = held.ioProc
+        let s = CaptureIdleSuspender(
+            hal: hal, idleAfter: timing.idleAfter,
+            captures: { pid in
+                pid != own && taps.contains { tap in
+                    switch tap.scope {
+                    case .include(let pids): pids.contains(pid)
+                    case .exclude(let pids, _): !pids.contains(pid)
+                    }
+                }
+            },
+            startIO: {
+                guard let aggregate, let proc else { throw HALError(operation: "idle resume", status: -4) }
+                try hal.start(aggregate, ioProc: proc)
+            },
+            stopIO: {
+                guard let aggregate, let proc else { throw HALError(operation: "idle pause", status: -4) }
+                try hal.stop(aggregate, ioProc: proc)
+            },
+            onPausedChange: { paused in
+                box.update { $0.isStarted = !paused }
+                io.setSuspended(paused)
+            })
+        g.idle = s
+        idleRegistry.add(s)
+        return s
+    }
+
+    /// Setting turned off (or the generation goes away): resume and drop the suspender.
+    private func releaseIdle(_ g: Generation) {
+        guard let s = g.idle else { return }
+        if s.isPaused { s.wake() }
+        s.dispose()
+        idleRegistry.remove(s)
+        g.idle = nil
+        g.io.setSuspended(false)
+    }
+
     // MARK: Internal source ownership
 
     private func tailSeconds(_ g: Generation) -> Double {
@@ -1045,6 +1160,11 @@ final class BusController {
     /// so teardown neither destroys its taps twice nor stops a possibly stuck aggregate.
     private func discard(_ g: Generation, completion: (@MainActor (Int) -> Void)? = nil) {
         g.phase = .dead
+        if let s = g.idle {
+            s.dispose()
+            idleRegistry.remove(s)
+            g.idle = nil
+        }
         store.detach(g.core)
         sentinel.unwatch(id: g.uid)
         releaseInternal(g)

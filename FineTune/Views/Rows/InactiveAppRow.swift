@@ -109,12 +109,15 @@ struct InactiveAppRow: View {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 // VU Meter (always 0 for inactive apps)
                 VUMeter(level: 0, isMuted: isMuted || volume == 0)
+                    .padding(.trailing, 6)
 
                 // App icon (no activation for inactive apps)
                 Image(nsImage: icon)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: DesignTokens.Dimensions.rowContentHeight - 4, height: DesignTokens.Dimensions.rowContentHeight - 4)
+                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    .overlay(alignment: .bottomTrailing) { BoostBadge(level: boost) }
+                    .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
                 // system default).
@@ -144,22 +147,9 @@ struct InactiveAppRow: View {
                 AppRowControls(
                     volume: volume,
                     isMuted: isMuted,
-                    devices: devices,
-                    deviceIconOverrides: deviceIconOverrides,
-                    selectedDeviceUID: selectedDeviceUID ?? defaultDeviceUID ?? "",
-                    selectedDeviceUIDs: selectedDeviceUIDs,
-                    isFollowingDefault: isFollowingDefault,
-                    defaultDeviceUID: defaultDeviceUID,
-                    deviceSelectionMode: deviceSelectionMode,
-                    boost: boost,
                     isEQExpanded: isEQExpanded,
                     onVolumeChange: onVolumeChange,
                     onMuteChange: onMuteChange,
-                    onBoostChange: onBoostChange,
-                    onDeviceSelected: onDeviceSelected,
-                    onDevicesSelected: onDevicesSelected,
-                    onDeviceModeChange: onDeviceModeChange,
-                    onSelectFollowDefault: onSelectFollowDefault,
                     onEQToggle: onEQToggle,
                     isRowFocused: isFocused
                 )
@@ -167,28 +157,33 @@ struct InactiveAppRow: View {
             .frame(height: DesignTokens.Dimensions.rowContentHeight)
             .opacity(0.6)
         } expandedContent: {
-            // EQ panel
-            EQPanelView(
-                settings: $localEQSettings,
+            AppExpandedPanel(
+                eq: $localEQSettings,
+                boost: boost,
+                onBoostChange: onBoostChange,
                 userPresets: userPresets,
-                onPresetSelected: { preset in
-                    localEQSettings = preset.settings
-                    onEQChange(preset.settings)
-                },
-                onUserPresetSelected: { userPreset in
-                    localEQSettings = userPreset.settings
-                    onUserPresetSelected(userPreset)
-                },
-                onSettingsChanged: { settings in
-                    onEQChange(settings)
-                },
+                onEQChange: onEQChange,
+                onUserPresetSelected: onUserPresetSelected,
                 onSavePreset: onSavePreset,
                 onDeleteUserPreset: onDeleteUserPreset,
                 onRenameUserPreset: onRenameUserPreset,
-                effectsLocation: .app(appInfo.persistenceIdentifier),
+                effectsIdentifier: appInfo.persistenceIdentifier,
                 effectsOwnerName: appInfo.displayName
-            )
-            .padding(.top, DesignTokens.Spacing.sm)
+            ) {
+                AppOutputPicker(
+                    devices: devices,
+                    deviceIconOverrides: deviceIconOverrides,
+                    selectedDeviceUID: selectedDeviceUID ?? defaultDeviceUID ?? "",
+                    selectedDeviceUIDs: selectedDeviceUIDs,
+                    isFollowingDefault: isFollowingDefault,
+                    defaultDeviceUID: defaultDeviceUID,
+                    deviceSelectionMode: deviceSelectionMode,
+                    onDeviceSelected: onDeviceSelected,
+                    onDevicesSelected: onDevicesSelected,
+                    onDeviceModeChange: onDeviceModeChange,
+                    onSelectFollowDefault: onSelectFollowDefault
+                )
+            }
         }
         .onChange(of: eqSettings) { _, newValue in
             localEQSettings = newValue

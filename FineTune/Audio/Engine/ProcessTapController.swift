@@ -169,6 +169,13 @@ final class ProcessTapController: ProcessTapControlling {
     // Secondary tap for crossfade
     private var secondaryResources = TapResources()
 
+    // MARK: BetterTune: idle suspension (see CaptureIdleSuspender)
+    private let idleHAL: any AudioHAL = CoreAudioHAL()
+    private var idle: CaptureIdleSuspender?
+    private var idleAggregateID: AudioObjectID = .unknown
+    /// Device switches and rate changes run with IO started (the suspender is held awake).
+    private var idleHold = 0
+
     /// Guard against re-entrant crossfade (ORCH-001)
     private var isSwitching = false
     /// Cancellable crossfade task — cancelled when a new switch starts
@@ -558,6 +565,8 @@ final class ProcessTapController: ProcessTapControlling {
     func recreateForOutputRateChange() async throws {
         guard activated, let primaryUID = currentDeviceUIDs.first else { return }
         guard primaryResources.tapDescription != nil else { throw CrossfadeError.noTapDescription }
+        beginIdleHold()
+        defer { idleHold -= 1 }
         logger.info("[RATE] \(self.app.name): recreating aggregate at new rate")
         try await performDestructiveDeviceSwitch(to: primaryUID, allDeviceUIDs: currentDeviceUIDs, sourceAlreadySilent: true)
     }
@@ -707,6 +716,54 @@ final class ProcessTapController: ProcessTapControlling {
         }
         maybeLogEQBypass(for: mixdownTapID)
         return (mixdownTap, mixdownTapID)
+    }
+
+    // MARK: - Idle suspension
+
+    var isIdleSuspended: Bool { idle?.isPaused == true }
+    /// A resume failed: the aggregate stays stopped and the engine must recreate this tap.
+    var idleNeedsRebuild: Bool { idle?.resumeFailed == true }
+
+    /// About once a second from the engine. Pauses the aggregate's IO after 10 s of silence from
+    /// the app's processes; the property listeners in the suspender resume it.
+    func idleTick(enabled: Bool, now: TimeInterval) {
+        guard activated, !_invalidating else { return }
+        guard enabled else { releaseIdle(wake: true); return }
+        let aggID = primaryResources.aggregateDeviceID
+        guard aggID.isValid, let proc = primaryResources.deviceProcID else { return }
+        if idleAggregateID != aggID { releaseIdle(wake: false) }
+        if idle == nil {
+            let hal = idleHAL
+            let pids = Set(app.processObjectIDs.compactMap { try? hal.processPID(of: $0) } + [app.id])
+            let handle = AggregateHandle(id: aggID)
+            let ioProc = IOProcHandle(token: 0, proc: proc)
+            idle = CaptureIdleSuspender(
+                hal: hal, captures: { pids.contains($0) },
+                startIO: { try hal.start(handle, ioProc: ioProc) },
+                stopIO: { try hal.stop(handle, ioProc: ioProc) })
+            idleAggregateID = aggID
+        }
+        guard let suspender = idle else { return }
+        let blocked = idleHold > 0 || isSwitching || crossfadeTask != nil || crossfadeState.isActive
+            || secondaryResources.isActive || _forceSilence
+        if let epoch = suspender.evaluate(now: now, blocked: blocked) {
+            // AudioDeviceStop waits for the IO callback: not on the main actor.
+            DispatchQueue.global(qos: .userInitiated).async { suspender.pause(epoch: epoch) }
+        }
+    }
+
+    private func releaseIdle(wake: Bool) {
+        guard let s = idle else { return }
+        if wake, s.isPaused { s.wake() }
+        s.dispose()
+        idle = nil
+        idleAggregateID = .unknown
+    }
+
+    /// Switches and rate changes need the aggregate running, and nothing may pause it meanwhile.
+    private func beginIdleHold() {
+        idleHold += 1
+        idle?.wake()
     }
 
     func activate(initial: TapInitialState) throws {
@@ -874,6 +931,8 @@ final class ProcessTapController: ProcessTapControlling {
         }
 
         guard newDeviceUIDs != currentDeviceUIDs else { return }
+        beginIdleHold()
+        defer { idleHold -= 1 }
 
         let startTime = CFAbsoluteTimeGetCurrent()
         logger.info("[UPDATE] Switching \(self.app.name) to \(newDeviceUIDs.count) device(s)\(sourceDeviceDead ? " (source dead)" : "")")
@@ -924,6 +983,8 @@ final class ProcessTapController: ProcessTapControlling {
         self.preferredTapSourceDeviceUID = preferredDeviceUID
         guard activated, let primaryUID = currentDeviceUIDs.first else { return }
         guard oldPreferred != preferredDeviceUID else { return }
+        beginIdleHold()
+        defer { idleHold -= 1 }
 
         let allUIDs = currentDeviceUIDs
         logger.info("[REFRESH] Tap source changing for \(self.app.name): \(oldPreferred ?? "mixdown") → \(preferredDeviceUID ?? "mixdown")")
@@ -993,6 +1054,7 @@ final class ProcessTapController: ProcessTapControlling {
         guard activated, !_invalidating else { return false }
         _invalidating = true
         activated = false
+        releaseIdle(wake: false)
 
         _lastRenderHostTime = 0
         _activationHostTime = 0

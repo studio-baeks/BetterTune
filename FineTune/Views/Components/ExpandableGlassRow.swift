@@ -15,6 +15,7 @@ struct ExpandableGlassRow<Header: View, ExpandedContent: View>: View {
         VStack(spacing: 0) {
             // Header content - always visible
             header
+                .contentShape(Rectangle())
 
             // Expandable content - conditional rendering lets SwiftUI calculate natural height
             if isExpanded {

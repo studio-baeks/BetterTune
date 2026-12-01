@@ -66,6 +66,9 @@ nonisolated struct AppSettings: Codable, Equatable {
     // BetterTune: audio engine selector ("legacy" per-app taps | "bus" shared mix bus). Default legacy.
     var engineMode: EngineMode = .legacy
 
+    // BetterTune: stop capture IO while nothing plays, so the Mac can idle-sleep (default on).
+    var pauseWhenIdle: Bool = true
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -91,6 +94,7 @@ nonisolated struct AppSettings: Codable, Equatable {
         // EngineMode's own decoder never throws, so a corrupt value falls back to legacy
         // instead of failing the whole settings file.
         engineMode = try c.decodeIfPresent(EngineMode.self, forKey: .engineMode) ?? .legacy
+        pauseWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenIdle) ?? true
     }
 }
 
@@ -105,7 +109,7 @@ final class SettingsManager {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BetterTune", category: "SettingsManager")
 
     struct Settings: Codable {
-        var version: Int = 18
+        var version: Int = 19
         var appVolumes: [String: Float] = [:]
         var appDeviceRouting: [String: String] = [:]  // bundleID → deviceUID
         var appMutes: [String: Bool] = [:]  // bundleID → isMuted

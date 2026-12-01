@@ -309,6 +309,38 @@ struct AudioEngineOutputGroupTests {
         #expect(map["hp"]?.gain == 0)
     }
 
+    @Test("lane EQ is the member's group EQ while the group is active, the device EQ otherwise")
+    func laneUsesMemberEQ() throws {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        let deviceEQ = EQSettings(bandGains: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        let memberEQ = EQSettings(bandGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, -4])
+        fix.engine.setDeviceEQ(deviceEQ, for: "hp")
+        fix.engine.setGroupMemberEQ(memberEQ, groupID: group.id, deviceUID: "hp")
+        #expect(fix.engine.groupMemberEQ(groupID: group.id, deviceUID: "hp") == memberEQ)
+        #expect(fix.engine.deviceEQ(for: "hp") == deviceEQ)
+
+        // Group not active: the device's own EQ.
+        var map = fix.engine.laneSettingsMap(for: fix.app.id, deviceUIDs: ["spk", "hp"])
+        #expect(map["hp"]?.deviceEQ == deviceEQ)
+
+        fix.engine.activateOutputGroup(group.id)
+        map = fix.engine.laneSettingsMap(for: fix.app.id, deviceUIDs: ["spk", "hp"])
+        #expect(map["hp"]?.deviceEQ == memberEQ)
+        #expect(map["spk"]?.deviceEQ.isEnabled == false)
+    }
+
+    @Test("groups saved without member EQ decode with it disabled")
+    func oldGroupDecodesWithoutEQ() throws {
+        let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Old","members":[{"deviceUID":"a","delayMs":5}]}"#
+        let group = try JSONDecoder().decode(OutputGroup.self, from: Data(json.utf8))
+        #expect(group.members[0].eq.isEnabled == false)
+        #expect(group.members[0].delayMs == 5)
+        let again = try JSONDecoder().decode(OutputGroup.self, from: JSONEncoder().encode(group))
+        #expect(again == group)
+    }
+
     @Test("balance points: the lane trim follows the group volume, edits auto-key")
     func balancePointsFollowGroupVolume() {
         let fix = GroupFixture()

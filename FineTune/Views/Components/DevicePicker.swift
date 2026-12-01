@@ -266,7 +266,7 @@ struct DevicePicker: View {
             }
         } label: {
             triggerIcon
-                .frame(width: 28, height: 28)
+                .frame(width: DesignTokens.Dimensions.rowTrailingSlot, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
                         .fill(iconOnlyBackgroundFill)

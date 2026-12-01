@@ -103,9 +103,6 @@ struct MenuBarPopupView: View {
     /// Owns keyboard percentage entry (buffer + commit/restore signals), broadcast to
     /// rows via the environment. First responder stays on the nav anchor throughout.
     @State private var textEntry = PopupTextEntryCoordinator()
-    /// The popup window and its content size, outside SwiftUI state so updating them
-    /// does not re-render the popup.
-    @State private var popupWindowBox = PopupWindowBox()
 
     @Environment(\.openSettings) private var openSettings
 
@@ -151,16 +148,7 @@ struct MenuBarPopupView: View {
         }
         .padding(popupDimensions.contentPadding)
         .frame(width: popupDimensions.width)
-        .background(
-            GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size, initial: true) { _, size in
-                    popupWindowBox.contentSize = size
-                    if let window = popupWindowBox.window, window.isVisible {
-                        Self.snapPopup(window, toContentSize: size)
-                    }
-                }
-            }
-        )
+
         .background(
             WindowAppearanceBridge(appearance: audioEngine.settingsManager.appSettings.appearance.nsAppearance)
                 .frame(width: 0, height: 0)
@@ -234,8 +222,6 @@ struct MenuBarPopupView: View {
             guard let window = notification.object as? NSWindow,
                   String(describing: type(of: window)).contains("FluidMenuBarExtra")
             else { return }
-            popupWindowBox.window = window
-            Self.snapPopup(window, toContentSize: popupWindowBox.contentSize)
             isPopupVisible = true
             popupVisibility.isVisible = true
             audioEngine.bluetoothDeviceMonitor.refresh()
@@ -593,7 +579,8 @@ struct MenuBarPopupView: View {
                         focusedGroupID: focusedGroupID,
                         onOpenSettings: { openSettingsWindow(groupID: $0) },
                         autoEQImportError: autoEQImportError,
-                        onAutoEQImport: { importAutoEQFile(for: $0) }
+                        onAutoEQImport: { importAutoEQFile(for: $0) },
+                        isPopupVisible: isPopupVisible
                     )
                   case .device(let device):
                     let selection = audioEngine.getAutoEQSelection(for: device.uid)
@@ -647,7 +634,13 @@ struct MenuBarPopupView: View {
                         },
                         isFocused: hasKeyboardEngaged && selectedRow == .device(uid: device.uid),
                         iconOverrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
-                        isGroupMember: isGroupEngaged && (audioEngine.activeOutputGroup?.memberUIDs.contains(device.uid) ?? false)
+                        isGroupMember: isGroupEngaged && (audioEngine.activeOutputGroup?.memberUIDs.contains(device.uid) ?? false),
+                        getLevel: { audioEngine.outputLevel(forDeviceUID: device.uid) },
+                        isPopupVisible: isPopupVisible,
+                        eqPanel: AnyView(DeviceEffectsPanel(audioEngine: audioEngine, deviceUID: device.uid,
+                                                            importError: autoEQImportError,
+                                                            onImport: { importAutoEQFile(for: $0) })),
+                        isEQActive: audioEngine.isDeviceEffectActive(device.uid)
                     )
                     .id(PopupKeyboardNavModel.RowID.device(uid: device.uid))
                   }
@@ -1753,8 +1746,9 @@ private extension View {
         enabled: Bool,
         handler: @escaping ([String], AppSection) -> Bool
     ) -> some View {
+        // The outline is drawn outside the content so the section's rows keep the popup's
+        // column grid (padding here shifted them 4 pt inward against the device rows).
         self
-            .padding(DesignTokens.Spacing.xs)
             .background(
                 RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
                     .fill(DesignTokens.Colors.accentPrimary.opacity(enabled && active.wrappedValue == section ? 0.10 : 0))
@@ -1762,6 +1756,7 @@ private extension View {
                         RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
                             .strokeBorder(DesignTokens.Colors.accentPrimary.opacity(enabled && active.wrappedValue == section ? 0.7 : 0), lineWidth: 1.5)
                     )
+                    .padding(-DesignTokens.Spacing.xs)
             )
             .animation(DesignTokens.Animation.quick, value: active.wrappedValue)
             .dropDestination(for: String.self) { items, _ in
@@ -1770,29 +1765,5 @@ private extension View {
             } isTargeted: { targeted in
                 if targeted { active.wrappedValue = section } else if active.wrappedValue == section { active.wrappedValue = nil }
             }
-    }
-}
-
-/// Holds the popup window and the last measured content size.
-@MainActor
-final class PopupWindowBox {
-    weak var window: NSWindow?
-    var contentSize: CGSize = .zero
-}
-
-extension MenuBarPopupView {
-    /// FluidMenuBarExtra resizes its window to the content with an animated setFrame, and
-    /// AppKit draws the content bottom-aligned while that runs, so a shrinking popup (leaving
-    /// edit mode, the last app stopping) showed a blank band at the top. Set the new height
-    /// at once, top edge fixed; FluidMenuBarExtra's own resize then finds nothing to change.
-    @MainActor
-    static func snapPopup(_ window: NSWindow, toContentSize size: CGSize) {
-        guard size.width > 50, size.height > 50, size.height < 4000 else { return }
-        let frame = window.frame
-        guard abs(frame.width - size.width) < 0.5, abs(frame.height - size.height) > 0.5 else { return }
-        var snapped = frame
-        snapped.origin.y = frame.maxY - size.height
-        snapped.size.height = size.height
-        window.setFrame(snapped, display: true, animate: false)
     }
 }

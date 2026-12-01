@@ -140,7 +140,7 @@ struct MetronomeSettingsTests {
         s.metronome.showStrip = true
         let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: JSONEncoder().encode(s))
         #expect(decoded.metronome == s.metronome)
-        #expect(decoded.version == 18)
+        #expect(decoded.version == 19)
     }
 
     @Test("old files without the key get defaults; bad values are clamped")

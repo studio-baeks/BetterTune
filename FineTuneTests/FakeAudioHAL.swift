@@ -71,6 +71,7 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     func processIDs() throws -> [AudioObjectID] { [] }
     func processPID(of process: AudioObjectID) throws -> pid_t { 1 }
     func processBundleID(of process: AudioObjectID) -> String? { nil }
+    func processIsRunningOutput(_ process: AudioObjectID) -> Bool { false }
     func tapFormat(of tap: TapHandle) throws -> AudioStreamBasicDescription { AudioStreamBasicDescription() }
     func waitUntilReady(_ aggregate: AggregateHandle, timeout: TimeInterval) -> Bool { true }
 

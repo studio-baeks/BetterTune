@@ -49,6 +49,7 @@ final class AudioEngine {
     private var pendingCleanup: [pid_t: Task<Void, Never>] = [:]  // Grace period for stale tap cleanup
     private var staleCleanupTask: Task<Void, Never>?  // Debounced cleanup scheduling
     private var healthMonitorTask: Task<Void, Never>?  // Periodic tap health monitor
+    private var idleMonitorTask: Task<Void, Never>?  // BetterTune: idle suspension of legacy taps
     private var tapRecoveryCooldownUntil: [pid_t: Date] = [:]  // Prevents tap recreation thrashing
     /// BetterTune: member soloed in the active output group (alignment checks; not persisted).
     private(set) var soloedDeviceUID: String?
@@ -515,7 +516,7 @@ final class AudioEngine {
 
     /// BetterTune: every process the engine taps, the listed apps plus the alert daemon.
     var tapApps: [AudioApp] {
-        apps + (alertApp.map { [$0] } ?? [])
+        apps + (alertApp.flatMap { alertIsConfigured($0) ? [$0] : nil } ?? [])
     }
 
     // MARK: - Displayable Apps (Active + Pinned Inactive)
@@ -677,6 +678,21 @@ final class AudioEngine {
     /// Get audio level for a specific app
     func getAudioLevel(for app: AudioApp) -> Float {
         taps[app.id]?.audioLevel ?? 0.0
+    }
+
+    /// Level of the audio going to an output device: the loudest tap that plays on it.
+    func outputLevel(forDeviceUID uid: String) -> Float {
+        var level: Float = 0
+        for tap in taps.values where tap.currentDeviceUIDs.contains(uid) {
+            level = max(level, tap.audioLevel)
+        }
+        return level
+    }
+
+    /// Level of an engaged output group: the loudest of its members; 0 while it is not the active group.
+    func outputLevel(forGroup group: OutputGroup) -> Float {
+        guard activeOutputGroup?.id == group.id else { return 0 }
+        return group.memberUIDs.reduce(Float(0)) { max($0, outputLevel(forDeviceUID: $1)) }
     }
 
     func start() {
@@ -2146,6 +2162,7 @@ final class AudioEngine {
     /// Checks every 2 seconds; after 3 consecutive misses (~6s), the tap is presumed dead.
     func startHealthMonitor() {
         guard healthMonitorTask == nil else { return }
+        startIdleMonitor()
         healthMonitorTask = Task { @MainActor [weak self] in
             var consecutiveMisses: [pid_t: Int] = [:]
             while !Task.isCancelled {
@@ -2158,6 +2175,17 @@ final class AudioEngine {
                 let now = Date()
 
                 for (pid, tap) in self.taps {
+                    // A tap paused on purpose has no callbacks; one that failed to resume is rebuilt.
+                    if tap.idleNeedsRebuild {
+                        self.logger.warning("Tap for PID \(pid) did not resume after idle, recreating")
+                        await self.recreateTap(for: pid)
+                        continue
+                    }
+                    guard !tap.isIdleSuspended else {
+                        consecutiveMisses[pid] = 0
+                        continue
+                    }
+
                     // Skip muted apps — no callbacks while muted isn't a health signal
                     guard !tap.isMuted else { continue }
 
@@ -2200,6 +2228,36 @@ final class AudioEngine {
     func stopHealthMonitor() {
         healthMonitorTask?.cancel()
         healthMonitorTask = nil
+        idleMonitorTask?.cancel()
+        idleMonitorTask = nil
+    }
+
+    // MARK: Idle suspension (legacy engine)
+
+    /// Once a second: legacy taps whose apps have been silent for 10 s stop their IO so the Mac
+    /// can idle-sleep. The bus engine does the same in `BusController`.
+    private func startIdleMonitor() {
+        guard idleMonitorTask == nil else { return }
+        idleMonitorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.idleSweep(now: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+    }
+
+    /// One idle pass over every legacy tap (tests call it with an explicit clock).
+    func idleSweep(now: TimeInterval) {
+        let enabled = settingsManager.appSettings.pauseWhenIdle
+        for tap in taps.values { tap.idleTick(enabled: enabled, now: now) }
+    }
+
+    /// Call after `appSettings.pauseWhenIdle` changes. Off resumes every paused tap now.
+    func idleSuspensionChanged() {
+        let enabled = settingsManager.appSettings.pauseWhenIdle
+        busHost?.setIdleSuspension(enabled)
+        if !enabled { idleSweep(now: ProcessInfo.processInfo.systemUptime) }
     }
 
     /// Tears down and recreates a tap for a given PID, preserving routing and settings.
@@ -2739,6 +2797,18 @@ final class AudioEngine {
         settingsManager.deviceEQ(for: deviceUID)
     }
 
+    /// The EQ a member of `groupID` applies while that group plays (off until set).
+    func groupMemberEQ(groupID: UUID, deviceUID: String) -> EQSettings {
+        settingsManager.outputGroup(id: groupID)?.member(for: deviceUID)?.eq ?? EQSettings(isEnabled: false)
+    }
+
+    /// Sets a member's group EQ. Single-device playback keeps the device's own EQ.
+    func setGroupMemberEQ(_ eq: EQSettings, groupID: UUID, deviceUID: String) {
+        guard var member = settingsManager.outputGroup(id: groupID)?.member(for: deviceUID) else { return }
+        member.eq = eq
+        updateGroupMember(groupID: groupID, member: member)
+    }
+
     func setDeviceEQ(_ eq: EQSettings, for deviceUID: String) {
         settingsManager.setDeviceEQ(eq, for: deviceUID)
         for tap in taps.values where tap.currentDeviceUIDs == [deviceUID] {
@@ -2797,7 +2867,7 @@ final class AudioEngine {
                 }
             }
             lane.gain = gain
-            lane.deviceEQ = bypass ? EQSettings(isEnabled: false) : settingsManager.deviceEQ(for: uid)
+            lane.deviceEQ = bypass ? EQSettings(isEnabled: false) : (isActiveGroup ? member?.eq : nil) ?? settingsManager.deviceEQ(for: uid)
             lane.autoEQProfile = bypass ? nil : autoEQProfileForActivation(deviceUID: uid)
             lane.autoEQPreampEnabled = settingsManager.autoEQPreampEnabled
             lane.loudnessCompensationEnabled = loudnessOn

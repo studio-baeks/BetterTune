@@ -107,6 +107,9 @@ final class BusEngineHost {
         refreshInternalRoute()
     }
 
+    /// Idle suspension of the buses' IO (Settings: pause when nothing plays).
+    func setIdleSuspension(_ on: Bool) { controller.idleSuspensionEnabled = on }
+
     /// Destroys every HAL object at once and stops the helper threads.
     func shutdown(blocking: Bool = false) {
         guard !isShutDown else { return }

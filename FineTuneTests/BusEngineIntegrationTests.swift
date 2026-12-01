@@ -286,7 +286,7 @@ struct BusEngineIntegrationTests {
         eq.bandGains[0] = 3
         fix.engine.setEQSettings(eq, for: fix.music)
         fix.engine.setMasterEQ(eq)
-        fix.engine.setDeviceEQ(eq, for: "spk")
+        fix.engine.setGroupMemberEQ(eq, groupID: group.id, deviceUID: "spk")
         fix.settings.setAppLevelerEnabled(true, for: "com.apple.Music")
         var s = fix.settings.appSettings
         s.loudnessCompensationEnabled = true
@@ -352,7 +352,7 @@ struct BusEngineIntegrationTests {
         // Lane: member delay and mute, device EQ and balance.
         #expect(store.lane("hp").settings.delayMs == 23)
         #expect(store.lane("hp").settings.gain == 0)
-        fix.engine.setDeviceEQ(eq, for: "spk")
+        fix.engine.setGroupMemberEQ(eq, groupID: group.id, deviceUID: "spk")
         #expect(store.lane("spk").settings.deviceEQ.isEnabled)
         fix.settings.setDeviceBalance(0.25, for: "spk")
         #expect(store.lane("spk").balance == 0.25)
@@ -367,6 +367,25 @@ struct BusEngineIntegrationTests {
         fix.engine.setDuckedForTestTone(false)
         #expect(store.master.groupVolume == 1)
         #expect(fix.legacyTaps == 0)
+    }
+
+    @Test("bus lane EQ is the member's group EQ while the group is active")
+    func busLaneUsesMemberEQ() {
+        let fix = BusEngineFixture()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        let deviceEQ = EQSettings(bandGains: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        let memberEQ = EQSettings(bandGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, -4])
+        fix.engine.setDeviceEQ(deviceEQ, for: "hp")
+        fix.engine.setGroupMemberEQ(memberEQ, groupID: group.id, deviceUID: "hp")
+        #expect(fix.engine.activateOutputGroup(group.id))
+        fix.settle()
+        let store = fix.host!.store
+        #expect(store.lane("hp").settings.deviceEQ == memberEQ)
+        fix.engine.setGroupMemberEQ(EQSettings(bandGains: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]), groupID: group.id, deviceUID: "hp")
+        #expect(store.lane("hp").settings.deviceEQ.bandGains[0] == 1)
+        fix.engine.deactivateOutputGroup()
+        fix.settle()
+        #expect(store.lane("hp").settings.deviceEQ == deviceEQ)
     }
 
     @Test("bus lane trim follows the group volume between balance points")
@@ -507,7 +526,7 @@ struct BusEngineIntegrationTests {
         let data = try JSONEncoder().encode(s)
         let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: data)
         #expect(decoded.appGroupRoutes["com.apple.Music"] == id)
-        #expect(decoded.version == 18)
+        #expect(decoded.version == 19)
         let old = try JSONDecoder().decode(SettingsManager.Settings.self, from: Data("{\"version\": 16}".utf8))
         #expect(old.appGroupRoutes.isEmpty)
         let bad = try JSONDecoder().decode(SettingsManager.Settings.self, from: Data("{\"appGroupRoutes\": 5}".utf8))
