@@ -152,6 +152,8 @@ final class MockDeviceVolumeProviding: DeviceVolumeProviding {
     var defaultInputDeviceUID: String?
     var volumes: [AudioDeviceID: Float] = [:]
     var muteStates: [AudioDeviceID: Bool] = [:]
+    var systemDeviceUID: String?
+    var isSystemFollowingDefault = true
 
     /// Records every `setVolume` call the MediaKeyMonitor makes. Tests inspect
     /// this to assert the full write path (protocol → mock) is exercised rather

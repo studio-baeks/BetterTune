@@ -112,6 +112,7 @@ final class RecordingProcessTapController: ProcessTapControlling {
 @MainActor
 final class StubProcessMonitor: AudioProcessMonitoring, AudioInputActivityProviding {
     var activeApps: [AudioApp] = []
+    var alertApp: AudioApp?
     var onAppsChanged: (([AudioApp]) -> Void)?
     var inputRunningPIDs: Set<pid_t> = []
     var onInputActivityChanged: ((Set<pid_t>) -> Void)?

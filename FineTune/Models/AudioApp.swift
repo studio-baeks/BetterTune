@@ -26,6 +26,21 @@ struct AudioApp: Identifiable, Hashable {
         self.isHelperBacked = isHelperBacked
     }
 
+    /// BetterTune: the daemon that plays macOS alert sounds, handled as a source of its own.
+    static let alertSourceIdentifier = "systemsoundserverd"
+
+    static func alertSource(pid: pid_t, objectIDs: [AudioObjectID] = []) -> AudioApp {
+        AudioApp(
+            id: pid,
+            processObjectIDs: objectIDs,
+            name: "Alert Sounds",
+            icon: NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil) ?? NSImage(),
+            bundleID: alertSourceIdentifier
+        )
+    }
+
+    var isAlertSource: Bool { bundleID == Self.alertSourceIdentifier }
+
     var persistenceIdentifier: String {
         bundleID ?? "name:\(name)"
     }

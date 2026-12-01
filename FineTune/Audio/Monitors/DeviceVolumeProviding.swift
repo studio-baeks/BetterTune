@@ -13,6 +13,9 @@ protocol DeviceVolumeProviding: AnyObject {
     var defaultInputDeviceUID: String? { get }
     var volumes: [AudioDeviceID: Float] { get }
     var muteStates: [AudioDeviceID: Bool] { get }
+    /// BetterTune: the alert output (System Settings > Sound effects). Mocks default to follow-default.
+    var systemDeviceUID: String? { get }
+    var isSystemFollowingDefault: Bool { get }
 
     var onVolumeChanged: ((AudioDeviceID, Float) -> Void)? { get set }
     var onMuteChanged: ((AudioDeviceID, Bool) -> Void)? { get set }
@@ -52,6 +55,9 @@ protocol DeviceVolumeProviding: AnyObject {
 }
 
 extension DeviceVolumeProviding {
+    var systemDeviceUID: String? { nil }
+    var isSystemFollowingDefault: Bool { true }
+
     func outputProcessingGain(for deviceID: AudioDeviceID) -> Float {
         1.0
     }

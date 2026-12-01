@@ -41,6 +41,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
 
     /// Called when the default output device changes (newDeviceUID)
     var onDefaultDeviceChanged: ((String) -> Void)?
+    /// BetterTune: fires when the alert output (device or follow-default mode) may have changed.
+    var onSystemDeviceChanged: (() -> Void)?
 
     // MARK: - Input Device State
 
@@ -646,6 +648,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
                 logger.info("System device changed externally, no longer following default")
             }
         }
+        onSystemDeviceChanged?()
     }
 
     /// Sets the system output device (for alerts, notifications, system sounds)
@@ -673,6 +676,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
             setSystemDevice(defaultDeviceID)
         }
         logger.debug("System sounds now following default")
+        onSystemDeviceChanged?()
     }
 
     /// Sets system sounds to explicit device (stops following default)
@@ -681,6 +685,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         settingsManager.setSystemSoundsFollowDefault(false)
         setSystemDevice(deviceID)
         logger.debug("System sounds set to explicit device: \(deviceID)")
+        onSystemDeviceChanged?()
     }
 
     // MARK: - Alert Volume

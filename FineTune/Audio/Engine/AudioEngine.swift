@@ -494,6 +494,10 @@ final class AudioEngine {
             self?.handleInputDeviceConnected(deviceUID, name: deviceName)
         }
 
+        (deviceVolumeMonitor as? DeviceVolumeMonitor)?.onSystemDeviceChanged = { [weak self] in
+            self?.alertRouteChanged()
+        }
+
         deviceVolumeMonitor.onDefaultDeviceChanged = { [weak self] newDefaultUID in
             self?.handleDefaultDeviceChanged(newDefaultUID)
         }
@@ -507,6 +511,11 @@ final class AudioEngine {
 
     var apps: [AudioApp] {
         processMonitor.activeApps
+    }
+
+    /// BetterTune: every process the engine taps, the listed apps plus the alert daemon.
+    var tapApps: [AudioApp] {
+        apps + (alertApp.map { [$0] } ?? [])
     }
 
     // MARK: - Displayable Apps (Active + Pinned Inactive)
@@ -818,7 +827,7 @@ final class AudioEngine {
         tap.currentDeviceVolume * volumeState.getVolume(for: tap.app.id)
     }
 
-    private func applyTapOutputState(to tap: any ProcessTapControlling, for pid: pid_t, deviceUIDs: [String]? = nil) {
+    func applyTapOutputState(to tap: any ProcessTapControlling, for pid: pid_t, deviceUIDs: [String]? = nil) {
         let resolvedUIDs = deviceUIDs ?? tap.currentDeviceUIDs
         tap.volume = effectiveVolume(for: pid, deviceUIDs: resolvedUIDs)
         tap.isMuted = volumeState.getMute(for: pid)
@@ -966,7 +975,7 @@ final class AudioEngine {
         return autoEQProfileManager.profile(for: selection.profileID)
     }
 
-    private func tapInitialState(forApp app: AudioApp, deviceUIDs: [String], deviceVolume: Float) -> TapInitialState {
+    func tapInitialState(forApp app: AudioApp, deviceUIDs: [String], deviceVolume: Float) -> TapInitialState {
         let primaryDeviceUID = deviceUIDs.first ?? ""
         let bypass = performanceState.isActive
         let off = EQSettings(isEnabled: false)
@@ -988,7 +997,7 @@ final class AudioEngine {
 
     /// Skips AutoEQ entirely for devices that don't allow it (virtual devices).
     /// If the profile isn't loaded yet, triggers an async fetch and applies when ready.
-    private func applyAutoEQToTap(_ tap: any ProcessTapControlling) {
+    func applyAutoEQToTap(_ tap: any ProcessTapControlling) {
         guard !performanceState.isActive else {
             tap.updateAutoEQProfile(nil)
             return
@@ -1222,7 +1231,7 @@ final class AudioEngine {
     }
 
     /// Creates a tap with the specified device UIDs
-    private func ensureTapWithDevices(for app: AudioApp, deviceUIDs: [String]) {
+    func ensureTapWithDevices(for app: AudioApp, deviceUIDs: [String]) {
         guard !deviceUIDs.isEmpty else { return }
         guard taps[app.id] == nil else { return }
         guard permission.status == .authorized else { return }
@@ -1393,6 +1402,7 @@ final class AudioEngine {
                 taps[app.id]?.isMuted = true
             }
         }
+        syncAlertTap()
     }
 
     func ensureTapExists(for app: AudioApp, deviceUID: String) {
@@ -1527,7 +1537,7 @@ final class AudioEngine {
         }
 
         var tapsToSwitch: [(app: AudioApp, tap: any ProcessTapControlling)] = []
-        for app in apps {
+        for app in tapApps {
             guard followsDefault.contains(app.id), let tap = taps[app.id], tap.currentDeviceUIDs != targetUIDs else { continue }
             tapsToSwitch.append((app, tap))
         }
@@ -2044,7 +2054,7 @@ final class AudioEngine {
     /// Only follows-default apps use stream-specific taps (multichannel preserved, tap always
     /// valid because the app switches device when default changes). Explicitly-routed apps
     /// always use stereo mixdown (nil) — their tap never goes stale when the default changes.
-    private func preferredTapSourceDeviceUID(forOutputUIDs outputUIDs: [String], isFollowsDefault: Bool) -> String? {
+    func preferredTapSourceDeviceUID(forOutputUIDs outputUIDs: [String], isFollowsDefault: Bool) -> String? {
         guard isFollowsDefault else { return nil }
         // A group's follow-default set is [clock, members…] and the clock is the macOS
         // default by construction. The default-device listener may still report the
@@ -2056,7 +2066,7 @@ final class AudioEngine {
     }
 
     private func cleanupStaleTaps() {
-        let activePIDs = Set(apps.map { $0.id })
+        let activePIDs = Set(tapApps.map { $0.id })
         let stalePIDs = Set(taps.keys).subtracting(activePIDs)
 
         // Cancel cleanup for PIDs that reappeared — but only if bundleID matches.
@@ -2065,7 +2075,7 @@ final class AudioEngine {
         for pid in activePIDs {
             guard let task = pendingCleanup[pid] else { continue }
 
-            let reappearedApp = apps.first { $0.id == pid }
+            let reappearedApp = tapApps.first { $0.id == pid }
             let existingTap = taps[pid]
 
             if let reappearedApp, let existingTap,
@@ -2095,7 +2105,7 @@ final class AudioEngine {
                 guard !Task.isCancelled else { return }
 
                 // Double-check still stale
-                let currentPIDs = Set(self.apps.map { $0.id })
+                let currentPIDs = Set(self.tapApps.map { $0.id })
                 guard !currentPIDs.contains(pid) else {
                     self.pendingCleanup.removeValue(forKey: pid)
                     return
@@ -2204,7 +2214,7 @@ final class AudioEngine {
         tapRecoveryCooldownUntil[pid] = Date().addingTimeInterval(20)
 
         // Find the current AudioApp entry for this PID
-        guard let app = apps.first(where: { $0.id == pid }) else {
+        guard let app = tapApps.first(where: { $0.id == pid }) else {
             logger.debug("No active app for PID \(pid), skipping tap recreation")
             appliedPIDs.remove(pid)
             return
@@ -2799,7 +2809,7 @@ final class AudioEngine {
 
     /// Pushes lane settings for an upcoming device set before the switch starts, so new lanes
     /// begin with the right delay instead of correcting mid-crossfade.
-    private func prepareLanes(_ tap: any ProcessTapControlling, deviceUIDs: [String], pid: pid_t? = nil) {
+    func prepareLanes(_ tap: any ProcessTapControlling, deviceUIDs: [String], pid: pid_t? = nil) {
         guard deviceUIDs.count > 1 else { return }
         tap.updateLaneSettings(laneSettingsMap(for: pid ?? tap.app.id, deviceUIDs: deviceUIDs))
     }

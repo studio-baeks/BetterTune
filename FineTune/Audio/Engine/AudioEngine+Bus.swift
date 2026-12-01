@@ -119,7 +119,7 @@ extension AudioEngine {
         guard let host = busHost, !busDraining else { return }
         let result = host.controller.lastResult
         var pids: Set<pid_t> = []
-        for app in apps {
+        for app in tapApps {
             switch result.dispositions[BusAppIdentity(app.persistenceIdentifier)] {
             case .slot(let k)?, .rest(let k)?, .overflow(let k)?:
                 if k == key { pids.insert(app.id) }
@@ -239,11 +239,14 @@ extension AudioEngine {
         var planned: [BusAppInput] = [BusAppInput(identity: Self.busSelfIdentity, processIDs: [BusProcessID(ownProcessID)])]
         var direct: Set<BusAppIdentity> = [Self.busSelfIdentity]
         var autoDirect: Set<BusAppIdentity> = []
-        for app in apps {
+        for app in tapApps {
             let identity = BusAppIdentity(app.persistenceIdentifier)
+            // The alert daemon is idle between alerts: it only takes a slot while boost or EQ is set.
+            let isAlert = app.isAlertSource
+            let configured = isAlert ? alertIsConfigured(app) : busAppIsConfigured(app)
             planned.append(BusAppInput(
                 identity: identity, processIDs: busProcessIDs(of: app), route: busRoute(for: app),
-                isConfigured: busAppIsConfigured(app), hasRecentAudio: true, isListed: true))
+                isConfigured: configured, hasRecentAudio: !isAlert, isListed: !isAlert || configured))
             if settingsManager.isIgnored(app.persistenceIdentifier) { direct.insert(identity) }
             if isAutoDirect(app) { autoDirect.insert(identity) }
             var appState = busAppState(app)
@@ -281,6 +284,7 @@ extension AudioEngine {
         s.volume = volumeState.getVolume(for: app.id)
         s.boost = volumeState.getBoost(for: app.id).rawValue
         s.isMuted = volumeState.getMute(for: app.id)
+        if app.isAlertSource { s.volume = 1; s.isMuted = false }  // the row's slider is the macOS alert volume
         s.balance = settingsManager.appBalance(for: id)
         s.eq = settingsManager.getEQSettings(for: id)
         s.leveler.enabled = settingsManager.isAppLevelerEnabled(for: id)

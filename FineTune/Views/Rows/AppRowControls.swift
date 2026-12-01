@@ -27,7 +27,6 @@ struct AppRowControls: View {
 
     @State private var dragOverrideValue: Double?
     @State private var isDraggingSlider = false
-    @State private var isEQButtonHovered = false
 
     private var sliderValue: Double {
         dragOverrideValue ?? VolumeMapping.gainToSlider(volume)
@@ -55,16 +54,6 @@ struct AppRowControls: View {
     /// mapping round-trip can leave sliderValue at tiny non-zero values (e.g. 0.003)
     /// that display as "0%" but fail exact Double equality.
     private var showMutedIcon: Bool { isMuted || displayedPercentage == 0 }
-
-    private var eqButtonColor: Color {
-        if isEQExpanded {
-            return DesignTokens.Colors.interactiveActive
-        } else if isEQButtonHovered {
-            return DesignTokens.Colors.interactiveHover
-        } else {
-            return DesignTokens.Colors.interactiveDefault
-        }
-    }
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
@@ -140,34 +129,54 @@ struct AppRowControls: View {
             )
 
             // EQ button
-            Button {
-                onEQToggle()
-            } label: {
-                ZStack {
-                    Image(systemName: "slider.vertical.3")
-                        .opacity(isEQExpanded ? 0 : 1)
-                        .rotationEffect(.degrees(isEQExpanded ? 90 : 0))
-
-                    Image(systemName: "xmark")
-                        .opacity(isEQExpanded ? 1 : 0)
-                        .rotationEffect(.degrees(isEQExpanded ? 0 : -90))
-                }
-                .font(.system(size: 12))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(eqButtonColor)
-                .frame(
-                    minWidth: DesignTokens.Dimensions.minTouchTarget,
-                    minHeight: DesignTokens.Dimensions.minTouchTarget
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isEQExpanded ? "Close Equalizer" : "Equalizer")
-            .onHover { isEQButtonHovered = $0 }
-            .help(isEQExpanded ? "Close Equalizer" : "Equalizer")
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isEQExpanded)
-            .animation(DesignTokens.Animation.hover, value: isEQButtonHovered)
+            EQToggleButton(isExpanded: isEQExpanded, action: onEQToggle)
         }
         .fixedSize()
+    }
+}
+
+/// The equalizer button of a row: the sliders icon that turns into a close mark while the panel is open.
+struct EQToggleButton: View {
+    let isExpanded: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var color: Color {
+        if isExpanded {
+            return DesignTokens.Colors.interactiveActive
+        } else if isHovered {
+            return DesignTokens.Colors.interactiveHover
+        } else {
+            return DesignTokens.Colors.interactiveDefault
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Image(systemName: "slider.vertical.3")
+                    .opacity(isExpanded ? 0 : 1)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+
+                Image(systemName: "xmark")
+                    .opacity(isExpanded ? 1 : 0)
+                    .rotationEffect(.degrees(isExpanded ? 0 : -90))
+            }
+            .font(.system(size: 12))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(color)
+            .frame(
+                minWidth: DesignTokens.Dimensions.minTouchTarget,
+                minHeight: DesignTokens.Dimensions.minTouchTarget
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isExpanded ? "Close Equalizer" : "Equalizer")
+        .onHover { isHovered = $0 }
+        .help(isExpanded ? "Close Equalizer" : "Equalizer")
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isExpanded)
+        .animation(DesignTokens.Animation.hover, value: isHovered)
     }
 }

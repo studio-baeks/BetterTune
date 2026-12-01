@@ -103,6 +103,9 @@ struct MenuBarPopupView: View {
     /// Owns keyboard percentage entry (buffer + commit/restore signals), broadcast to
     /// rows via the environment. First responder stays on the nav anchor throughout.
     @State private var textEntry = PopupTextEntryCoordinator()
+    /// The popup window and its content size, outside SwiftUI state so updating them
+    /// does not re-render the popup.
+    @State private var popupWindowBox = PopupWindowBox()
 
     @Environment(\.openSettings) private var openSettings
 
@@ -148,6 +151,16 @@ struct MenuBarPopupView: View {
         }
         .padding(popupDimensions.contentPadding)
         .frame(width: popupDimensions.width)
+        .background(
+            GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size, initial: true) { _, size in
+                    popupWindowBox.contentSize = size
+                    if let window = popupWindowBox.window, window.isVisible {
+                        Self.snapPopup(window, toContentSize: size)
+                    }
+                }
+            }
+        )
         .background(
             WindowAppearanceBridge(appearance: audioEngine.settingsManager.appSettings.appearance.nsAppearance)
                 .frame(width: 0, height: 0)
@@ -221,6 +234,8 @@ struct MenuBarPopupView: View {
             guard let window = notification.object as? NSWindow,
                   String(describing: type(of: window)).contains("FluidMenuBarExtra")
             else { return }
+            popupWindowBox.window = window
+            Self.snapPopup(window, toContentSize: popupWindowBox.contentSize)
             isPopupVisible = true
             popupVisibility.isVisible = true
             audioEngine.bluetoothDeviceMonitor.refresh()
@@ -790,30 +805,13 @@ struct MenuBarPopupView: View {
     }
 
     @ViewBuilder
-    private var emptyStateView: some View {
-        HStack {
-            Spacer()
-            VStack(spacing: DesignTokens.Spacing.sm) {
-                Image(systemName: "speaker.slash")
-                    .font(.title)
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                Text("No apps playing audio")
-                    .font(.callout)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-            }
-            Spacer()
-        }
-        .padding(.vertical, DesignTokens.Spacing.xl)
-    }
-
-    @ViewBuilder
     private func appsSection(scrollProxy: ScrollViewProxy) -> some View {
         let isShown = audioEngine.settingsManager.isAppsSectionVisible
         HStack {
-            SectionHeader(title: "Apps")
+            SectionHeader(title: "Sounds")
             Spacer()
             if isEditingDevicePriority {
-                SectionVisibilityButton(isVisible: isShown, sectionName: "Apps") {
+                SectionVisibilityButton(isVisible: isShown, sectionName: "Sounds") {
                     audioEngine.settingsManager.setAppsSectionVisible(!isShown)
                 }
                 .padding(.trailing, DesignTokens.Spacing.sm)
@@ -821,14 +819,13 @@ struct MenuBarPopupView: View {
         }
         .padding(.bottom, DesignTokens.Spacing.xs)
 
-        AlertVolumeRow(controller: alertVolume)
-
         if permission.status != .authorized {
             PermissionBannerView(permission: permission)
         } else if isEditingDevicePriority {
             appEditModeContent
         } else if audioEngine.displayableApps.isEmpty {
-            emptyStateView
+            // No empty-state notice: the alert row keeps the section from looking empty.
+            alertRow
         } else {
             appsContent(scrollProxy: scrollProxy)
         }
@@ -983,8 +980,50 @@ struct MenuBarPopupView: View {
                     inactiveAppRow(info: info, displayableApp: displayableApp, userPresets: presets, scrollProxy: scrollProxy)
                 }
             }
+            alertRow
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// macOS alert sounds as the last source in the list, built like an app row.
+    private var alertRow: some View {
+        let alertID = AudioApp.alertSourceIdentifier
+        return AlertVolumeRow(
+            controller: alertVolume,
+            deviceVolumeMonitor: deviceVolumeMonitor,
+            devices: sortedDevices,
+            deviceIconOverrides: audioEngine.settingsManager.deviceIconOverrides,
+            boost: audioEngine.alertBoost,
+            onBoostChange: { audioEngine.setAlertBoost($0) },
+            eqSettings: audioEngine.alertEQSettings,
+            userPresets: audioEngine.settingsManager.getUserPresets(),
+            onEQChange: { audioEngine.setAlertEQSettings($0) },
+            onUserPresetSelected: { userPreset in
+                var current = audioEngine.alertEQSettings
+                current.bandGains = userPreset.settings.bandGains
+                audioEngine.setAlertEQSettings(current)
+            },
+            onSavePreset: { name, settings in
+                audioEngine.settingsManager.createUserPreset(name: name, settings: settings)
+            },
+            onDeleteUserPreset: { audioEngine.settingsManager.deleteUserPreset(id: $0) },
+            onRenameUserPreset: { audioEngine.settingsManager.updateUserPreset(id: $0, name: $1) },
+            isEQExpanded: expandedRowID == alertID,
+            onEQToggle: { toggleAlertEQ(alertID) }
+        )
+        .id(PopupKeyboardNavModel.RowID.app(persistenceID: alertID))
+    }
+
+    private func toggleAlertEQ(_ id: String) {
+        guard !isEQAnimating else { return }
+        isEQAnimating = true
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            expandedRowID = expandedRowID == id ? nil : id
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(0.4))
+            isEQAnimating = false
+        }
     }
 
     /// Row for an active app (currently producing audio)
@@ -1731,5 +1770,29 @@ private extension View {
             } isTargeted: { targeted in
                 if targeted { active.wrappedValue = section } else if active.wrappedValue == section { active.wrappedValue = nil }
             }
+    }
+}
+
+/// Holds the popup window and the last measured content size.
+@MainActor
+final class PopupWindowBox {
+    weak var window: NSWindow?
+    var contentSize: CGSize = .zero
+}
+
+extension MenuBarPopupView {
+    /// FluidMenuBarExtra resizes its window to the content with an animated setFrame, and
+    /// AppKit draws the content bottom-aligned while that runs, so a shrinking popup (leaving
+    /// edit mode, the last app stopping) showed a blank band at the top. Set the new height
+    /// at once, top edge fixed; FluidMenuBarExtra's own resize then finds nothing to change.
+    @MainActor
+    static func snapPopup(_ window: NSWindow, toContentSize size: CGSize) {
+        guard size.width > 50, size.height > 50, size.height < 4000 else { return }
+        let frame = window.frame
+        guard abs(frame.width - size.width) < 0.5, abs(frame.height - size.height) > 0.5 else { return }
+        var snapped = frame
+        snapped.origin.y = frame.maxY - size.height
+        snapped.size.height = size.height
+        window.setFrame(snapped, display: true, animate: false)
     }
 }

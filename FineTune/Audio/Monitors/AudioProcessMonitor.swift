@@ -13,6 +13,8 @@ private struct AppFingerprint: Hashable {
 @MainActor
 final class AudioProcessMonitor: AudioProcessMonitoring, AudioInputActivityProviding {
     private(set) var activeApps: [AudioApp] = []
+    /// BetterTune: systemsoundserverd as a source of its own (idle or running); never listed in `activeApps`.
+    private(set) var alertApp: AudioApp?
     var onAppsChanged: (([AudioApp]) -> Void)?
 
     // BetterTune: apps capturing input (PS-4), observed through kAudioProcessPropertyIsRunningInput.
@@ -217,9 +219,14 @@ final class AudioProcessMonitor: AudioProcessMonitoring, AudioInputActivityProvi
             let myPID = ProcessInfo.processInfo.processIdentifier
 
             var appsByPID: [pid_t: AudioApp] = [:]
+            var foundAlert: AudioApp?
 
             for objectID in processIDs {
                 guard let pid = try? objectID.readProcessPID(), pid != myPID else { continue }
+                if objectID.readProcessBundleID() == AudioApp.alertSourceIdentifier {
+                    foundAlert = AudioApp.alertSource(pid: pid, objectIDs: [objectID] + (foundAlert?.processObjectIDs ?? []))
+                    continue
+                }
                 guard objectID.readProcessIsRunning() else { continue }
 
                 // Try to find the parent app (for helper processes like Safari Graphics and Media)
@@ -280,8 +287,10 @@ final class AudioProcessMonitor: AudioProcessMonitoring, AudioInputActivityProvi
             let oldSet = Set(activeApps.map { AppFingerprint(pid: $0.id, objectIDs: $0.processObjectIDs) })
             let newSet = Set(sorted.map { AppFingerprint(pid: $0.id, objectIDs: $0.processObjectIDs) })
 
+            let alertChanged = alertApp?.id != foundAlert?.id
+            alertApp = foundAlert
             activeApps = sorted
-            if oldSet != newSet {
+            if oldSet != newSet || alertChanged {
                 onAppsChanged?(activeApps)
             }
 
