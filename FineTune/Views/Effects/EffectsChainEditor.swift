@@ -343,37 +343,14 @@ struct AppEffectsSection: View {
     /// the code and the settings but are hidden for now.
     var showsLevelerAndEffects = true
 
-    private static func balanceText(_ value: Float) -> String {
-        let percent = BalanceMapping.percent(for: value)
-        if percent == 0 { return String(localized: "Center") }
-        return percent < 0 ? String(localized: "L \(-percent)") : String(localized: "R \(percent)")
-    }
-
     var body: some View {
         let enabled = model.controlsEnabled
-        let balance = Binding(
-            get: { model.settings.appBalance(for: identifier) },
-            set: { model.settings.setAppBalance($0, for: identifier) })
-        let fraction = Binding<Double>(
-            get: { BalanceMapping.fraction(for: balance.wrappedValue) },
-            set: { balance.wrappedValue = BalanceMapping.value(forFraction: $0) })
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                PanelLabel("Balance")
-                    .frame(width: 52, alignment: .leading)
-                LiquidGlassSlider(value: fraction, showUnityMarker: true, bipolar: true)
-                    .onTapGesture(count: 2) { balance.wrappedValue = 0 }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.4)
-                    .accessibilityLabel("Balance")
-                    .accessibilityValue(BalanceMapping.label(for: balance.wrappedValue))
-                Text(Self.balanceText(balance.wrappedValue))
-                    .font(DesignTokens.Typography.percentage)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-                    .frame(width: 48, alignment: .trailing)
-            }
-            .frame(height: DesignTokens.Dimensions.rowContentHeight - 6)
-            .help("Double-click the slider to centre")
+        VStack(alignment: .leading, spacing: DesignTokens.Dimensions.panelRowGap) {
+            PanelBalanceRow(
+                value: Binding(
+                    get: { model.settings.appBalance(for: identifier) },
+                    set: { model.settings.setAppBalance($0, for: identifier) }),
+                isEnabled: enabled)
             if showsLevelerAndEffects {
             HStack {
                 PanelSwitchLabel(title: "Leveler", isOn: Binding(
@@ -425,8 +402,7 @@ struct MasterEffectsSection: View {
                 Toggle("", isOn: Binding(
                     get: { model.controller.effectsBypassed },
                     set: { model.controller.setEffectsBypassed($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
                     .disabled(!enabled)
             }

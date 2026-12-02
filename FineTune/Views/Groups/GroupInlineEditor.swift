@@ -77,8 +77,7 @@ struct GroupInlineEditor: View {
             }
             optionRow("Turn on automatically") {
                 Toggle("", isOn: Binding(get: { draft.autoActivate }, set: { draft.autoActivate = $0 }))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .toggleStyle(.paperSwitch)
             }
 
             if let message = draft.validationMessage {
@@ -147,8 +146,7 @@ struct GroupInlineEditor: View {
                     get: { member.isRequired },
                     set: { draft.setRequired(row.uid, $0) }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
                 .help("A required device must be connected for the group to be available.")
             }

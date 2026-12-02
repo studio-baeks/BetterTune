@@ -41,6 +41,7 @@ nonisolated final class BusGenerationIO: @unchecked Sendable {
     static let resumeGraceLooks = 20
 
     func setSuspended(_ on: Bool) {
+        if on { core.requestResumeFade() }
         let was = suspendedFlag.exchange(on, ordering: .relaxed)
         if was && !on { resumeGrace.store(Self.resumeGraceLooks, ordering: .relaxed) }
         if on { resumeGrace.store(0, ordering: .relaxed) }

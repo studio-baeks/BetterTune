@@ -17,6 +17,12 @@ struct DevicePicker: View {
     let selectedDeviceUIDs: Set<String>  // For multi mode
     let isFollowingDefault: Bool
     let defaultDeviceUID: String?
+    @Environment(\.isInPanelCard) private var inPanel
+
+    /// The entry that follows the macOS default output ("System Audio" read as something else).
+    static var followDefaultTitle: String {
+        String(localized: "output.followDefault", defaultValue: "Default")
+    }
     let mode: DeviceSelectionMode
     let onModeChange: (DeviceSelectionMode) -> Void
     let onDeviceSelected: (String) -> Void  // Single mode callback
@@ -55,7 +61,7 @@ struct DevicePicker: View {
 
         var name: String {
             switch self {
-            case .systemAudio: return String(localized: "System Audio")
+            case .systemAudio: return DevicePicker.followDefaultTitle
             case .device(let device): return device.name
             }
         }
@@ -92,7 +98,7 @@ struct DevicePicker: View {
     /// Text for single-mode display (also used as fallback for empty multi-mode)
     private var singleModeText: String {
         if isFollowingDefault {
-            return String(localized: "System Audio")
+            return DevicePicker.followDefaultTitle
         } else if let device = devices.first(where: { $0.uid == selectedDeviceUID }) {
             return device.name
         }
@@ -132,29 +138,33 @@ struct DevicePicker: View {
             Image(nsImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 20, height: 20)
+                .frame(width: iconSide, height: iconSide)
         } else {
             Image(systemName: "speaker.wave.2")
-                .font(.system(size: 18))
+                .font(.system(size: inPanel ? 13 : 18))
                 .symbolRenderingMode(.hierarchical)
         }
     }
+
+    /// Trigger icon sizes: the panel spec inside an expanded panel, the row size elsewhere.
+    private var iconSide: CGFloat { inPanel ? PanelMenuStyle.iconSize : 20 }
+    private var glyphSize: CGFloat { inPanel ? 13 : 15 }
 
     @ViewBuilder
     private var singleModeIcon: some View {
         if isFollowingDefault {
             Image(systemName: "globe")
-                .font(.system(size: 15))
+                .font(.system(size: glyphSize))
                 .symbolRenderingMode(.hierarchical)
         } else if let device = devices.first(where: { $0.uid == selectedDeviceUID }),
                   let icon = displayIcon(for: device) {
             Image(nsImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 20, height: 20)
+                .frame(width: iconSide, height: iconSide)
         } else {
             Image(systemName: "speaker.wave.2")
-                .font(.system(size: 15))
+                .font(.system(size: glyphSize))
                 .symbolRenderingMode(.hierarchical)
         }
     }
@@ -224,7 +234,7 @@ struct DevicePicker: View {
                 HStack(spacing: DesignTokens.Spacing.xs) {
                     triggerIcon
                     Text(triggerText)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(inPanel ? PanelMenuStyle.font : .system(size: 11, weight: .medium))
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -236,8 +246,8 @@ struct DevicePicker: View {
                     .animation(.easeInOut(duration: 0.25), value: isExpanded)
             }
             .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, 4)
-            .frame(width: triggerWidth)
+            .padding(.vertical, inPanel ? 0 : 4)
+            .frame(width: triggerWidth, height: inPanel ? PanelMenuStyle.height : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -354,6 +364,7 @@ struct DevicePicker: View {
             isSelected: isSelected,
             isDisabled: isDisabled,
             isMultiMode: currentMode == .multi,
+            currentDefaultName: isSystemAudio ? devices.first(where: { $0.uid == defaultDeviceUID })?.name : nil,
             isDefaultDevice: {
                 if case .device(let device) = item {
                     return device.uid == defaultDeviceUID
@@ -419,6 +430,8 @@ private struct DevicePickerRow: View {
     let isSelected: Bool
     let isDisabled: Bool
     let isMultiMode: Bool
+    /// Name of the device the Default entry currently follows.
+    var currentDefaultName: String? = nil
     let isDefaultDevice: Bool
     let onTap: () -> Void
 
@@ -511,11 +524,16 @@ private struct DevicePickerRow: View {
         switch item {
         case .systemAudio:
             VStack(alignment: .leading, spacing: 1) {
-                Text("System Audio")
+                Text(verbatim: DevicePicker.followDefaultTitle)
                 if isDisabled {
                     Text("Not available in multi mode")
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.textQuaternary)
+                } else if let currentDefaultName {
+                    Text("Follows the macOS output: \(currentDefaultName)")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .lineLimit(1)
                 } else {
                     Text("Follows macOS default")
                         .font(DesignTokens.Typography.caption)

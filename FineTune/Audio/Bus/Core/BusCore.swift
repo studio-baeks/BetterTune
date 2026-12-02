@@ -233,6 +233,9 @@ nonisolated final class BusCore: @unchecked Sendable {
     /// Generation gate for the whole bus (0 warm-up silent, 1 live), ramped in the master.
     func setGate(_ gate: Float, snap: Bool = false) { master.setGate(gate, snap: snap) }
 
+    /// The IO stopped (idle suspension): the first block after it fades in from silence.
+    func requestResumeFade() { master.requestResumeFade() }
+
     // MARK: - Main thread: AU chains and PDC
 
     func setAppChain(_ chain: AUChain?, for identity: BusAppIdentity) { strip(for: identity)?.setAUChain(chain) }

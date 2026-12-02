@@ -19,16 +19,28 @@ struct AppExpandedPanel<Output: View>: View {
     @ViewBuilder let output: (CGFloat) -> Output
 
     @Environment(\.effectsUI) private var effectsUI
+    /// Height of the output menu, which the boost squares match.
+    @State private var menuHeight: CGFloat = 22
 
     var body: some View {
         PanelCard {
-            HStack(spacing: DesignTokens.Spacing.sm) {
-                PanelLabel("Output")
-                Spacer(minLength: DesignTokens.Spacing.sm)
-                output(150)
-                BoostButton(level: boost, onChange: onBoostChange)
+            PanelGroup {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    PanelLabel("Output")
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    output(150)
+                        .reportHeight($menuHeight)
+                }
+                .panelRow()
+                .zIndex(1)
+
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    PanelLabel("Boost")
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    BoostSquares(level: boost, height: menuHeight, onChange: onBoostChange)
+                }
+                .panelRow()
             }
-            .zIndex(1)
 
             EQPanelView(
                 settings: $eq,

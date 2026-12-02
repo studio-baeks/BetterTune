@@ -56,8 +56,7 @@ struct ShortcutsTab: View {
                 description: "Use F11/F12 (or volume keys) to control BetterTune"
             ) {
                 Toggle("", isOn: $settings.appSettings.mediaKeyControlEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
 
@@ -105,6 +104,15 @@ struct ShortcutsTab: View {
                     )
                 }
             }
+            // The recorder refuses a key without ⌘, ⌥ or ⌃ (Shift alone does not count) with only a
+            // beep, so say it up front.
+            SettingsRowDivider()
+            Text("Press the keys together with ⌘, ⌥ or ⌃. A key on its own, or with only ⇧, is refused with a beep. Function keys (F1–F20) work alone.")
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
         }
     }
 

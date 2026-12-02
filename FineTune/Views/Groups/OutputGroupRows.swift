@@ -134,6 +134,7 @@ struct OutputGroupRows: View {
         let clock = audioEngine.resolvedClockUID(for: group)
         let ioMs = ioMsByGroup[group.id] ?? 0
         return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: DesignTokens.Dimensions.cardStackGap) {
             ForEach(Array(group.members.enumerated()), id: \.element.id) { index, member in
                 let device = audioEngine.deviceMonitor.device(for: member.deviceUID)
                 let report = latencyByUID[member.deviceUID]
@@ -173,6 +174,7 @@ struct OutputGroupRows: View {
                                        importError: autoEQImportError, onImport: onAutoEQImport)
                 }
             }
+            }
 
             let balancePoints = audioEngine.balancePointCount(groupID: group.id)
             if balancePoints > 0 {
@@ -187,8 +189,8 @@ struct OutputGroupRows: View {
                     .help("Clear the balance points and keep today's trims")
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, DesignTokens.Spacing.sm)
+                .padding(.horizontal, DesignTokens.Dimensions.cardPadding)
+                .padding(.top, DesignTokens.Dimensions.cardPadding)
             }
 
             HStack(spacing: DesignTokens.Spacing.sm) {
@@ -205,9 +207,9 @@ struct OutputGroupRows: View {
                     .help("Set delays from the latency each device reports")
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, DesignTokens.Dimensions.cardPadding)
+            .padding(.top, DesignTokens.Dimensions.cardPadding)
         }
-        .padding(.bottom, DesignTokens.Spacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -325,7 +327,7 @@ struct OutputGroupRow<Expanded: View>: View {
     }
 
     var body: some View {
-        ExpandableGlassRow(isExpanded: isExpanded, isFocused: isFocused) {
+        ExpandableGlassRow(isExpanded: isExpanded, isFocused: isFocused, usesCardPadding: true) {
             header
         } expandedContent: {
             expandedContent()
@@ -502,21 +504,23 @@ struct GroupMemberRow<EQPanel: View>: View {
     private static func ms(_ value: Double) -> String { String(format: "%.1f", value) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: DesignTokens.Dimensions.cardStackGap) {
             PanelCard {
-                header
+                PanelGroup {
+                    header
 
-                Group {
-                    DelayControl(delayMs: member.delayMs, sampleRate: sampleRate, onChange: { ms in
-                        var next = member
-                        next.delayMs = GroupMember.clampDelay(ms)
-                        onChange(next)
-                    }, asSubRow: true)
-                    TrimControl(trimDB: effectiveTrim, asSubRow: true) { db in
-                        onTrim(db)
+                    Group {
+                        DelayControl(delayMs: member.delayMs, sampleRate: sampleRate, onChange: { ms in
+                            var next = member
+                            next.delayMs = GroupMember.clampDelay(ms)
+                            onChange(next)
+                        }, asSubRow: true)
+                        TrimControl(trimDB: effectiveTrim, asSubRow: true) { db in
+                            onTrim(db)
+                        }
                     }
+                    .opacity(isConnected ? 1 : 0.6)
                 }
-                .opacity(isConnected ? 1 : 0.6)
             }
 
             if isEQOpen {

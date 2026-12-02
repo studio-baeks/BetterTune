@@ -1428,6 +1428,16 @@
         }
       }
     },
+    "Boost" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "부스트"
+          }
+        }
+      }
+    },
     "Boost low frequencies at low volume" : {
       "localizations" : {
         "ko" : {
@@ -6766,6 +6776,42 @@
     },
     "⌘Q" : {
       "shouldTranslate" : false
+    },
+    "Press the keys together with ⌘, ⌥ or ⌃. A key on its own, or with only ⇧, is refused with a beep. Function keys (F1–F20) work alone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⌘, ⌥, ⌃ 중 하나 이상과 함께 누르세요. 키만 누르거나 ⇧만 함께 누르면 삑 소리와 함께 거절됩니다. 기능 키(F1–F20)는 단독으로도 됩니다."
+          }
+        }
+      }
+    },
+    "output.followDefault" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본 출력"
+          }
+        }
+      }
+    },
+    "Follows the macOS output: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 출력을 따름: %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -68,15 +68,90 @@ struct EQPanelView: View {
     /// Inside a host's recessed card (app, device, group member): the same header and bands as
     /// FineTune's own EQ panel, without a surface of its own.
     private var gridBody: some View {
-        VStack(spacing: 12) {
-            headerBar
+        // Order: EQ + switch, the bands, then the preset row under them.
+        VStack(spacing: DesignTokens.Dimensions.panelRowGap) {
+            gridTitleRow.panelRow()
             bands
+            gridPresetRow.panelRow()
         }
         .animation(DesignTokens.Animation.quick, value: isSaving)
         .animation(DesignTokens.Animation.quick, value: isRenaming)
     }
 
+    /// Panel-grid header, laid out like the other rows: "EQ" label at the left; at the right the
+    /// save (or rename) button, the preset menu and the on/off switch.
+    private var gridHeaderBar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            gridTitleRow
+            gridPresetRow
+        }
+        .zIndex(1)  // Ensure dropdown renders above sliders
+    }
+
+    /// "EQ" like the other row labels, the switch at the right edge.
+    private var gridTitleRow: some View {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                PanelLabel("EQ")
+                Spacer(minLength: DesignTokens.Spacing.sm)
+                if showsToggle {
+                    if let panelSwitch {
+                        Toggle("", isOn: panelSwitch)
+                            .toggleStyle(.paperSwitch)
+                            .labelsHidden()
+                            .help("Turns the correction and the equalizer on or off")
+                    } else {
+                        Toggle("", isOn: $settings.isEnabled)
+                            .toggleStyle(.paperSwitch)
+                            .labelsHidden()
+                            .onChange(of: settings.isEnabled) { _, _ in
+                                onSettingsChanged(settings)
+                            }
+                    }
+                }
+            }
+    }
+
+    /// "Preset" like the other row labels; save / rename beside the preset menu, which is as wide
+    /// as the other rows' controls.
+    private var gridPresetRow: some View {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                PanelLabel("Preset")
+                if isRenaming {
+                    renamePresetField
+                        .transition(.blurReplace.combined(with: .opacity))
+                } else if isSaving {
+                    savePresetField
+                        .transition(.blurReplace.combined(with: .opacity))
+                } else {
+                    Spacer(minLength: DesignTokens.Spacing.sm)
+                    if currentUserPreset != nil {
+                        renameButton
+                            .transition(.blurReplace.combined(with: .opacity))
+                    } else if isCustomCurve {
+                        saveButton
+                            .transition(.blurReplace.combined(with: .opacity))
+                    }
+                }
+                EQPresetPicker(
+                    selectedItem: selectedPickerItem,
+                    userPresets: userPresets,
+                    onBuiltInSelected: onPresetSelected,
+                    onUserPresetSelected: onUserPresetSelected,
+                    onDeleteUserPreset: onDeleteUserPreset,
+                    onRenameUserPreset: onRenameUserPreset,
+                    width: DesignTokens.Dimensions.panelControlWidth
+                )
+            }
+            .zIndex(1)  // The preset menu's dropdown renders above the rows around it
+    }
+
+
     private var headerBar: some View {
+        if usesPanelGrid { return AnyView(gridHeaderBar) }
+        return AnyView(legacyHeaderBar)
+    }
+
+    private var legacyHeaderBar: some View {
         // Header: Toggle left, save field or spacer in middle, Preset right
         HStack {
             // EQ toggle on left
@@ -84,14 +159,12 @@ struct EQPanelView: View {
                 HStack(spacing: 6) {
                     if let panelSwitch {
                         Toggle("", isOn: panelSwitch)
-                            .toggleStyle(.switch)
-                            .scaleEffect(0.7)
+                            .toggleStyle(.paperSwitch)
                             .labelsHidden()
                             .help("Turns the correction and the equalizer on or off")
                     } else {
                         Toggle("", isOn: $settings.isEnabled)
-                            .toggleStyle(.switch)
-                            .scaleEffect(0.7)
+                            .toggleStyle(.paperSwitch)
                             .labelsHidden()
                             .onChange(of: settings.isEnabled) { _, _ in
                                 onSettingsChanged(settings)
@@ -124,10 +197,6 @@ struct EQPanelView: View {
 
             // Preset picker on right (always visible)
             HStack(spacing: DesignTokens.Spacing.sm) {
-                Text("Preset")
-                    .font(DesignTokens.Typography.pickerText)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-
                 EQPresetPicker(
                     selectedItem: selectedPickerItem,
                     userPresets: userPresets,

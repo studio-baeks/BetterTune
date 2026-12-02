@@ -136,6 +136,57 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
     /// Device-targeted writes that hit a device that is not a sub-device of a live aggregate.
     private(set) var writeViolations: [String] = []
 
+    // Output recording (render-continuity tests): channel 0 of every callback, per device.
+    struct OutputBlock { let time: TimeInterval; let samples: [Float] }
+    var recordOutput = false
+    private(set) var outputBlocks: [String: [OutputBlock]] = [:]
+
+    /// Largest sample-to-sample step any generation (aggregate) of `device` played in `[from, to]`.
+    /// A callback gap (IO stopped or not yet started) counts as silence on both sides, so a
+    /// stream that starts or stops on a nonzero sample shows up as a step. Streams are judged
+    /// one aggregate at a time; overlapping generations are mixed by the device, not here.
+    func maxStep(device: String, from: TimeInterval = 0, to: TimeInterval = .infinity) -> Float {
+        worstStep(device: device, from: from, to: to).step
+    }
+
+    /// Largest step in the first `window` seconds of each aggregate stream of `device`. A source
+    /// that leaves a device mid-wave cuts the old stream by itself (an app that stops cannot be
+    /// smoothed), so a device switch is judged by how its new streams start.
+    func maxStartStep(device: String, window: TimeInterval) -> (step: Float, stream: String, time: TimeInterval) {
+        var worst: (step: Float, stream: String, time: TimeInterval) = (0, "", 0)
+        for (key, blocks) in outputBlocks where key.hasPrefix(device + "#") {
+            guard let first = blocks.first?.time else { continue }
+            var previous: Float = 0
+            for block in blocks where block.time <= first + window {
+                for s in block.samples {
+                    if abs(s - previous) > worst.step { worst = (abs(s - previous), key, block.time) }
+                    previous = s
+                }
+            }
+        }
+        return worst
+    }
+
+    /// `maxStep` with where it happened: the aggregate stream and the callback time.
+    func worstStep(device: String, from: TimeInterval = 0, to: TimeInterval = .infinity) -> (step: Float, stream: String, time: TimeInterval) {
+        let period = Double(config.cycleFrames) / config.sampleRate
+        var worst: (step: Float, stream: String, time: TimeInterval) = (0, "", 0)
+        for (key, blocks) in outputBlocks where key.hasPrefix(device + "#") {
+            var previous: Float = 0
+            var lastEnd: TimeInterval = -1
+            for block in blocks where block.time >= from && block.time <= to {
+                if lastEnd >= 0 && block.time - lastEnd > period * 1.5, abs(previous) > worst.step { worst = (abs(previous), key + " stop", lastEnd) }
+                if lastEnd >= 0 && block.time - lastEnd > period * 1.5 { previous = 0 }
+                for s in block.samples {
+                    if abs(s - previous) > worst.step { worst = (abs(s - previous), key, block.time) }
+                    previous = s
+                }
+                lastEnd = block.time + period
+            }
+        }
+        return worst
+    }
+
     // Audibility monitor.
     struct Gap: Equatable { let device: String; let start: TimeInterval; let length: TimeInterval }
     private(set) var gaps: [Gap] = []
@@ -527,6 +578,10 @@ nonisolated final class SimulatedHAL: AudioHAL, @unchecked Sendable {
             let owner = a.outputOwners[i]
             let count = Int(outBuffers[i].mDataByteSize) / 4
             if a.silenced || devices[owner]?.alive != true { memset(d, 0, count * 4) }
+            if recordOutput {
+                let ch = max(1, Int(outBuffers[i].mNumberChannels))
+                outputBlocks["\(owner)#\(a.id)", default: []].append(OutputBlock(time: time, samples: (0..<(count / ch)).map { d[$0 * ch] }))
+            }
             var peak = peaks[owner] ?? 0
             var j = 0
             while j < count { peak = max(peak, abs(d[j])); j += 1 }

@@ -191,8 +191,7 @@ struct OutputGroupEditor: View {
                         get: { member.isRequired },
                         set: { value in updateMember(row.uid) { $0.isRequired = value } }
                     ))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
                 }
                 .help("A required device must be connected for the group to be available. Optional devices join when they are connected.")
@@ -268,8 +267,7 @@ struct OutputGroupEditor: View {
                     get: { group.includeSystemSounds },
                     set: { value in update { $0.includeSystemSounds = value } }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
             }
             SettingsRowDivider()
@@ -281,8 +279,7 @@ struct OutputGroupEditor: View {
                     get: { group.autoActivate },
                     set: { value in update { $0.autoActivate = value } }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
             }
         }
@@ -363,8 +360,7 @@ struct OutputGroupEditor: View {
                     get: { member.invertPolarity },
                     set: { value in updateMember(uid) { $0.invertPolarity = value } }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
             }
             SettingsRowDivider()
@@ -373,8 +369,7 @@ struct OutputGroupEditor: View {
                     get: { member.isMuted },
                     set: { value in updateMember(uid) { $0.isMuted = value } }
                 ))
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
             }
         }

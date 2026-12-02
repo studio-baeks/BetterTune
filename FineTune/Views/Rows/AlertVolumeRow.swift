@@ -60,7 +60,7 @@ struct AlertVolumeRow: View {
     }
 
     var body: some View {
-        ExpandableGlassRow(isExpanded: isEQExpanded, isFocused: false) {
+        ExpandableGlassRow(isExpanded: isEQExpanded, isFocused: false, usesCardPadding: true) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 VUMeter(level: 0, isMuted: controller.isMuted)
                     .padding(.trailing, 6)

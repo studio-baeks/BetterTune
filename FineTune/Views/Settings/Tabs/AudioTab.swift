@@ -82,8 +82,7 @@ struct AudioTab: View {
                 description: "Boost low frequencies at low volume"
             ) {
                 Toggle("", isOn: $settings.appSettings.loudnessCompensationEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
             SettingsRowDivider()
@@ -92,8 +91,7 @@ struct AudioTab: View {
                 description: "Even out loud and quiet passages"
             ) {
                 Toggle("", isOn: $settings.appSettings.loudnessEqualizationEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
         }
@@ -200,8 +198,7 @@ struct AudioTab: View {
                 description: "Prevent auto-switching when devices connect"
             ) {
                 Toggle("", isOn: $settings.appSettings.lockInputDevice)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
             SettingsRowDivider()
@@ -258,8 +255,7 @@ struct AudioTab: View {
                 description: "Stops audio capture while no app plays. The first moment of a sound after a pause may play unprocessed"
             ) {
                 Toggle("", isOn: $settings.appSettings.pauseWhenIdle)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
             SettingsRowDivider()
@@ -268,8 +264,7 @@ struct AudioTab: View {
                 description: "Apps that record or monitor input are never tapped"
             ) {
                 Toggle("", isOn: $settings.appSettings.autoDirectInputApps)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
             SettingsRowDivider()

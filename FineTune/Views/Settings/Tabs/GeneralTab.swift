@@ -50,8 +50,7 @@ struct GeneralTab: View {
                 description: "Start BetterTune when you log in"
             ) {
                 Toggle("", isOn: $settings.appSettings.launchAtLogin)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
             SettingsRowDivider()
@@ -67,8 +66,7 @@ struct GeneralTab: View {
                 description: "Show notification when an audio device disconnects"
             ) {
                 Toggle("", isOn: $settings.appSettings.showDeviceDisconnectAlerts)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
         }

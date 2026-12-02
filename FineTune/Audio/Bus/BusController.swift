@@ -1218,6 +1218,9 @@ final class BusController {
             stopIO: {
                 guard let aggregate, let proc else { throw HALError(operation: "idle pause", status: -4) }
                 try hal.stop(aggregate, ioProc: proc)
+                // Armed while no callback runs, so even a pause that a wake undoes at once
+                // restarts with a fade-in (the first block must never beat the flag).
+                io.core.requestResumeFade()
             },
             onPausedChange: { paused in
                 box.update { $0.isStarted = !paused }

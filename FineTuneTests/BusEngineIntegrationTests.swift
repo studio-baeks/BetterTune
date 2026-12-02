@@ -381,6 +381,17 @@ struct BusEngineIntegrationTests {
         #expect(fix.legacyTaps == 0)
     }
 
+    @Test("a device's balance reaches its lane live, with no group")
+    func deviceBalanceReachesSingleDeviceLane() {
+        let fix = BusEngineFixture()
+        fix.settle()
+        let store = fix.host!.store
+        fix.settings.setDeviceBalance(-0.5, for: "spk")
+        #expect(store.lane("spk").balance == -0.5)
+        fix.settings.setDeviceBalance(0, for: "spk")
+        #expect(store.lane("spk").balance == 0)
+    }
+
     @Test("bus lane EQ is the member's group EQ while the group is active")
     func busLaneUsesMemberEQ() {
         let fix = BusEngineFixture()

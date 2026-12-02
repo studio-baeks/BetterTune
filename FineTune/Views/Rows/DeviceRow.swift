@@ -144,7 +144,7 @@ struct DeviceRow: View {
     }
 
     var body: some View {
-        ExpandableGlassRow(isExpanded: isPanelOpen, isFocused: isFocused) {
+        ExpandableGlassRow(isExpanded: isPanelOpen, isFocused: isFocused, usesCardPadding: true) {
             deviceHeader
                 .contentShape(Rectangle())
                 .onTapGesture {

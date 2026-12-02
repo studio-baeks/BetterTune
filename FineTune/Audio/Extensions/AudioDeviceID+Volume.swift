@@ -94,7 +94,7 @@ extension AudioDeviceID {
     /// Sets the scalar volume (0.0 to 1.0) for the device.
     /// Uses VirtualMainVolume via VirtualMainVolume to match system volume slider behavior.
     /// Returns true if successful, false otherwise.
-    func setOutputVolumeScalar(_ volume: Float) -> Bool {
+    nonisolated func setOutputVolumeScalar(_ volume: Float) -> Bool {
         let clampedVolume = Swift.max(0.0, Swift.min(1.0, volume))
 
         var address = AudioObjectPropertyAddress(

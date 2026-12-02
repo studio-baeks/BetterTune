@@ -6,10 +6,14 @@ import SwiftUI
 struct ExpandableGlassRow<Header: View, ExpandedContent: View>: View {
     let isExpanded: Bool
     var isFocused: Bool = false
+    /// Rows with a recessed panel: equal padding on all four sides while open.
+    var usesCardPadding = false
     @ViewBuilder let header: Header
     @ViewBuilder let expandedContent: ExpandedContent
 
     @State private var isHovered = false
+
+    private var cardPadded: Bool { usesCardPadding && isExpanded }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,6 +24,7 @@ struct ExpandableGlassRow<Header: View, ExpandedContent: View>: View {
             // Expandable content - conditional rendering lets SwiftUI calculate natural height
             if isExpanded {
                 expandedContent
+                    .padding(.top, usesCardPadding ? DesignTokens.Dimensions.cardPadding : 0)
                     .transition(
                         .asymmetric(
                             insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .top)),
@@ -28,8 +33,9 @@ struct ExpandableGlassRow<Header: View, ExpandedContent: View>: View {
                     )
             }
         }
-        .padding(.horizontal, DesignTokens.Spacing.sm)
-        .padding(.vertical, 6)
+        .padding(.horizontal, cardPadded ? DesignTokens.Dimensions.cardPadding : DesignTokens.Spacing.sm)
+        // +1: the badge sits 1 pt inside the fill, so the icon is cardPadding from the top edge.
+        .padding(.vertical, cardPadded ? DesignTokens.Dimensions.cardPadding + 1 : 6)
         // Flat at rest, hover reveals hoverSurface (System Settings pattern).
         // An open panel keeps the same fill so the active row reads at a glance.
         // The 1pt vertical inset on the fill keeps adjacent active rows

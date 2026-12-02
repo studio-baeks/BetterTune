@@ -171,8 +171,7 @@ struct DeviceDetailSheet: View {
             Spacer(minLength: DesignTokens.Spacing.sm)
 
             Toggle("", isOn: useSoftwareBinding)
-                .toggleStyle(.switch)
-                .scaleEffect(0.8)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
         }
     }

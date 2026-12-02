@@ -31,8 +31,7 @@ struct UpdatesTab: View {
                         description: "Check for new versions automatically"
                     ) {
                         Toggle("", isOn: automaticallyChecksBinding)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
+                            .toggleStyle(.paperSwitch)
                             .labelsHidden()
                     }
                     SettingsRowDivider()

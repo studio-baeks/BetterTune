@@ -20,6 +20,7 @@ struct AutoEQPicker: View {
     /// When set, the trigger is a labelled field (the unified panel) instead of the wand icon.
     var fieldTitle: String?
     var fieldWidth: CGFloat = 210
+    @Environment(\.isInPanelCard) private var inPanel
 
     @State private var isExpanded = false
     @State private var isButtonHovered = false
@@ -78,10 +79,11 @@ struct AutoEQPicker: View {
         } label: {
             HStack(spacing: DesignTokens.Spacing.xs) {
                 Image(systemName: "wand.and.sparkles")
-                    .font(.system(size: 11))
+                    .font(.system(size: inPanel ? 13 : 11))
                     .foregroundStyle(iconColor)
+                    .frame(width: inPanel ? PanelMenuStyle.iconSize : nil, height: inPanel ? PanelMenuStyle.iconSize : nil)
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(inPanel ? PanelMenuStyle.font : .system(size: 11, weight: .medium))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.down")
@@ -89,8 +91,8 @@ struct AutoEQPicker: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, 4)
-            .frame(width: fieldWidth)
+            .padding(.vertical, inPanel ? 0 : 4)
+            .frame(width: fieldWidth, height: inPanel ? PanelMenuStyle.height : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

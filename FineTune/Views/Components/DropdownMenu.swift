@@ -208,6 +208,7 @@ struct GroupedDropdownMenu<Section: Identifiable & Hashable, Item: Identifiable,
     @State private var isButtonHovered = false
 
     @Environment(\.appearancePreference) private var appearancePreference
+    @Environment(\.isInPanelCard) private var inPanel
 
     // Configuration
     private let itemHeight: CGFloat = 22
@@ -228,7 +229,7 @@ struct GroupedDropdownMenu<Section: Identifiable & Hashable, Item: Identifiable,
         } label: {
             HStack {
                 label(selectedItem)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(inPanel ? PanelMenuStyle.font : .system(size: 11, weight: .medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
@@ -240,8 +241,8 @@ struct GroupedDropdownMenu<Section: Identifiable & Hashable, Item: Identifiable,
                     .animation(.easeInOut(duration: 0.25), value: isExpanded)
             }
             .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, 4)
-            .frame(width: width)
+            .padding(.vertical, inPanel ? 0 : 4)
+            .frame(width: width, height: inPanel ? PanelMenuStyle.height : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

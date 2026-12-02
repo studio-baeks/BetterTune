@@ -36,6 +36,7 @@ struct DeviceEffectsPanel: View {
 
     /// Local copy so slider drags stay smooth; written through to the engine.
     @State private var eq = EQSettings(isEnabled: false)
+    @Environment(\.effectsUI) private var effectsUI
 
     private var settings: SettingsManager { audioEngine.settingsManager }
     private var manager: AutoEQProfileManager { audioEngine.autoEQProfileManager }
@@ -76,11 +77,14 @@ struct DeviceEffectsPanel: View {
     }
 
     var body: some View {
+        // Same order as the app panel: [Correction] / [EQ, bands, Preset] / [Balance].
         PanelCard {
             if device?.allowsAutoEQ ?? true {
-                correctionRow
-                if groupID != nil {
-                    PanelNote(text: "AutoEQ belongs to the device, in and out of the group")
+                PanelGroup {
+                    correctionRow.panelRow()
+                    if groupID != nil {
+                        PanelNote(text: "AutoEQ belongs to the device, in and out of the group")
+                    }
                 }
             }
             EQPanelView(
@@ -102,6 +106,15 @@ struct DeviceEffectsPanel: View {
                 usesPanelGrid: true,
                 panelSwitch: switchBinding
             )
+            if groupID == nil {
+                PanelGroup {
+                    PanelBalanceRow(
+                        value: Binding(
+                            get: { settings.deviceBalance(for: deviceUID) },
+                            set: { settings.setDeviceBalance($0, for: deviceUID) }),
+                        isEnabled: effectsUI?.controlsEnabled ?? true)
+                }
+            }
         }
         .onAppear { eq = readEQ() }
     }

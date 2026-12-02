@@ -344,9 +344,7 @@ struct AutoEQSearchPanel: View {
                 label,
                 isOn: Binding(get: { isOn }, set: { _ in action() })
             )
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .scaleEffect(0.65)
+            .toggleStyle(.paperSwitch)
             .labelsHidden()
         }
         .accessibilityElement(children: .combine)

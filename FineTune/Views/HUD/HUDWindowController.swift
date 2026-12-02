@@ -19,6 +19,9 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     private var hideTask: Task<Void, Never>?
     private var styleAtLastShow: HUDStyle = .tahoe
     private var fadeState = HUDFadeState()
+    /// Frame the panel was last sent to by `show`; nil once a fade-out or a per-app
+    /// presentation may have changed it.
+    private var presentedFrame: NSRect?
 
     /// A new presentation while the panel is still fading out: drop the pending order-out
     /// and bring the alpha back (a zero-length group overrides the in-flight animator).
@@ -50,6 +53,8 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     var isFullscreenProvider: (() -> Bool)?
     private(set) var showCallCount: Int = 0
     private(set) var showDidUpdatePanel: Bool = false
+    /// Re-frames of an already visible panel (a repeat on the same frame adds none).
+    private(set) var reframeCount: Int = 0
 
     init(
         settingsManager: SettingsManager,
@@ -181,9 +186,15 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
         if panel.isVisible {
             cancelPendingFade(panel)
-            panel.setFrame(finalFrame, display: true)
-            panel.orderFrontRegardless()
+            // Repeats land on a visible panel: only a moved or shrunk-by-fade panel is
+            // re-framed, so the grow-in in flight is not cut and the window is not re-ordered.
+            if presentedFrame != finalFrame {
+                reframeCount += 1
+                panel.setFrame(finalFrame, display: true)
+                presentedFrame = finalFrame
+            }
         } else if style == .tahoe && !reduceMotionEnabled() {
+            presentedFrame = finalFrame
             // macOS 27.2: the capsule opens 29 pt narrower and 6 pt shorter and grows down
             // from a top edge that stays put, fading in (Crisp's osd-notes timing).
             let start = NSRect(
@@ -202,6 +213,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                 panel.animator().alphaValue = 1.0
             }
         } else {
+            presentedFrame = finalFrame
             panel.setFrame(finalFrame, display: false)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -281,6 +293,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         }
         showDidUpdatePanel = true
 
+        presentedFrame = nil
         panel.setContentSize(size)
         panel.setFrameOrigin(position(for: .tahoe, size: size))
 
@@ -323,6 +336,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         hideTask = nil
         guard let panel, panel.isVisible else { return }
         let fadeToken = fadeState.beginHide()
+        presentedFrame = nil
         let isGlassCapsule = glassView != nil && panel.contentView === glassView
         let duration = reduceMotionEnabled() ? 0.08 : (isGlassCapsule ? 0.4 : 0.11)
         NSAnimationContext.runAnimationGroup({ ctx in

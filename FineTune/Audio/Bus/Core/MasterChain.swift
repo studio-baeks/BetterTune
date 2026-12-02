@@ -29,6 +29,14 @@ nonisolated final class MasterChain: @unchecked Sendable {
     /// Audio-thread only: false until the first block (or a transplant) has fixed the gain ramp position.
     private var gainPrimed = false
 
+    /// Length of the fade-in after an IO restart (idle resume), in seconds.
+    static let resumeFadeSeconds: Double = 0.006
+    private let resumeFadeFrames: Int
+    /// Set (any thread) while the IO is stopped; the next block starts a fade-in from silence.
+    private let resumeFadeRequest = Atomic<Bool>(false)
+    /// Audio-thread only: frames of the fade-in already played, `resumeFadeFrames` when none runs.
+    private var resumeFadeDone: Int
+
     init(sampleRate: Double, maxFrames: Int = 4096, state: MasterDSPState = MasterDSPState()) {
         self.sampleRate = sampleRate
         self.maxFrames = max(1, maxFrames)
@@ -38,6 +46,8 @@ nonisolated final class MasterChain: @unchecked Sendable {
         rampCoefficient = 1 - expf(-1 / (Float(max(sampleRate, 1)) * Self.rampSeconds))
         targetGain = initial.targetGain
         currentGain = initial.targetGain
+        resumeFadeFrames = max(1, Int(Self.resumeFadeSeconds * max(sampleRate, 1)))
+        resumeFadeDone = resumeFadeFrames
         withUnsafePointer(to: initial.eq) { eq.adopt($0) }
         leveler.configure(initial.leveler)
     }
@@ -61,6 +71,12 @@ nonisolated final class MasterChain: @unchecked Sendable {
     }
 
     var gate: Float { Float(bitPattern: gateBits.load(ordering: .relaxed)) }
+
+    /// The IO stopped (idle suspension): the next block that renders fades in from silence over
+    /// `resumeFadeSeconds`. Without it the first block steps from the stopped device's zeros
+    /// straight to whatever sample the app is on, a click on every wake. Call while IO is
+    /// stopped (or at least before it restarts); safe from any thread.
+    func requestResumeFade() { resumeFadeRequest.store(true, ordering: .releasing) }
 
     func setAUChain(_ chain: AUChain?) {
         if let old = chainOwner { retiredChains.append(old) }
@@ -95,6 +111,22 @@ nonisolated final class MasterChain: @unchecked Sendable {
             // A generation that starts gated must start silent, not ramp down from unity.
             gainPrimed = true
             currentGain = target
+        }
+        if resumeFadeRequest.load(ordering: .relaxed), resumeFadeRequest.exchange(false, ordering: .acquiring) {
+            resumeFadeDone = 0
+        }
+        if resumeFadeDone < resumeFadeFrames {
+            // Smoothstep from silence, per sample, ahead of the gain ramp and every filter.
+            let total = Float(resumeFadeFrames)
+            var i = 0
+            while i < n && resumeFadeDone < resumeFadeFrames {
+                let x = Float(resumeFadeDone) / total
+                let g = x * x * (3 - 2 * x)
+                mix[2 * i] *= g
+                mix[2 * i + 1] *= g
+                resumeFadeDone += 1
+                i += 1
+            }
         }
         var gain = currentGain
         if gain == target {

@@ -396,6 +396,21 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         }
     }
 
+    /// Hardware volume writes, off the main thread (last value wins per device).
+    @ObservationIgnored private lazy var hardwareWriter = HardwareVolumeWriter(
+        write: { deviceID, volume in deviceID.setOutputVolumeScalar(volume) },
+        onIdle: { [weak self] deviceID, failed in
+            MainActor.assumeIsolated { self?.hardwareWritesIdle(deviceID, failed: failed) }
+        }
+    )
+
+    /// Every queued write of `deviceID` is done: take over what the HAL really holds, which
+    /// also covers a failed write and an outside change that arrived meanwhile.
+    private func hardwareWritesIdle(_ deviceID: AudioDeviceID, failed: Bool) {
+        if failed { logger.warning("Failed to set volume on device \(deviceID)") }
+        handleVolumeChanged(for: deviceID)
+    }
+
     /// Sets the volume for a specific device
     func setVolume(for deviceID: AudioDeviceID, to volume: Float) {
         guard deviceID.isValid else {
@@ -407,15 +422,14 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         let clamped = Self.storedVolume(volume, tier: backend)
         switch backend {
         case .hardware:
-            let success = deviceID.setOutputVolumeScalar(clamped)
-            if success {
-                volumes[deviceID] = clamped
-                // The HAL echo is deduped against this stored value, so notify here.
-                onVolumeChanged?(deviceID, clamped)
-                syncEmulatedMute(for: deviceID, volume: clamped)
-            } else {
-                logger.warning("Failed to set volume on device \(deviceID)")
-            }
+            // The HAL write blocks for ms (a USB DAC: 15 ms median, 146 ms worst), so it runs
+            // on the writer's queue and the cache moves first; a failed write is re-read
+            // when the device goes idle.
+            volumes[deviceID] = clamped
+            hardwareWriter.enqueue(deviceID, clamped)
+            // The HAL echo is deduped against this stored value, so notify here.
+            onVolumeChanged?(deviceID, clamped)
+            syncEmulatedMute(for: deviceID, volume: clamped)
 
         case .ddc:
             #if !APP_STORE
@@ -479,10 +493,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
                 if current > 0 {
                     settingsManager.setSoftwareDeviceSavedVolume(for: deviceUID, to: current)
                 }
-                guard deviceID.setOutputVolumeScalar(0) else {
-                    logger.warning("Failed to emulate mute on device \(deviceID)")
-                    return
-                }
+                hardwareWriter.enqueue(deviceID, 0)
                 volumes[deviceID] = 0
                 muteStates[deviceID] = true
                 onVolumeChanged?(deviceID, 0)
@@ -491,10 +502,7 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
                 let current = volumes[deviceID] ?? clampedVolume(deviceID.readOutputVolumeScalar())
                 if current == 0 {
                     let restored = settingsManager.getSoftwareDeviceSavedVolume(for: deviceUID) ?? 0.5
-                    guard deviceID.setOutputVolumeScalar(restored) else {
-                        logger.warning("Failed to emulate unmute on device \(deviceID)")
-                        return
-                    }
+                    hardwareWriter.enqueue(deviceID, restored)
                     volumes[deviceID] = restored
                     onVolumeChanged?(deviceID, restored)
                 }
@@ -978,6 +986,8 @@ final class DeviceVolumeMonitor: DeviceVolumeProviding {
         guard deviceID.isValid else { return }
 
         if outputVolumeBackend(for: deviceID) == .software { return }
+        // A write is queued or running: the HAL still reports an older value than the cache.
+        if hardwareWriter.isBusy(deviceID) { return }
 
         #if !APP_STORE
         // DDC-backed devices don't have real CoreAudio volume changes;

@@ -51,8 +51,7 @@ struct MasterEQPanel: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Toggle("", isOn: $masterEQ.isEnabled)
-                .toggleStyle(.switch)
-                .scaleEffect(0.7)
+                .toggleStyle(.paperSwitch)
                 .labelsHidden()
                 .onChange(of: masterEQ.isEnabled) { _, _ in audioEngine.setMasterEQ(masterEQ) }
         }
