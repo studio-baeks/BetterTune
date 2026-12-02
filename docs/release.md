@@ -108,5 +108,5 @@ Keep the whole `~/Personal/BetterTune Keys` folder in a second place (an encrypt
 | --- | --- |
 | `scripts/release.sh` | The pipeline |
 | `appcast.xml` | Sparkle feed, updated by the script |
-| `ExportOptions.plist` | Unused today; kept for a future Developer ID account |
+| `scripts/ExportOptions.plist` | Unused today; kept for a future Developer ID account |
 | `FineTune/Info.plist` | `SUFeedURL`, `SUPublicEDKey` |

@@ -2,7 +2,7 @@
 
 Target: M2 MacBook Air, macOS 27.2.1 (26B131), Xcode 27.2. Research date 2026-11-30.
 Conventions: **[V-hdr]** read in the local SDK headers, **[V-local]** measured on this Mac, **[V-src]** from a cited source, **[UNVERIFIED]** inference or needs a test on the real hardware (jack plugged in, UMC202HD attached).
-Local probes live in `tools/probe/` (`probe.swift`, `bench.swift`). They only read device properties and run DSP on synthetic buffers. No tap was created, so no TCC prompt was triggered.
+Local probes live in `scripts/probe/` (`probe.swift`, `bench.swift`). They only read device properties and run DSP on synthetic buffers. No tap was created, so no TCC prompt was triggered.
 
 ---
 

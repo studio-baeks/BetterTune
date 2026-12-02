@@ -564,7 +564,7 @@ FineTune의 키(`docs/research/finetune-features.md` §16)를 그대로 쓰고, 
 
 | 번호 | 확인할 것 | 방법 | 합격 기준 | 실패하면 |
 |---|---|---|---|---|
-| T1 | 단자와 내장 스피커 동시 출력 | 단자에 꽂고 `swift tools/probe/probe.swift`로 기기 두 개를 확인한 뒤, Audio MIDI 설정의 다중 출력 기기(스피커 + 단자)로 재생 | 두 곳에서 모두 소리가 남 | B2 |
+| T1 | 단자와 내장 스피커 동시 출력 | 단자에 꽂고 `swift scripts/probe/probe.swift`로 기기 두 개를 확인한 뒤, Audio MIDI 설정의 다중 출력 기기(스피커 + 단자)로 재생 | 두 곳에서 모두 소리가 남 | B2 |
 | T2 | non-stacked 그룹 aggregate | 기기 지정 tap + [스피커, 단자] aggregate에서 ch 1–2와 ch 3–4에 서로 다른 음을 냄 | 기기마다 다른 음이 남 | B1 |
 | T3 | 그룹 경로 추가 지연 | 루프백(출력 → 입력)으로 클릭 도착 시각을 tap 경유와 직접 출력으로 비교, 버퍼 128/256/512 | IO 주기 1회 + 1 ms 이하 | 버퍼 기본값 조정, 원인 분석 |
 | T4 | tap 여러 개와 실행 중 변경 | 한 aggregate에 앱별 tap과 나머지 tap을 넣고, 재생 중에 앱 tap 추가·제거와 제외 목록 변경 | 끊김 20 ms 이하 | 변경 때 aggregate 재구성 + 페이드 |
@@ -611,7 +611,7 @@ FineTune의 키(`docs/research/finetune-features.md` §16)를 그대로 쓰고, 
 - Apple 개발자 포럼 825780(tap이 0만 보내는 현상), 806799(멀티채널 tap 레벨), 832345(드라이버 대신 tap 권장)
 - Rogue Amoeba, "Apple's Newest Macs Include Better Built-In Audio Devices"(2018, 내장 스피커와 단자가 별개 기기): https://weblog.rogueamoeba.com/2018/11/09/apples-newest-macs-include-better-built-in-audio-devices/
 - RTINGS, 블루투스 지연 측정: https://www.rtings.com/headphones/learn/research/latency
-- 이 맥에서 만든 도구: `tools/probe/probe.swift`(기기 지연·clock 도메인 읽기), `tools/probe/bench.swift`(DSP 비용 측정)
+- 이 맥에서 만든 도구: `scripts/probe/probe.swift`(기기 지연·clock 도메인 읽기), `scripts/probe/bench.swift`(DSP 비용 측정)
 
 ---
 

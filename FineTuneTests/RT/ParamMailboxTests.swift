@@ -36,8 +36,12 @@ nonisolated struct ParamMailboxTests {
     func commandRoundTrip() throws {
         let box = try #require(ParamMailbox())
         defer { box.destroy() }
-        let records = (0..<20).map {
-            MailboxRecord(kind: UInt32($0), tag: UInt32($0 * 3), a: UInt64($0) << 40, b: .max, c: MailboxRecord.bits(Float($0) + 0.5))
+        // Spelled out step by step: Xcode 26.6's type checker gives up on the one-line form.
+        let records: [MailboxRecord] = (0..<20).map { (i: Int) -> MailboxRecord in
+            let n = UInt32(i)
+            let a: UInt64 = UInt64(i) << 40
+            let c = MailboxRecord.bits(Float(i) + 0.5)
+            return MailboxRecord(kind: n, tag: n * 3, a: a, b: .max, c: c)
         }
         for r in records { #expect(box.postCommand(r)) }
         var got: [MailboxRecord] = []

@@ -164,7 +164,7 @@ Note that the Mac's built-in speakers add about 23 ms of their own delay. For mo
 
 ## URL schemes
 
-Automate BetterTune from Terminal, Shortcuts, Raycast or scripts with `bettertune://` links: volume, mute, per-app routing, output groups, per-device delay, master volume and performance mode. See [guide/url-schemes.md](guide/url-schemes.md).
+Automate BetterTune from Terminal, Shortcuts, Raycast or scripts with `bettertune://` links: volume, mute, per-app routing, output groups, per-device delay, master volume and performance mode. See [docs/guide/url-schemes.md](docs/guide/url-schemes.md).
 
 ```bash
 open "bettertune://set-output?group=Desk"
@@ -173,9 +173,9 @@ open "bettertune://performance-mode?on=true"
 
 ## More guides
 
-- [AutoEQ and headphone correction](guide/autoeq.md)
-- [URL schemes](guide/url-schemes.md)
-- [Troubleshooting](guide/troubleshooting.md)
+- [AutoEQ and headphone correction](docs/guide/autoeq.md)
+- [URL schemes](docs/guide/url-schemes.md)
+- [Troubleshooting](docs/guide/troubleshooting.md)
 - [Feature specification](docs/spec.md) (Korean)
 - [Release process](docs/release.md)
 
