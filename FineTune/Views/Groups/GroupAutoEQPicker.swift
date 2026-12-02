@@ -5,6 +5,7 @@
 import SwiftUI
 
 struct GroupAutoEQPicker: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
     let group: OutputGroup
     var importError: String?
@@ -23,14 +24,14 @@ struct GroupAutoEQPicker: View {
     private func device(_ uid: String) -> AudioDevice? { audioEngine.deviceMonitor.device(for: uid) }
 
     private func name(_ uid: String) -> String {
-        device(uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
+        device(uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? l10n("Disconnected device", locale)
     }
 
     private func profileName(_ uid: String) -> String? {
         guard let selection = audioEngine.getAutoEQSelection(for: uid) else { return nil }
         let base = manager.profile(for: selection.profileID)?.name ?? manager.catalogEntry(for: selection.profileID)?.name
         guard let base else { return nil }
-        return selection.isEnabled ? base : String(localized: "\(base) (off)")
+        return selection.isEnabled ? base : l10n("\(base) (off)", locale)
     }
 
     private var anyActive: Bool {
@@ -120,7 +121,7 @@ struct GroupAutoEQPicker: View {
                     Text(name(uid))
                         .font(DesignTokens.Typography.pickerText)
                         .lineLimit(1)
-                    Text(connected ? (profile ?? String(localized: "No profile")) : String(localized: "Not connected"))
+                    Text(connected ? (profile ?? l10n("No profile", locale)) : l10n("Not connected", locale))
                         .font(DesignTokens.Typography.rowSubtitle)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
                         .lineLimit(1)

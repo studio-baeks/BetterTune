@@ -51,7 +51,7 @@ struct DeviceLatencyTests {
         let text = PathLatency.tooltip(for: [
             (name: "Speakers", path: PathLatency(ioMs: 2.7, delayMs: 0, reportedMs: 23.1)),
             (name: "Headphones", path: PathLatency(ioMs: 2.7, delayMs: 5, reportedMs: 12)),
-        ])
+        ], locale: enLocale)
         #expect(text.contains("Speakers: 25.8 ms"))
         #expect(text.contains("Headphones: 19.7 ms"))
         #expect(text.contains("Spread: 6.1 ms"))
@@ -60,8 +60,8 @@ struct DeviceLatencyTests {
 
     @Test("a single member has no spread line, and an empty list says so")
     func tooltipEdges() {
-        let single = PathLatency.tooltip(for: [(name: "Only", path: PathLatency(ioMs: 1, delayMs: 0, reportedMs: 1))])
+        let single = PathLatency.tooltip(for: [(name: "Only", path: PathLatency(ioMs: 1, delayMs: 0, reportedMs: 1))], locale: enLocale)
         #expect(!single.contains("Spread"))
-        #expect(PathLatency.tooltip(for: []) == "No connected devices")
+        #expect(PathLatency.tooltip(for: [], locale: enLocale) == "No connected devices")
     }
 }

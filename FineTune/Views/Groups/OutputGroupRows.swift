@@ -39,6 +39,7 @@ struct GroupEditorHost: View {
 }
 
 struct OutputGroupRows: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
     /// Renders only this group (the popup interleaves groups with devices); nil shows all.
     var onlyGroupID: UUID?
@@ -106,8 +107,8 @@ struct OutputGroupRows: View {
             isFocused: focusedGroupID == group.id,
             // A group's volume is its members' shared hardware volume, shown on the app
             // slider scale like the master it replaces.
-            masterVolume: VolumeMapping.sliderToGain(VolumeMapping.sliderFraction(forSystemGain: audioEngine.groupVolume, tier: audioEngine.groupVolumeBackend)),
-            isMasterMuted: audioEngine.isGroupMuted,
+            masterVolume: VolumeMapping.sliderToGain(VolumeMapping.sliderFraction(forSystemGain: audioEngine.groupVolume(for: group), tier: audioEngine.groupVolumeBackend(for: group))),
+            isMasterMuted: audioEngine.isGroupMuted(for: group),
             tooltip: pathTooltip(for: group),
             getLevel: { audioEngine.outputLevel(forGroup: group) },
             isPopupVisible: isPopupVisible,
@@ -135,13 +136,16 @@ struct OutputGroupRows: View {
         let ioMs = ioMsByGroup[group.id] ?? 0
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: DesignTokens.Dimensions.cardStackGap) {
+            PanelCard {
+                GroupBaseDeviceRow(audioEngine: audioEngine, group: group)
+            }
             ForEach(Array(group.members.enumerated()), id: \.element.id) { index, member in
                 let device = audioEngine.deviceMonitor.device(for: member.deviceUID)
                 let report = latencyByUID[member.deviceUID]
                 let eqKey = "\(group.id)|\(member.deviceUID)"
                 GroupMemberRow(
                     member: member,
-                    name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? String(localized: "Disconnected device"),
+                    name: device?.name ?? (audioEngine.deviceDisplayName(for: member.deviceUID) ?? GroupDeviceNames.name(for: member.deviceUID)) ?? l10n("Disconnected device", locale),
                     icon: device.flatMap { d in
                         DeviceIconResolver.displayIcon(
                             overrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: d.uid),
@@ -204,7 +208,7 @@ struct OutputGroupRows: View {
                     GroupActionLink(title: "Auto align", symbol: "wand.and.stars") {
                         audioEngine.autoAlignOutputGroup(group.id)
                     }
-                    .help("Set delays from the latency each device reports")
+                    .help("Sets delays from each device's reported latency. It is a starting point: reported latency is often off, especially over Bluetooth. Finish by ear with the alignment test.")
                 }
             }
             .padding(.horizontal, DesignTokens.Dimensions.cardPadding)
@@ -216,11 +220,11 @@ struct OutputGroupRows: View {
     // MARK: Text
 
     private func displayName(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? l10n("Disconnected device", locale)
     }
 
     private func summary(for group: OutputGroup) -> String {
-        GroupSummary.members(names: group.memberUIDs.map(displayName(for:)))
+        GroupSummary.members(names: group.memberUIDs.map(displayName(for:)), locale: locale)
     }
 
     private func unavailableReason(for group: OutputGroup) -> String? {
@@ -229,7 +233,7 @@ struct OutputGroupRows: View {
         let missing = group.members
             .filter { $0.isRequired && audioEngine.deviceMonitor.device(for: $0.deviceUID) == nil }
             .map { displayName(for: $0.deviceUID) }
-        return GroupSummary.unavailableReason(connectedCount: connected.count, missing: missing)
+        return GroupSummary.unavailableReason(connectedCount: connected.count, missing: missing, locale: locale)
     }
 
     /// IN-2: when each member's sound arrives, shown as the group row's tooltip.
@@ -240,7 +244,7 @@ struct OutputGroupRows: View {
             return (displayName(for: member.deviceUID),
                     PathLatency(ioMs: ioMs, delayMs: member.delayMs, reportedMs: report.totalMs))
         }
-        return PathLatency.tooltip(for: entries)
+        return PathLatency.tooltip(for: entries, locale: locale)
     }
 
     // MARK: Data
@@ -462,6 +466,7 @@ struct GroupsHint: View {
 /// solo and the EQ button on the header line; delay and trim on the panel grid below; the
 /// member's unified EQ panel under them while it is open.
 struct GroupMemberRow<EQPanel: View>: View {
+    @Environment(\.locale) private var locale
     let member: GroupMember
     let name: String
     let icon: NSImage?
@@ -483,20 +488,20 @@ struct GroupMemberRow<EQPanel: View>: View {
 
     private var subtitle: String {
         var parts: [String] = []
-        parts.append(isConnected ? String(localized: "Connected") : String(localized: "Not connected"))
-        if isClock { parts.append(String(localized: "Clock")) }
-        if !member.isRequired { parts.append(String(localized: "Optional")) }
+        parts.append(isConnected ? l10n("Connected", locale) : l10n("Not connected", locale))
+        if isClock { parts.append(l10n("Clock", locale)) }
+        if !member.isRequired { parts.append(l10n("Optional", locale)) }
         return parts.joined(separator: " \u{00B7} ")
     }
 
     private var latencyHelp: String {
-        guard let latency else { return String(localized: "Reported latency unavailable") }
+        guard let latency else { return l10n("Reported latency unavailable", locale) }
         var lines = [
-            String(localized: "Reported by the device: \(Self.ms(latency.totalMs)) ms"),
-            String(localized: "Device \(Self.ms(latency.deviceMs)) + safety offset \(Self.ms(latency.safetyOffsetMs)) + stream \(Self.ms(latency.streamMs))")
+            l10n("Reported by the device: \(Self.ms(latency.totalMs)) ms", locale),
+            l10n("Device \(Self.ms(latency.deviceMs)) + safety offset \(Self.ms(latency.safetyOffsetMs)) + stream \(Self.ms(latency.streamMs))", locale)
         ]
         if let path {
-            lines.append(String(localized: "Total arrival: \(Self.ms(path.totalMs)) ms (buffer \(Self.ms(path.ioMs)) + delay \(Self.ms(path.delayMs)) + device \(Self.ms(path.reportedMs)))"))
+            lines.append(l10n("Total arrival: \(Self.ms(path.totalMs)) ms (buffer \(Self.ms(path.ioMs)) + delay \(Self.ms(path.delayMs)) + device \(Self.ms(path.reportedMs)))", locale))
         }
         return lines.joined(separator: "\n")
     }
@@ -548,7 +553,7 @@ struct GroupMemberRow<EQPanel: View>: View {
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .lineLimit(1)
                     .help(latencyHelp)
-                    .accessibilityLabel(latency.map { String(localized: "\(subtitle). Reported latency \(Self.ms($0.totalMs)) milliseconds") } ?? subtitle)
+                    .accessibilityLabel(latency.map { l10n("\(subtitle). Reported latency \(Self.ms($0.totalMs)) milliseconds", locale) } ?? subtitle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(isConnected ? 1 : 0.6)

@@ -8,12 +8,12 @@ nonisolated enum MetronomeSubdivision: Int, Codable, CaseIterable, Sendable {
     /// Clicks per beat.
     var ticksPerBeat: Int { rawValue }
 
-    var displayName: String {
+    func displayName(_ locale: Locale) -> String {
         switch self {
-        case .none: String(localized: "Quarter notes")
-        case .eighths: String(localized: "8th notes")
-        case .triplets: String(localized: "Triplets")
-        case .sixteenths: String(localized: "16th notes")
+        case .none: l10n("Quarter notes", locale)
+        case .eighths: l10n("8th notes", locale)
+        case .triplets: l10n("Triplets", locale)
+        case .sixteenths: l10n("16th notes", locale)
         }
     }
 }
@@ -21,11 +21,11 @@ nonisolated enum MetronomeSubdivision: Int, Codable, CaseIterable, Sendable {
 nonisolated enum MetronomeSound: Int, Codable, CaseIterable, Sendable {
     case click = 0, wood, beep
 
-    var displayName: String {
+    func displayName(_ locale: Locale) -> String {
         switch self {
-        case .click: String(localized: "Click")
-        case .wood: String(localized: "Wood")
-        case .beep: String(localized: "Beep")
+        case .click: l10n("Click", locale)
+        case .wood: l10n("Wood", locale)
+        case .beep: l10n("Beep", locale)
         }
     }
 }

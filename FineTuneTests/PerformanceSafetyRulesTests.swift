@@ -145,21 +145,21 @@ struct DirectAppListCoordinatorTests {
 
 @Suite("Auto-direct policy (PS-4)")
 struct AutoDirectPolicyTests {
-    @Test("Held direct while input runs or during the re-tap debounce")
+    @Test("Held direct while input runs or during the re-tap debounce, in performance mode")
     func held() {
-        #expect(AutoDirectPolicy.isHeldDirect(enabled: true, pid: 5, ownPID: 1, inputPIDs: [5], debouncingPIDs: []))
-        #expect(AutoDirectPolicy.isHeldDirect(enabled: true, pid: 5, ownPID: 1, inputPIDs: [], debouncingPIDs: [5]))
-        #expect(!AutoDirectPolicy.isHeldDirect(enabled: true, pid: 5, ownPID: 1, inputPIDs: [6], debouncingPIDs: [7]))
+        #expect(AutoDirectPolicy.isHeldDirect(performanceActive: true, pid: 5, ownPID: 1, inputPIDs: [5], debouncingPIDs: []))
+        #expect(AutoDirectPolicy.isHeldDirect(performanceActive: true, pid: 5, ownPID: 1, inputPIDs: [], debouncingPIDs: [5]))
+        #expect(!AutoDirectPolicy.isHeldDirect(performanceActive: true, pid: 5, ownPID: 1, inputPIDs: [6], debouncingPIDs: [7]))
     }
 
-    @Test("Disabled setting never holds an app")
-    func disabled() {
-        #expect(!AutoDirectPolicy.isHeldDirect(enabled: false, pid: 5, ownPID: 1, inputPIDs: [5], debouncingPIDs: [5]))
+    @Test("Outside performance mode nothing is held")
+    func inactive() {
+        #expect(!AutoDirectPolicy.isHeldDirect(performanceActive: false, pid: 5, ownPID: 1, inputPIDs: [5], debouncingPIDs: [5]))
     }
 
     @Test("BetterTune itself is never held")
     func excludesSelf() {
-        #expect(!AutoDirectPolicy.isHeldDirect(enabled: true, pid: 1, ownPID: 1, inputPIDs: [1], debouncingPIDs: [1]))
+        #expect(!AutoDirectPolicy.isHeldDirect(performanceActive: true, pid: 1, ownPID: 1, inputPIDs: [1], debouncingPIDs: [1]))
     }
 
     @Test("Diff separates started and stopped PIDs")
@@ -169,6 +169,40 @@ struct AutoDirectPolicyTests {
         #expect(change.stopped == [1])
         let none = AutoDirectPolicy.diff(old: [1], new: [1])
         #expect(none.started.isEmpty && none.stopped.isEmpty)
+    }
+
+    @Test("Held direct: performance mode x input x per-app exception")
+    func sendToGroupsMatrix() {
+        for perf in [true, false] {
+            for input in [true, false] {
+                for override in [true, false] {
+                    let held = AutoDirectPolicy.isHeldDirect(
+                        performanceActive: perf, pid: 5, ownPID: 1,
+                        inputPIDs: input ? [5] : [], debouncingPIDs: [], sendToGroups: override)
+                    #expect(held == (perf && input && !override), "perf=\(perf) input=\(input) override=\(override)")
+                }
+            }
+        }
+    }
+
+    @Test("Exception also skips the re-tap debounce hold")
+    func overrideSkipsDebounce() {
+        #expect(!AutoDirectPolicy.isHeldDirect(performanceActive: true, pid: 5, ownPID: 1, inputPIDs: [], debouncingPIDs: [5], sendToGroups: true))
+    }
+
+    @Test("Built-in rule x override x performance mode decides auto-ignore")
+    func ruleOverrideMatrix() {
+        let rules = DirectAppRules.default
+        for matched in [true, false] {
+            for override in [true, false] {
+                for perf in [true, false] {
+                    let r = rules.shouldAutoIgnore(
+                        bundleID: matched ? "com.ikmultimedia.AmpliTube5" : "com.test.player",
+                        isIgnored: false, isOptedOut: false, sendToGroups: override, performanceActive: perf)
+                    #expect(r == (matched && (!override || perf)), "matched=\(matched) override=\(override) perf=\(perf)")
+                }
+            }
+        }
     }
 
     @Test("Re-tap delay is the specified 2 seconds")

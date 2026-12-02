@@ -28,6 +28,7 @@ extension AudioEngine {
 /// With a `groupID` the preset and bands are that member's group EQ (used only while the
 /// group plays); the AutoEQ correction is always the device's own.
 struct DeviceEffectsPanel: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
     let deviceUID: String
     var groupID: UUID?
@@ -46,10 +47,10 @@ struct DeviceEffectsPanel: View {
     private var isOn: Bool { eq.isEnabled || selection?.isEnabled == true }
 
     private var correctionName: String {
-        guard let selection else { return String(localized: "None") }
+        guard let selection else { return l10n("None", locale) }
         return manager.profile(for: selection.profileID)?.name
             ?? manager.catalogEntry(for: selection.profileID)?.name
-            ?? String(localized: "None")
+            ?? l10n("None", locale)
     }
 
     private func readEQ() -> EQSettings {

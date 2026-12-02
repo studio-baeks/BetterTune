@@ -6,6 +6,7 @@ import AppKit
 /// immediately via `onSelect` and the popover stays open for further browsing;
 /// `onSelect(nil)` restores the automatic icon.
 struct DeviceIconPicker: View {
+    @Environment(\.locale) private var locale
     let device: AudioDevice
     let isInputDevice: Bool
     let currentOverride: String?
@@ -28,9 +29,9 @@ struct DeviceIconPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
                     if trimmedQuery.isEmpty {
-                        gridSection(title: String(localized: "Suggested"), symbols: suggestedSymbols, highlighted: highlighted)
+                        gridSection(title: l10n("Suggested", locale), symbols: suggestedSymbols, highlighted: highlighted)
                         ForEach(DeviceIconCatalog.categories) { category in
-                            gridSection(title: category.name, symbols: category.entries.map(\.symbol), highlighted: highlighted)
+                            gridSection(title: l10n(category.name, locale), symbols: category.entries.map(\.symbol), highlighted: highlighted)
                         }
                     } else {
                         searchResults(highlighted: highlighted)

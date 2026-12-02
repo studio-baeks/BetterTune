@@ -16,16 +16,16 @@ enum ShortcutAction: String, CaseIterable, Codable, Sendable {
     case togglePerformanceMode
     case toggleMetronome
 
-    var displayName: String {
+    func displayName(_ locale: Locale) -> String {
         switch self {
-        case .togglePopup: String(localized: "Toggle BetterTune Popup")
-        case .targetAppVolumeUp: String(localized: "App Volume Up")
-        case .targetAppVolumeDown: String(localized: "App Volume Down")
-        case .targetAppMuteToggle: String(localized: "App Mute")
-        case .toggleOutputGroup: String(localized: "Toggle Output Group")
-        case .nextOutputGroup: String(localized: "Next Output Group")
-        case .togglePerformanceMode: String(localized: "Toggle Performance Mode")
-        case .toggleMetronome: String(localized: "Toggle Metronome")
+        case .togglePopup: l10n("Toggle BetterTune Popup", locale)
+        case .targetAppVolumeUp: l10n("App Volume Up", locale)
+        case .targetAppVolumeDown: l10n("App Volume Down", locale)
+        case .targetAppMuteToggle: l10n("App Mute", locale)
+        case .toggleOutputGroup: l10n("Toggle Output Group", locale)
+        case .nextOutputGroup: l10n("Next Output Group", locale)
+        case .togglePerformanceMode: l10n("Toggle Performance Mode", locale)
+        case .toggleMetronome: l10n("Toggle Metronome", locale)
         }
     }
 

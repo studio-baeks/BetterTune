@@ -8,6 +8,7 @@ import SwiftUI
 /// - Slightly dimmed appearance to indicate inactive state
 /// - All settings (volume/mute/EQ/device) work normally and are persisted
 struct InactiveAppRow: View {
+    @Environment(\.locale) private var locale
     let appInfo: PinnedAppInfo
     let icon: NSImage
     let volume: Float  // Linear gain 0-1 (boost applied separately)
@@ -116,7 +117,7 @@ struct InactiveAppRow: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                    .boostBadge(boost)
+                    .boostBadge(boost, pinned: true)
                     .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
@@ -133,7 +134,8 @@ struct InactiveAppRow: View {
                         selectedDeviceUID: selectedDeviceUID ?? defaultDeviceUID ?? "",
                         selectedDeviceUIDs: selectedDeviceUIDs,
                         isFollowingDefault: isFollowingDefault,
-                        mode: deviceSelectionMode
+                        mode: deviceSelectionMode,
+                        locale: locale
                     ) {
                         Text(subtitle)
                             .font(.system(size: 9))

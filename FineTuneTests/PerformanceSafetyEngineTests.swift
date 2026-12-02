@@ -260,13 +260,29 @@ struct EngineDirectListTests {
 
 // MARK: - Auto-direct
 
-@Suite("Engine: auto-direct input apps (PS-4)")
+@Suite("Engine: input apps in performance mode (PS-4)")
 @MainActor
 struct EngineAutoDirectTests {
-    @Test("Input starting tears the tap down at once")
+    @Test("Outside performance mode a recording app is tapped like any other")
+    func recorderTappedOutsidePerformance() {
+        let rig = makeRig()
+        rig.processes.inputRunningPIDs = [700]
+        rig.processes.setApps([rig.recorder])
+        #expect(rig.log.live(forPID: 700).count == 1)
+        rig.processes.setInput([700])
+        rig.processes.setInput([])
+        rig.processes.setInput([700])
+        #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(rig.engine.isUsingInput(rig.recorder))
+        #expect(!rig.engine.isAutoDirect(rig.recorder))
+        #expect(AppStatusNote.resolve(for: rig.recorder, engine: rig.engine, locale: Locale(identifier: "en")) == nil)
+    }
+
+    @Test("Input starting tears the tap down at once in performance mode")
     func inputStartReleasesTap() {
         let rig = makeRig()
         rig.processes.setApps([rig.recorder])
+        rig.engine.setPerformanceMode(true)
         #expect(rig.log.live(forPID: 700).count == 1)
 
         rig.processes.setInput([700])
@@ -276,9 +292,10 @@ struct EngineAutoDirectTests {
         #expect(rig.engine.isAutoDirect(rig.recorder))
     }
 
-    @Test("An app that appears while already capturing input is never tapped")
+    @Test("An app that appears while already capturing input is never tapped in performance mode")
     func appearsWithInputRunning() {
         let rig = makeRig()
+        rig.engine.setPerformanceMode(true)
         rig.processes.inputRunningPIDs = [700]
         rig.processes.setApps([rig.recorder, rig.player])
 
@@ -290,6 +307,7 @@ struct EngineAutoDirectTests {
     func retapAfterDebounce() async {
         let rig = makeRig()
         rig.engine.autoDirectRetapDelay = 0.15
+        rig.engine.setPerformanceMode(true)
         rig.processes.setApps([rig.recorder])
         rig.processes.setInput([700])
         rig.processes.setInput([])
@@ -308,6 +326,7 @@ struct EngineAutoDirectTests {
     func inputResumesDuringDebounce() async {
         let rig = makeRig()
         rig.engine.autoDirectRetapDelay = 0.15
+        rig.engine.setPerformanceMode(true)
         rig.processes.setApps([rig.recorder])
         rig.processes.setInput([700])
         rig.processes.setInput([])
@@ -322,46 +341,190 @@ struct EngineAutoDirectTests {
     @Test("Other apps keep their taps while one app captures input")
     func otherAppsUnaffected() {
         let rig = makeRig()
+        rig.engine.setPerformanceMode(true)
         rig.processes.setApps([rig.recorder, rig.player])
         rig.processes.setInput([700])
         #expect(rig.log.live(forPID: 600).count == 1)
         #expect(!rig.engine.isAutoDirect(rig.player))
     }
 
-    @Test("With the setting off, input apps are tapped like any other")
-    func settingOff() {
+    @Test("Entering and leaving performance mode releases and re-taps the input app live, others untouched")
+    func enterLeaveLive() {
         let rig = makeRig()
-        var s = rig.settings.appSettings
-        s.autoDirectInputApps = false
-        rig.settings.updateAppSettings(s)
-        rig.processes.inputRunningPIDs = [700]
-        rig.processes.setApps([rig.recorder])
-
-        #expect(rig.log.live(forPID: 700).count == 1)
+        rig.processes.setApps([rig.recorder, rig.player])
         rig.processes.setInput([700])
         #expect(rig.log.live(forPID: 700).count == 1)
-        #expect(!rig.engine.isAutoDirect(rig.recorder))
+        let player = rig.log.live(forPID: 600)[0]
+
+        rig.engine.setPerformanceMode(true)
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(player.invalidations == 0)
+
+        rig.engine.setPerformanceMode(false)
+        #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(player.invalidations == 0)
+        #expect(rig.log.live(forPID: 600).count == 1)
     }
 
-    @Test("Turning the setting on releases apps that already capture input; off taps them again")
-    func settingToggled() {
+    @Test("Exception: the app stays tapped while recording in performance mode, others keep their taps")
+    func sendToGroupsOverride() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.recorder, rig.player])
+        rig.processes.setInput([700])
+        rig.engine.setPerformanceMode(true)
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        let playerTaps = rig.log.live(forPID: 600)
+        #expect(rig.engine.offersSendToGroupsOverride(rig.recorder))
+
+        rig.engine.setSendsToGroupsWhileInput(true, for: rig.recorder)
+        #expect(!rig.engine.isAutoDirect(rig.recorder))
+        #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(rig.log.live(forPID: 600).count == playerTaps.count, "other apps are not restarted")
+        #expect(rig.engine.offersSendToGroupsOverride(rig.recorder), "stays offered so it can be turned off")
+
+        rig.engine.setSendsToGroupsWhileInput(false, for: rig.recorder)
+        #expect(rig.engine.isAutoDirect(rig.recorder))
+        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == playerTaps.count)
+    }
+
+    @Test("Exception: an app with it on keeps its tap when performance mode starts")
+    func exceptionAtEntry() {
+        let rig = makeRig()
+        rig.engine.setSendsToGroupsWhileInput(true, for: rig.recorder)
+        rig.processes.setApps([rig.recorder, rig.player])
+        rig.processes.setInput([700])
+        let tap = rig.log.live(forPID: 700)[0]
+        rig.engine.setPerformanceMode(true)
+        #expect(tap.invalidations == 0)
+        #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(tap.eq?.isEnabled != true, "tone DSP is bypassed like the others")
+    }
+
+    @Test("The switch is offered only when it can matter")
+    func offeredWhenRelevant() {
+        let rig = makeRig()
+        rig.processes.setApps([rig.player, rig.recorder, rig.guitarApp])
+        #expect(!rig.engine.offersSendToGroupsOverride(rig.player))
+        #expect(!rig.engine.offersSendToGroupsOverride(rig.recorder))
+        #expect(rig.engine.offersSendToGroupsOverride(rig.guitarApp), "matches a built-in rule")
+        rig.processes.setInput([700])
+        #expect(rig.engine.offersSendToGroupsOverride(rig.recorder))
+    }
+
+    @Test("Exception: a built-in rule app is not auto-ignored outside performance mode")
+    func sendToGroupsRuleApp() {
+        let rig = makeRig()
+        rig.engine.setSendsToGroupsWhileInput(true, for: rig.guitarApp)
+        rig.processes.setApps([rig.guitarApp])
+        #expect(!rig.settings.isIgnored(rig.guitarApp.persistenceIdentifier))
+        #expect(rig.log.live(forPID: 500).count == 1)
+
+        rig.processes.setInput([500])
+        #expect(rig.log.live(forPID: 500).count == 1)
+    }
+
+    @Test("Exception persists per app and survives a reload")
+    func sendToGroupsPersists() throws {
+        var s = AppSettings()
+        s.sendToGroupsWhileInputApps = ["com.ikmultimedia.AmpliTube5"]
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.sendToGroupsWhileInputApps == ["com.ikmultimedia.AmpliTube5"])
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(old.sendToGroupsWhileInputApps.isEmpty)
+    }
+
+    @Test("Old files with the removed global switch decode; the new switches default on")
+    func oldKeyIgnored() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"autoDirectInputApps": false}"#.utf8))
+        #expect(old.performanceDirectInputApps && old.performanceBypassEffects && old.performanceBypassLoudness)
+        var s = AppSettings()
+        s.performanceDirectInputApps = false
+        s.performanceBypassEffects = false
+        s.performanceBypassLoudness = false
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        #expect(!back.performanceDirectInputApps && !back.performanceBypassEffects && !back.performanceBypassLoudness)
+    }
+
+    @Test("Input apps play directly OFF: the app stays tapped in performance mode; toggling applies live")
+    func directInputSwitch() {
         let rig = makeRig()
         var s = rig.settings.appSettings
-        s.autoDirectInputApps = false
+        s.performanceDirectInputApps = false
         rig.settings.updateAppSettings(s)
-        rig.processes.inputRunningPIDs = [700]
-        rig.processes.setApps([rig.recorder])
+        rig.processes.setApps([rig.recorder, rig.player])
+        rig.processes.setInput([700])
+        rig.engine.setPerformanceMode(true)
         #expect(rig.log.live(forPID: 700).count == 1)
+        #expect(!rig.engine.isAutoDirect(rig.recorder))
+        #expect(rig.log.live(forPID: 600).count == 1)
 
-        s.autoDirectInputApps = true
+        s.performanceDirectInputApps = true
         rig.settings.updateAppSettings(s)
-        rig.engine.autoDirectInputAppsChanged()
+        rig.engine.performanceBehaviorChanged()
         #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 600).count == 1)
 
-        s.autoDirectInputApps = false
+        s.performanceDirectInputApps = false
         rig.settings.updateAppSettings(s)
-        rig.engine.autoDirectInputAppsChanged()
+        rig.engine.performanceBehaviorChanged()
         #expect(rig.log.live(forPID: 700).count == 1)
+    }
+
+    @Test("Turn off EQ and effects OFF keeps EQ while loudness stays bypassed; live toggle")
+    func effectsSwitch() {
+        let rig = makeRig()
+        var eq = EQSettings(isEnabled: true)
+        eq.bandGains[0] = 4
+        rig.settings.setEQSettings(eq, for: rig.player.persistenceIdentifier)
+        rig.settings.setMasterEQ(eq)
+        var s = rig.settings.appSettings
+        s.performanceBypassEffects = false
+        s.loudnessCompensationEnabled = true
+        s.loudnessEqualizationEnabled = true
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+
+        rig.engine.setPerformanceMode(true)
+        #expect(tap.eq == eq)
+        #expect(tap.masterEQ == eq)
+        #expect(tap.loudnessCompensation == false)
+        #expect(tap.leveler == false)
+
+        s.performanceBypassEffects = true
+        rig.settings.updateAppSettings(s)
+        rig.engine.performanceBehaviorChanged()
+        #expect(tap.eq?.isEnabled == false)
+        #expect(tap.masterEQ?.isEnabled == false)
+        #expect(tap.invalidations == 0)
+    }
+
+    @Test("Turn off loudness and leveler OFF keeps them while EQ stays bypassed; live toggle")
+    func loudnessSwitch() {
+        let rig = makeRig()
+        var eq = EQSettings(isEnabled: true)
+        eq.bandGains[0] = 4
+        rig.settings.setEQSettings(eq, for: rig.player.persistenceIdentifier)
+        var s = rig.settings.appSettings
+        s.performanceBypassLoudness = false
+        s.loudnessCompensationEnabled = true
+        s.loudnessEqualizationEnabled = true
+        rig.settings.updateAppSettings(s)
+        rig.processes.setApps([rig.player])
+        let tap = rig.log.live(forPID: 600)[0]
+
+        rig.engine.setPerformanceMode(true)
+        #expect(tap.eq?.isEnabled == false)
+        #expect(tap.loudnessCompensation == true)
+        #expect(tap.leveler == true)
+
+        s.performanceBypassLoudness = true
+        rig.settings.updateAppSettings(s)
+        rig.engine.performanceBehaviorChanged()
+        #expect(tap.loudnessCompensation == false)
+        #expect(tap.leveler == false)
+        #expect(tap.eq?.isEnabled == false)
     }
 
     @Test("BetterTune's own PID is never auto-directed")
@@ -386,7 +549,7 @@ struct EnginePerformanceModeTests {
         let rig = makeRig()
         rig.processes.setApps([rig.player, rig.recorder])
         rig.processes.setInput([700])
-        #expect(rig.log.live.map(\.app.id) == [600])
+        #expect(rig.log.live.map(\.app.id) == [600, 700])
         let player = rig.log.live(forPID: 600)[0]
 
         rig.engine.setPerformanceMode(true)
@@ -403,16 +566,13 @@ struct EnginePerformanceModeTests {
         rig.engine.setPerformanceMode(false)
         rig.clock.advance(by: 1)
         #expect(!rig.engine.isPerformanceModeActive)
-        #expect(rig.log.live(forPID: 700).isEmpty, "still capturing input")
+        #expect(rig.log.live(forPID: 700).count == 1, "outside performance mode a recording app is tapped")
         #expect(rig.log.live(forPID: 600).count == 1)
     }
 
-    @Test("Input apps are direct in performance mode even with the auto-direct setting off")
-    func inputDirectWithoutSetting() {
+    @Test("Input apps are direct in performance mode")
+    func inputDirectInPerformance() {
         let rig = makeRig()
-        var s = rig.settings.appSettings
-        s.autoDirectInputApps = false
-        rig.settings.updateAppSettings(s)
         rig.processes.setApps([rig.player, rig.recorder])
         rig.processes.setInput([700])
         #expect(rig.log.live.count == 2)
@@ -643,33 +803,32 @@ struct EnginePerformanceModeTests {
         #expect(!rig.engine.isPerformanceModeActive)
     }
 
-    @Test("Settings reset releases taps of input apps when auto-direct comes back on")
-    func resetRestoresAutoDirect() {
+    @Test("Settings reset restores the performance behaviour defaults")
+    func resetRestoresBehaviour() {
         let rig = makeRig()
         var s = rig.settings.appSettings
-        s.autoDirectInputApps = false
+        s.performanceDirectInputApps = false
+        s.performanceBypassEffects = false
+        s.performanceBypassLoudness = false
         rig.settings.updateAppSettings(s)
-        rig.processes.inputRunningPIDs = [700]
-        rig.processes.setApps([rig.recorder])
-        #expect(rig.log.live(forPID: 700).count == 1)
-
         rig.engine.handleSettingsReset()
-        #expect(rig.log.live(forPID: 700).isEmpty)
+        let after = rig.settings.appSettings
+        #expect(after.performanceDirectInputApps && after.performanceBypassEffects && after.performanceBypassLoudness)
     }
 
-    @Test("Performance mode applies on top of auto-direct and direct rules")
+    @Test("Performance mode applies on top of direct rules and leaves input apps tapped afterwards")
     func keepsRulesAcrossTheCycle() {
         let rig = makeRig()
         rig.processes.setApps([rig.guitarApp, rig.player, rig.recorder])
         rig.processes.setInput([700])
-        #expect(rig.log.live.map(\.app.id) == [600])
+        #expect(rig.log.live.map(\.app.id) == [600, 700])
 
         rig.engine.setPerformanceMode(true)
         rig.engine.setPerformanceMode(false)
 
-        // Direct list and input hold still apply after the cycle.
+        // The direct list still applies after the cycle; the recording app is tapped again.
         #expect(rig.log.live(forPID: 500).isEmpty)
-        #expect(rig.log.live(forPID: 700).isEmpty)
+        #expect(rig.log.live(forPID: 700).count == 1)
         #expect(rig.log.live(forPID: 600).count == 1)
     }
 }

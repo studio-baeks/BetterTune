@@ -55,6 +55,8 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     private(set) var showDidUpdatePanel: Bool = false
     /// Re-frames of an already visible panel (a repeat on the same frame adds none).
     private(set) var reframeCount: Int = 0
+    /// The HUD window's frame right now (tests).
+    var panelFrame: NSRect? { panel?.frame }
 
     init(
         settingsManager: SettingsManager,
@@ -96,12 +98,44 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
     // MARK: - Public API
 
+    /// Builds the panel, the glass and hosting views ahead of the first key press, so that press
+    /// does not pay for creating them. Nothing becomes visible.
+    func prewarm() {
+        guard panel == nil, settingsManager.appSettings.hudStyle != .off else { return }
+        let panel = ensurePanel()
+        let size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
+        let hv = NSHostingView(rootView: AnyView(
+            TahoeStyleHUD(sliderFraction: 0, mute: false, deviceName: "", onSliderChange: { _ in }, onHoverChange: { _ in })
+        ))
+        hv.frame = NSRect(origin: .zero, size: size)
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = TahoeStyleHUD.cornerRadius
+        glass.style = .clear
+        glass.frame = NSRect(origin: .zero, size: size)
+        glass.autoresizingMask = [.width, .height]
+        hv.autoresizingMask = [.width, .height]
+        glass.contentView = hv
+        panel.contentView = glass
+        hostingView = hv
+        glassView = glass
+        // Realize the window server window and the layer tree while invisible.
+        panel.alphaValue = 0
+        panel.setContentSize(size)
+        panel.orderFrontRegardless()
+        panel.displayIfNeeded()
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+    }
+
     /// Displays the HUD. Skipped when the foreground app is fullscreen or the popup is visible.
     func show(sliderFraction: Double, mute: Bool, deviceName: String) {
         showCallCount += 1
         showDidUpdatePanel = false
 
-        guard !(isFullscreenProvider?() ?? isForegroundAppFullscreen()) else {
+        // A repeat lands on a panel this controller already showed: the fullscreen verdict of the
+        // first press stands (the window-list scan costs 1 ms, spikes of 10-20 ms).
+        let alreadyShowing = panel?.isVisible == true
+        guard !(alreadyShowing ? false : (isFullscreenProvider?() ?? isForegroundAppFullscreen())) else {
             logger.debug("Skipping HUD show: foreground app is fullscreen")
             return
         }
@@ -144,12 +178,14 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                     }
                 )
                 .preferredColorScheme(scheme)
+                    .environment(\.locale, L10n.popup)
             )
             size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
         case .classic, .off:
             root = AnyView(
                 ClassicStyleHUD(sliderFraction: displayFraction, mute: mute)
                     .preferredColorScheme(scheme)
+                    .environment(\.locale, L10n.popup)
             )
             size = NSSize(width: 200, height: 200)
         }
@@ -190,7 +226,13 @@ final class HUDWindowController: MediaKeyHUDPresenting {
             // re-framed, so the grow-in in flight is not cut and the window is not re-ordered.
             if presentedFrame != finalFrame {
                 reframeCount += 1
-                panel.setFrame(finalFrame, display: true)
+                // Through the animator with no duration: that also stops the fade-out's close-in
+                // still in flight. A plain setFrame lost to it, and the panel settled at the
+                // shrunk 277 × 61 under a full-width HUD (cut off at the right).
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0
+                    panel.animator().setFrame(finalFrame, display: true)
+                }
                 presentedFrame = finalFrame
             }
         } else if style == .tahoe && !reduceMotionEnabled() {
@@ -226,6 +268,10 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         }
 
         scheduleHide(for: style)
+        // Commit the pixels now: the key handler still has the device write and the pop to do,
+        // and the runloop would only render the HUD after all of that.
+        panel.displayIfNeeded()
+        CATransaction.flush()
         postAccessibilityAnnouncement(panel: panel, sliderFraction: sliderFraction, mute: mute, deviceName: deviceName)
     }
 
@@ -248,7 +294,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     func showPerAppNotControlledHUD(displayName: String?, bundleID: String?, icon: NSImage?) {
         let title = displayName?.nilIfEmpty
             ?? bundleID?.nilIfEmpty
-            ?? String(localized: "BetterTune isn't controlling this app yet")
+            ?? l10n("BetterTune isn't controlling this app yet", L10n.popup)
         presentPerApp(
             icon: icon,
             title: title,
@@ -280,6 +326,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         let root = AnyView(
             PerAppHUD(icon: icon, title: title, content: content)
                 .preferredColorScheme(scheme)
+                    .environment(\.locale, L10n.popup)
         )
         let size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
 
@@ -465,21 +512,21 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     }
 
     private func accessibilityDescription(sliderFraction: Double, mute: Bool, deviceName: String) -> String {
-        let device = deviceName.isEmpty ? String(localized: "Unknown device") : deviceName
-        if mute { return String(localized: "\(device), muted") }
+        let device = deviceName.isEmpty ? l10n("Unknown device", L10n.popup) : deviceName
+        if mute { return l10n("\(device), muted", L10n.popup) }
         let clamped = max(0, min(1, sliderFraction))
-        return String(localized: "\(device), volume \(Int((clamped * 100).rounded())) percent")
+        return l10n("\(device), volume \(Int((clamped * 100).rounded())) percent", L10n.popup)
     }
 
     private func postPerAppAccessibilityAnnouncement(panel: NSPanel, title: String, content: PerAppHUDContent) {
         let description: String
         switch content {
         case .volume(let sliderFraction):
-            description = String(localized: "\(title), volume \(Int((sliderFraction * 100).rounded())) percent")
+            description = l10n("\(title), volume \(Int((sliderFraction * 100).rounded())) percent", L10n.popup)
         case .mute(let isMuted):
-            description = isMuted ? String(localized: "\(title), muted") : String(localized: "\(title), unmuted")
+            description = isMuted ? l10n("\(title), muted", L10n.popup) : l10n("\(title), unmuted", L10n.popup)
         case .notControlled:
-            description = String(localized: "\(title), not controlled by BetterTune")
+            description = l10n("\(title), not controlled by BetterTune", L10n.popup)
         }
         NSAccessibility.post(
             element: panel,
@@ -566,7 +613,7 @@ private struct PerAppHUD: View {
     private static let barHeight: CGFloat = 4
 
     private var subtitleText: String? {
-        if case .notControlled = content { return String(localized: "Not controlled by BetterTune") }
+        if case .notControlled = content { return l10n("Not controlled by BetterTune", L10n.popup) }
         return nil
     }
 
@@ -606,11 +653,11 @@ private struct PerAppHUD: View {
     private var accessibilityDescription: String {
         switch content {
         case .volume:
-            return String(localized: "\(title), volume \(Int((displayLevel * 100).rounded())) percent")
+            return l10n("\(title), volume \(Int((displayLevel * 100).rounded())) percent", L10n.popup)
         case .mute(let isMuted):
-            return isMuted ? String(localized: "\(title), muted") : String(localized: "\(title), unmuted")
+            return isMuted ? l10n("\(title), muted", L10n.popup) : l10n("\(title), unmuted", L10n.popup)
         case .notControlled:
-            return String(localized: "\(title), not controlled by BetterTune")
+            return l10n("\(title), not controlled by BetterTune", L10n.popup)
         }
     }
 

@@ -620,7 +620,7 @@ struct AudioEngineOutputGroupTests {
         if case .device(let d)? = fix.engine.resolveOutputTarget() { #expect(d.uid == "spk") } else { Issue.record("expected a device") }
         #expect(fix.engine.listedOutputGroups.isEmpty)
         #expect(fix.engine.unavailableOutputGroups.map(\.id) == [group.id])
-        #expect(fix.engine.groupUnavailableReason(group) == "Headphone Jack not connected")
+        #expect(fix.engine.groupUnavailableReason(group, locale: enLocale) == "Headphone Jack not connected")
         #expect(!fix.engine.prioritySortedOutputEntries.contains { $0.uid == group.priorityEntry })
         fix.plug(GroupFixture.headphones)
         #expect(fix.engine.prioritySortedOutputEntries.first?.uid == group.priorityEntry)
@@ -677,5 +677,89 @@ struct AudioEngineOutputGroupTests {
         fix.engine.toggleGroupMute()
         #expect(fix.engine.isGroupMuted)
         #expect(!fix.engine.isMasterMuted)
+    }
+
+    @Test("an inactive group shows its members' real hardware volume, live")
+    func inactiveGroupVolumeIsHardwareVolume() {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.25
+        fix.volume.volumes[GroupFixture.headphones.id] = 0.25
+        // Never turned on: the engine reads no stored value, only the devices.
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], autoActivate: false)
+        #expect(fix.engine.activeOutputGroup == nil)
+        #expect(fix.engine.groupVolume(for: group) == 0.25)
+
+        // A member moving while the group is idle shows up at once (clock = built-in speakers).
+        fix.volume.volumes[GroupFixture.speakers.id] = 0.6
+        #expect(fix.engine.groupVolume(for: group) == 0.6)
+
+        // No clock reading: another connected member stands in; nothing at all falls back to 1.
+        fix.volume.volumes[GroupFixture.speakers.id] = nil
+        #expect(fix.engine.groupVolume(for: group) == 0.25)
+        fix.volume.volumes[GroupFixture.headphones.id] = nil
+        #expect(fix.engine.groupVolume(for: group) == 1)
+
+        fix.volume.muteStates[GroupFixture.speakers.id] = true
+        #expect(fix.engine.isGroupMuted(for: group))
+    }
+
+    @Test("choosing a base device writes clockDeviceUID, Auto clears it, and Auto reads as the resolved device")
+    func baseDeviceChoiceWritesClock() {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")], autoActivate: false)
+        let locale = Locale(identifier: "en")
+        func stored() -> String? { fix.engine.outputGroups.first { $0.id == group.id }?.clockDeviceUID }
+
+        #expect(stored() == nil)
+        fix.engine.setGroupClock("hp", groupID: group.id)
+        #expect(stored() == "hp")
+        let chosen = fix.engine.outputGroups.first { $0.id == group.id }!
+        #expect(GroupBaseDeviceChoice.selectedID(for: chosen) == "hp")
+        #expect(fix.engine.resolvedClockUID(for: chosen) == "hp")
+
+        fix.engine.setGroupClock(nil, groupID: group.id)
+        #expect(stored() == nil)
+        let auto = fix.engine.outputGroups.first { $0.id == group.id }!
+        #expect(GroupBaseDeviceChoice.selectedID(for: auto) == GroupBaseDeviceChoice.autoID)
+        let options = fix.engine.groupBaseDeviceOptions(for: auto, locale: locale)
+        let resolved = fix.engine.resolvedClockUID(for: auto)
+        #expect(options.map(\.id) == [GroupBaseDeviceChoice.autoID, "spk", "hp"])
+        #expect(options[0].title == "Auto (\(fix.engine.memberName(for: resolved!, locale: locale)))")
+    }
+
+    @Test("the Auto label names the device the ordering rule picks")
+    func autoLabelFollowsOrdering() {
+        let builtIns: Set<String> = ["spk"], bluetooth: Set<String> = ["bt"]
+        func resolve(_ group: OutputGroup, connected: Set<String>) -> String? {
+            group.resolvedClockUID(isConnected: connected.contains, isBuiltIn: builtIns.contains, isBluetooth: bluetooth.contains)
+        }
+        let g = OutputGroup(name: "G", members: [GroupMember(deviceUID: "bt"), GroupMember(deviceUID: "usb"), GroupMember(deviceUID: "spk")])
+        let names = ["bt": "AirPods", "usb": "USB DAC", "spk": "Speakers"]
+        func title(_ connected: Set<String>) -> String {
+            GroupBaseDeviceChoice.autoTitle(resolvedName: resolve(g, connected: connected).map { names[$0]! }, locale: Locale(identifier: "en"))
+        }
+        #expect(title(["bt", "usb", "spk"]) == "Auto (Speakers)")
+        #expect(title(["bt", "usb"]) == "Auto (USB DAC)")
+        #expect(title(["bt"]) == "Auto (AirPods)")
+        #expect(title([]) == "Auto")
+        var explicit = g
+        explicit.clockDeviceUID = "bt"
+        #expect(resolve(explicit, connected: ["bt", "spk"]) == "bt")
+    }
+
+    @Test("changing the base device of the running group re-clocks it live")
+    func baseDeviceChangeReclocksRunningGroup() async {
+        let fix = GroupFixture()
+        fix.engine.applyPersistedSettings()
+        let group = fix.makeGroup([GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "hp")])
+        #expect(fix.engine.activateOutputGroup(group.id))
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["spk", "hp"] })
+
+        fix.engine.setGroupClock("hp", groupID: group.id)
+        #expect(fix.engine.activeOutputGroup?.id == group.id)
+        #expect(await fix.settle { fix.tap?.currentDeviceUIDs == ["hp", "spk"] })
+        #expect(fix.volume.defaultDeviceUID == "hp")
     }
 }

@@ -40,13 +40,13 @@ enum EQPreset: String, CaseIterable, Identifiable {
 
         var id: String { rawValue }
 
-        var title: String {
+        func title(_ locale: Locale) -> String {
             switch self {
-            case .utility: String(localized: "Utility")
-            case .speech: String(localized: "Speech")
-            case .listening: String(localized: "Listening")
-            case .music: String(localized: "Music")
-            case .media: String(localized: "Media")
+            case .utility: l10n("Utility", locale)
+            case .speech: l10n("Speech", locale)
+            case .listening: l10n("Listening", locale)
+            case .music: l10n("Music", locale)
+            case .media: l10n("Media", locale)
             }
         }
     }
@@ -70,28 +70,28 @@ enum EQPreset: String, CaseIterable, Identifiable {
         allCases.filter { $0.category == category }
     }
 
-    var name: String {
+    func name(_ locale: Locale) -> String {
         switch self {
-        case .flat: return String(localized: "Flat")
-        case .bassBoost: return String(localized: "Bass Boost")
-        case .bassCut: return String(localized: "Bass Cut")
-        case .trebleBoost: return String(localized: "Treble Boost")
-        case .vocalClarity: return String(localized: "Vocal Clarity")
-        case .podcast: return String(localized: "Podcast")
-        case .spokenWord: return String(localized: "Spoken Word")
-        case .loudness: return String(localized: "Loudness")
-        case .lateNight: return String(localized: "Late Night")
-        case .smallSpeakers: return String(localized: "Small Speakers")
-        case .rock: return String(localized: "Rock")
-        case .pop: return String(localized: "Pop")
-        case .electronic: return String(localized: "Electronic")
-        case .jazz: return String(localized: "Jazz")
-        case .classical: return String(localized: "Classical")
-        case .hipHop: return String(localized: "Hip-Hop")
-        case .rnb: return String(localized: "R&B")
-        case .deep: return String(localized: "Deep")
-        case .acoustic: return String(localized: "Acoustic")
-        case .movie: return String(localized: "Movie")
+        case .flat: return l10n("Flat", locale)
+        case .bassBoost: return l10n("Bass Boost", locale)
+        case .bassCut: return l10n("Bass Cut", locale)
+        case .trebleBoost: return l10n("Treble Boost", locale)
+        case .vocalClarity: return l10n("Vocal Clarity", locale)
+        case .podcast: return l10n("Podcast", locale)
+        case .spokenWord: return l10n("Spoken Word", locale)
+        case .loudness: return l10n("Loudness", locale)
+        case .lateNight: return l10n("Late Night", locale)
+        case .smallSpeakers: return l10n("Small Speakers", locale)
+        case .rock: return l10n("Rock", locale)
+        case .pop: return l10n("Pop", locale)
+        case .electronic: return l10n("Electronic", locale)
+        case .jazz: return l10n("Jazz", locale)
+        case .classical: return l10n("Classical", locale)
+        case .hipHop: return l10n("Hip-Hop", locale)
+        case .rnb: return l10n("R&B", locale)
+        case .deep: return l10n("Deep", locale)
+        case .acoustic: return l10n("Acoustic", locale)
+        case .movie: return l10n("Movie", locale)
         }
     }
 

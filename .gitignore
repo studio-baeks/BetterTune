@@ -35,3 +35,6 @@ scripts/spikes/
 
 # Brainstorming session artifacts
 .superpowers/
+
+# Local development log (kept on this Mac, not published)
+logs.md

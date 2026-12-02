@@ -197,6 +197,25 @@ struct LocalizationTests {
         #expect(checked > 150)
     }
 
+    /// `String(localized:)` follows the process language, so a view that used it would ignore the
+    /// language chosen for its window. Views use `l10n(_, locale)` (FineTune/Utilities/AppLanguage.swift).
+    /// Allow-list: lines that deliberately stay in the process language.
+    private static let processLanguageAllowList: [String] = []
+
+    @Test("views do not build UI strings with String(localized:)")
+    func viewsUseLocaleAwareHelper() throws {
+        for file in Self.swiftFiles(under: "Views") {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let l = String(line)
+                if l.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                guard l.contains("String(localized:") || l.contains("NSLocalizedString(") else { continue }
+                if Self.processLanguageAllowList.contains(where: { l.contains($0) }) { continue }
+                Issue.record("\(file.lastPathComponent):\(n + 1) uses the process language: \(l.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+    }
+
     @Test("alerts, notifications and errors are not plain string literals")
     func noPlainUserStrings() throws {
         let banned = [

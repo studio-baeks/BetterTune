@@ -119,16 +119,6 @@
         }
       }
     },
-    "\"%@\" is in use by another app. Tone processing is off." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 앱이 \"%@\" 기기를 사용 중입니다. 톤 처리는 꺼집니다."
-          }
-        }
-      }
-    },
     "\"%@\" joined \"%@\"" : {
       "localizations" : {
         "ko" : {
@@ -258,16 +248,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 연결되지 않음"
-          }
-        }
-      }
-    },
-    "%@ is running. Tone processing is off." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 앱이 실행 중입니다. 톤 처리는 꺼집니다."
           }
         }
       }
@@ -1108,16 +1088,6 @@
         }
       }
     },
-    "Apps that record or monitor input are never tapped" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "입력을 녹음하거나 모니터링하는 앱은 처리하지 않습니다"
-          }
-        }
-      }
-    },
     "Audio" : {
       "localizations" : {
         "ko" : {
@@ -1174,6 +1144,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "자동"
+          }
+        }
+      }
+    },
+    "Auto (%@)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 (%@)"
+          }
+        }
+      }
+    },
+    "Base device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 기기"
           }
         }
       }
@@ -1534,26 +1524,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "프리셋 저장 취소"
-          }
-        }
-      }
-    },
-    "Cannot hide the default device" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기본 기기는 숨길 수 없습니다"
-          }
-        }
-      }
-    },
-    "Cannot hide the group in use" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용 중인 그룹은 숨길 수 없습니다"
           }
         }
       }
@@ -2048,16 +2018,6 @@
         }
       }
     },
-    "DEFAULT" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기본값"
-          }
-        }
-      }
-    },
     "Dark" : {
       "localizations" : {
         "ko" : {
@@ -2351,6 +2311,16 @@
         }
       }
     },
+    "Send to groups while using input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 사용 중에도 그룹으로 보내기"
+          }
+        }
+      }
+    },
     "Direct while using input" : {
       "localizations" : {
         "ko" : {
@@ -2441,22 +2411,12 @@
         }
       }
     },
-    "Drag or type a number to set priority" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "드래그하거나 숫자를 입력해 우선순위를 정하세요"
-          }
-        }
-      }
-    },
     "Drag to reorder" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "드래그하여 순서 변경"
+            "value" : "끌어서 순서 바꾸기"
           }
         }
       }
@@ -3262,16 +3222,6 @@
         }
       }
     },
-    "Input apps play directly; tone processing is off." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "입력 앱은 다이렉트로 재생되며 톤 처리는 꺼집니다."
-          }
-        }
-      }
-    },
     "Invalid catalog data" : {
       "localizations" : {
         "ko" : {
@@ -3461,16 +3411,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "왼쪽만"
-          }
-        }
-      }
-    },
-    "Legacy" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "레거시"
           }
         }
       }
@@ -3768,26 +3708,6 @@
         }
       }
     },
-    "Mix bus" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "믹스 버스"
-          }
-        }
-      }
-    },
-    "Mix bus (beta)" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "믹스 버스(베타)"
-          }
-        }
-      }
-    },
     "Mix bus is in beta. Switching takes effect at once. Launch with --legacy-engine to force Legacy." : {
       "localizations" : {
         "ko" : {
@@ -3828,22 +3748,12 @@
         }
       }
     },
-    "Move to Apps" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "앱으로 이동"
-          }
-        }
-      }
-    },
     "Move to Direct" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다이렉트로 이동"
+            "value" : "다이렉트로 옮기기"
           }
         }
       }
@@ -4601,26 +4511,6 @@
         }
       }
     },
-    "Performance mode is on: apps using input play untouched, other apps keep playing with EQ, effects and leveling off" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "퍼포먼스 모드 켜짐: 입력을 쓰는 앱은 그대로 재생되고, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다"
-          }
-        }
-      }
-    },
-    "Performance mode: instruments and DAWs play untouched, everything else keeps playing without EQ, effects and leveling" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "퍼포먼스 모드: 악기와 DAW는 그대로 재생되고, 나머지는 EQ, 이펙트, 레벨링 없이 재생됩니다"
-          }
-        }
-      }
-    },
     "Pin app" : {
       "localizations" : {
         "ko" : {
@@ -4997,6 +4887,16 @@
         }
       }
     },
+    "Remove from Direct" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다이렉트에서 빼기"
+          }
+        }
+      }
+    },
     "Remove from direct apps" : {
       "localizations" : {
         "ko" : {
@@ -5366,16 +5266,6 @@
         }
       }
     },
-    "Set delays from the latency each device reports" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "각 기기가 보고한 지연으로 지연 값을 설정합니다"
-          }
-        }
-      }
-    },
     "Settings" : {
       "localizations" : {
         "ko" : {
@@ -5502,16 +5392,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "단일"
-          }
-        }
-      }
-    },
-    "Skip Apps Using Input" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "입력을 쓰는 앱 건너뛰기"
           }
         }
       }
@@ -5849,16 +5729,6 @@
         }
       }
     },
-    "System Sounds" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "시스템 사운드"
-          }
-        }
-      }
-    },
     "TV" : {
       "localizations" : {
         "ko" : {
@@ -6105,26 +5975,6 @@
         }
       }
     },
-    "Tone processing is back on." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "톤 처리가 다시 켜졌습니다."
-          }
-        }
-      }
-    },
-    "Tone processing is off." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "톤 처리가 꺼졌습니다."
-          }
-        }
-      }
-    },
     "Total arrival: %@ ms (buffer %@ + delay %@ + device %@)" : {
       "localizations" : {
         "ko" : {
@@ -6241,26 +6091,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "음량 슬라이더가 작동하지 않을 때만 켜세요. BetterTune가 기기별로 기억합니다."
-          }
-        }
-      }
-    },
-    "Turn performance mode on while another app uses one of these devices. Input apps stay direct and these devices are left alone; other apps keep playing without EQ, effects or leveling." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 앱이 이 기기 중 하나를 사용하는 동안 퍼포먼스 모드를 켭니다. 입력 앱은 다이렉트로 유지되고 이 기기는 건드리지 않으며, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다."
-          }
-        }
-      }
-    },
-    "Turn performance mode on while one of these apps runs. Input apps stay direct; other apps keep playing without EQ, effects or leveling." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 앱 중 하나가 실행되는 동안 퍼포먼스 모드를 켭니다. 입력 앱은 다이렉트로 유지되고, 다른 앱은 EQ, 이펙트, 레벨링 없이 재생됩니다."
           }
         }
       }
@@ -6575,16 +6405,6 @@
         }
       }
     },
-    "Volume for alerts and notifications" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "알림과 통지의 음량"
-          }
-        }
-      }
-    },
     "Volume:" : {
       "localizations" : {
         "ko" : {
@@ -6651,16 +6471,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "알림 사운드가 재생되는 기기"
-          }
-        }
-      }
-    },
-    "Where alerts and effects play" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "알림과 효과음이 재생되는 위치"
           }
         }
       }
@@ -6809,6 +6619,546 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS 출력을 따름: %@"
+          }
+        }
+      }
+    },
+    "Use mix bus (beta)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스 사용(베타)"
+          }
+        }
+      }
+    },
+    "Use mix bus" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "믹스 버스 사용"
+          }
+        }
+      }
+    },
+    "Welcome to BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune에 오신 것을 환영합니다"
+          }
+        }
+      }
+    },
+    "Control the volume, output and EQ of every app from your menu bar." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대에서 모든 앱의 음량, 출력 기기, EQ를 조절합니다."
+          }
+        }
+      }
+    },
+    "Based on FineTune by Ronit Singh" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ronit Singh의 FineTune 기반"
+          }
+        }
+      }
+    },
+    "System audio access" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 오디오 접근"
+          }
+        }
+      }
+    },
+    "BetterTune listens to each app's audio so it can change its volume and send it to the output you pick. Nothing is recorded or saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune는 앱의 음량을 바꾸고 선택한 출력으로 보내기 위해 각 앱의 오디오를 듣습니다. 녹음하거나 저장하는 것은 없습니다."
+          }
+        }
+      }
+    },
+    "Not allowed yet" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 허용되지 않음"
+          }
+        }
+      }
+    },
+    "Denied" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거부됨"
+          }
+        }
+      }
+    },
+    "Bring over your FineTune settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정 가져오기"
+          }
+        }
+      }
+    },
+    "BetterTune found FineTune settings on this Mac. You can bring over app volumes, EQ, presets, devices and preferences." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 FineTune 설정을 찾았습니다. 앱 음량, EQ, 프리셋, 기기, 환경설정을 가져올 수 있습니다."
+          }
+        }
+      }
+    },
+    "FineTune settings found" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FineTune 설정을 찾았습니다"
+          }
+        }
+      }
+    },
+    "Import Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 가져오기"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 시도"
+          }
+        }
+      }
+    },
+    "They were brought over when BetterTune first started." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BetterTune를 처음 시작할 때 가져왔습니다."
+          }
+        }
+      }
+    },
+    "Options" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옵션"
+          }
+        }
+      }
+    },
+    "You can change these later in Settings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나중에 설정에서 바꿀 수 있습니다."
+          }
+        }
+      }
+    },
+    "You're all set" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비되었습니다"
+          }
+        }
+      }
+    },
+    "Click the BetterTune icon in the menu bar to open it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대의 BetterTune 아이콘을 클릭하면 열립니다."
+          }
+        }
+      }
+    },
+    "Back" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "계속"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld/%2$lld단계"
+          }
+        }
+      }
+    },
+    "Starter" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 안내"
+          }
+        }
+      }
+    },
+    "Go through the first-run introduction again" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 실행할 때 보는 안내를 다시 봅니다"
+          }
+        }
+      }
+    },
+    "Show Starter…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 안내 보기…"
+          }
+        }
+      }
+    },
+    "Sets delays from each device's reported latency. It is a starting point: reported latency is often off, especially over Bluetooth. Finish by ear with the alignment test." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 기기가 보고한 지연으로 지연 값을 설정합니다. 출발점일 뿐이며, 보고된 지연은 특히 Bluetooth에서 부정확한 경우가 많으니 정렬 테스트를 들으며 마무리하세요."
+          }
+        }
+      }
+    },
+    "Auto align is a starting point: reported latency is often off, especially over Bluetooth. Finish by ear with the alignment test." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동 정렬은 출발점입니다. 보고된 지연은 특히 Bluetooth에서 부정확한 경우가 많으니 정렬 테스트를 들으며 마무리하세요."
+          }
+        }
+      }
+    },
+    "Follow macOS" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 설정 따르기"
+          }
+        }
+      }
+    },
+    "Menu bar popup language" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대 팝업 언어"
+          }
+        }
+      }
+    },
+    "Language of the menu bar popup and its notifications" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴 막대 팝업과 알림에 쓰는 언어"
+          }
+        }
+      }
+    },
+    "Settings language" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정 언어"
+          }
+        }
+      }
+    },
+    "Language of this window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 설정 창에 쓰는 언어"
+          }
+        }
+      }
+    },
+    "Latency" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지연 시간"
+          }
+        }
+      }
+    },
+    "Normal processing is back on." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일반 처리가 다시 켜졌습니다."
+          }
+        }
+      }
+    },
+    "\"%@\" is in use by another app." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱이 \"%@\" 기기를 사용 중입니다."
+          }
+        }
+      }
+    },
+    "%@ is running." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 앱이 실행 중입니다."
+          }
+        }
+      }
+    },
+    "Input apps play directly." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 앱은 다이렉트로 재생됩니다."
+          }
+        }
+      }
+    },
+    "EQ and effects are off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EQ와 이펙트가 꺼집니다."
+          }
+        }
+      }
+    },
+    "Loudness and leveler are off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스와 레벨러가 꺼집니다."
+          }
+        }
+      }
+    },
+    "Processing is unchanged except for protected devices." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보호된 기기를 제외하면 처리는 그대로입니다."
+          }
+        }
+      }
+    },
+    "Input apps play directly" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력 앱은 다이렉트로"
+          }
+        }
+      }
+    },
+    "Apps that use input are left untapped. Off: they stay routed to output groups and devices" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력을 쓰는 앱은 탭하지 않고 그대로 재생합니다. 끄면 출력 그룹과 기기로 계속 보냅니다"
+          }
+        }
+      }
+    },
+    "Turn off EQ and effects" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EQ와 이펙트 끄기"
+          }
+        }
+      }
+    },
+    "Bypasses app, master and device EQ, AutoEQ and effects on apps that stay tapped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 남아 있는 앱의 앱·마스터·기기 EQ, AutoEQ, 이펙트를 건너뜁니다"
+          }
+        }
+      }
+    },
+    "Turn off loudness and leveler" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라우드니스와 레벨러 끄기"
+          }
+        }
+      }
+    },
+    "Bypasses loudness compensation and the leveler on apps that stay tapped" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 남아 있는 앱의 라우드니스 보정과 레벨러를 건너뜁니다"
+          }
+        }
+      }
+    },
+    "Performance mode is on: processing is reduced as set in Settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드 켜짐: 설정에서 고른 대로 처리를 줄입니다"
+          }
+        }
+      }
+    },
+    "Performance mode: reduce processing so instruments and DAWs play untouched (choose what in Settings)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드: 악기와 DAW가 그대로 재생되도록 처리를 줄입니다 (줄일 항목은 설정에서 고릅니다)"
+          }
+        }
+      }
+    },
+    "Turn performance mode on while another app uses one of these devices. These devices are left alone." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱이 이 기기를 사용하는 동안 퍼포먼스 모드를 켭니다. 이 기기는 건드리지 않습니다."
+          }
+        }
+      }
+    },
+    "Turn performance mode on while one of these apps runs." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱이 실행되는 동안 퍼포먼스 모드를 켭니다."
+          }
+        }
+      }
+    },
+    "In performance mode, apps using input play directly. Turn on to keep this app routed anyway; adds roughly one I/O buffer of latency." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "퍼포먼스 모드에서는 입력을 쓰는 앱이 다이렉트로 재생됩니다. 켜면 이 앱은 계속 그룹으로 보내지며 I/O 버퍼 한 개 분량의 지연이 더해집니다."
+          }
+        }
+      }
+    },
+    "Add Group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 추가"
+          }
+        }
+      }
+    },
+    "Hide from main view when not in use" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용하지 않을 때 기본 보기에서 숨기기"
           }
         }
       }

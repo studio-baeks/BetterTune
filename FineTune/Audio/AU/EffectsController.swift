@@ -246,8 +246,8 @@ final class EffectsController {
             known.first { $0.component == id }.map { $0.name.isEmpty ? id.fourCCString : $0.name } ?? id.fourCCString
         }
         let list = names.joined(separator: ", ")
-        let text = reason.map { String(localized: "\(list) was turned off: \($0)") }
-            ?? String(localized: "\(list) was turned off because BetterTune quit while using it")
+        let text = reason.map { l10n("\(list) was turned off: \($0)") }
+            ?? l10n("\(list) was turned off because BetterTune quit while using it")
         guard quarantineNotice != text else { return }   // one crash, one notice
         quarantineNotice = text
         revision += 1
@@ -496,8 +496,8 @@ final class EffectsController {
     private static func message(for error: Error) -> String {
         if let host = error as? AUHostError {
             switch host {
-            case .quarantined: return String(localized: "Quarantined after a crash")
-            case .instantiationTimeout: return String(localized: "The plugin did not respond")
+            case .quarantined: return l10n("Quarantined after a crash")
+            case .instantiationTimeout: return l10n("The plugin did not respond")
             default: return host.description
             }
         }

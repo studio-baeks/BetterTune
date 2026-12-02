@@ -14,12 +14,12 @@ enum PopupTab: Int, CaseIterable {
         }
     }
 
-    var title: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .output: String(localized: "Output Devices")
-        case .input: String(localized: "Input Devices")
-        case .eq: String(localized: "Master EQ")
-        case .metronome: String(localized: "Metronome")
+        case .output: l10n("Output Devices", locale)
+        case .input: l10n("Input Devices", locale)
+        case .eq: l10n("Master EQ", locale)
+        case .metronome: l10n("Metronome", locale)
         }
     }
 
@@ -32,6 +32,7 @@ enum PopupTab: Int, CaseIterable {
 }
 
 struct PopupTabBar: View {
+    @Environment(\.locale) private var locale
     @Binding var selection: PopupTab
     var namespace: Namespace.ID
     let eqEnabled: Bool
@@ -99,8 +100,8 @@ struct PopupTabBar: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 ? tab : (hovered == tab ? nil : hovered) }
-        .help(tab.title)
-        .accessibilityLabel(tab.title)
+        .help(tab.title(locale))
+        .accessibilityLabel(tab.title(locale))
         .accessibilityAddTraits(selection == tab ? .isSelected : [])
     }
 }

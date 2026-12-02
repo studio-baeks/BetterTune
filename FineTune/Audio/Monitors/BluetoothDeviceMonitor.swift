@@ -151,7 +151,7 @@ final class BluetoothDeviceMonitor {
 
             if result != kIOReturnSuccess {
                 logger.error("\(device.name): openConnection failed (IOReturn \(result))")
-                finishConnecting(mac: mac, error: String(localized: "Couldn't connect"))
+                finishConnecting(mac: mac, error: l10n("Couldn't connect"))
                 return
             }
 
@@ -227,12 +227,15 @@ final class BluetoothDeviceMonitor {
         }
 
         var result: [RawPairedDevice] = []
+        // IOBluetooth can return the same headset twice (seen with Galaxy Buds3); keep one per address.
+        var seen = Set<String>()
 
         for device in all {
             guard !device.isConnected() else { continue }
 
             let mac = device.addressString ?? ""
             guard !mac.isEmpty else { continue }
+            guard seen.insert(mac.lowercased()).inserted else { continue }
             guard !connectingIDs.contains(mac) else { continue }
 
             let hasA2DP = device.getServiceRecord(for: a2dpSinkUUID) != nil
@@ -266,7 +269,7 @@ final class BluetoothDeviceMonitor {
             try? await Task.sleep(for: .seconds(connectTimeoutSeconds))
             guard !Task.isCancelled else { return }
             self?.logger.warning("\(name) connect timeout after \(connectTimeoutSeconds)s")
-            self?.finishConnecting(mac: mac, error: String(localized: "Connection timed out"))
+            self?.finishConnecting(mac: mac, error: l10n("Connection timed out"))
         }
     }
 

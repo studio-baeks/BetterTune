@@ -10,10 +10,18 @@ import SwiftUI
 @testable import FineTune
 
 @MainActor
-private final class SnapshotBox { var taps: [pid_t: RecordingProcessTapController] = [:] }
+final class SnapshotBox { var taps: [pid_t: RecordingProcessTapController] = [:] }
 
 @MainActor
-private struct SnapshotScene: View {
+struct SnapshotScene: View {
+    /// SNAPSHOT_LIGHT_BACKDROP=fafafa paints light renders with that colour instead of the window
+    /// grey, closer to the near-white popover material. Unset keeps the default.
+    private static let lightBackdrop: Color = {
+        guard let hex = ProcessInfo.processInfo.environment["SNAPSHOT_LIGHT_BACKDROP"],
+              let v = UInt32(hex, radix: 16) else { return Color(nsColor: .windowBackgroundColor) }
+        return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }()
+
     let engine: AudioEngine
     let group: OutputGroup
     let app: AudioApp
@@ -24,7 +32,11 @@ private struct SnapshotScene: View {
     var grid = false
     var panel = false
     var devPanel = false
+    var groupInfo = false
+    var newGroup = false
+    @Environment(\.colorScheme) private var scheme
     @State private var editorTarget: GroupEditorTarget?
+    @State private var newDraft: GroupDraft?
     @Namespace private var ns
     @State private var selection: PopupTab = .output
 
@@ -100,21 +112,38 @@ private struct SnapshotScene: View {
                 )
             } else if isEditing {
                 let entries = [AudioDevice.groupPlaceholder(group)] + devices
+                HStack {
+                    SectionHeader(title: "Devices")
+                    Spacer()
+                    GroupAddButton(audioEngine: engine, editorTarget: $editorTarget, draft: $newDraft)
+                }
+                .padding(.bottom, DesignTokens.Spacing.xs)
+                NewGroupEditor(audioEngine: engine, editorTarget: $editorTarget, draft: newDraft)
                 ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
                     if OutputGroup.id(fromPriorityEntry: entry.uid) != nil {
-                        OutputGroupEditEntry(audioEngine: engine, group: group, index: index, count: entries.count,
-                                             editorTarget: $editorTarget, onReorder: { _ in })
+                        OutputGroupEditEntry(audioEngine: engine, group: group,
+                                             editorTarget: $editorTarget, initiallyShowsInfo: groupInfo)
                     } else {
                         DeviceEditRow(
-                            device: entry, priorityIndex: index, isDefault: false,
-                            isInputDevice: false, deviceCount: entries.count, isExpanded: false,
-                            isHidden: index == 2, onReorder: { _ in }, onToggleExpand: {}, onToggleHidden: {}
+                            device: entry, isDefault: false,
+                            isInputDevice: false, isExpanded: false,
+                            isHidden: index == 2, onToggleExpand: {}, onToggleHidden: {}
                         ) { EmptyView() }
                     }
                 }
                 GroupsEditSection(audioEngine: engine, editorTarget: $editorTarget)
-                AppEditRow(icon: app.icon, name: app.name, isIgnored: false, isPinned: true,
-                           persistenceID: app.persistenceIdentifier, onMove: {}, onTogglePin: {})
+                Divider().padding(.vertical, DesignTokens.Spacing.xs)
+                SectionHeader(title: "Sounds").padding(.bottom, DesignTokens.Spacing.xs)
+                AppEditRow(icon: app.icon, name: app.name, isPinned: true, boost: .x2,
+                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                AppEditRow(icon: app.icon, name: app.name + " (2)", isPinned: true,
+                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                AppEditRow(icon: app.icon, name: app.name + " (hidden)", isPinned: false, isHidden: true,
+                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                AlertEditRow(isVisible: true, onToggleVisible: {})
+                Divider().padding(.vertical, DesignTokens.Spacing.xs)
+                SectionHeader(title: "Direct").padding(.bottom, DesignTokens.Spacing.xs)
+                DirectEditRow(icon: app.icon, name: "AmpliTube 5", onRemove: {})
             } else {
                 ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
                     DeviceRow(
@@ -126,16 +155,29 @@ private struct SnapshotScene: View {
                     audioEngine: engine, initiallyExpandedGroupID: group.id,
                     onOpenSettings: { _ in }
                 )
+                Divider().padding(.vertical, DesignTokens.Spacing.xs)
+                SectionHeader(title: "Sounds").padding(.bottom, DesignTokens.Spacing.xs)
                 AppRow(
                     app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
+                    selectedDeviceUID: devices[0].uid, boost: .x2, onVolumeChange: { _ in },
+                    onMuteChange: { _ in }, onDeviceSelected: { _ in }
+                )
+                .environment(\.appIsPinned, true)
+                AppRow(
+                    app: app, volume: 0.5, audioLevel: 0.2, devices: devices,
                     selectedDeviceUID: devices[0].uid, onVolumeChange: { _ in },
                     onMuteChange: { _ in }, onDeviceSelected: { _ in }
                 )
+                .environment(\.appIsPinned, true)
+                Divider().padding(.vertical, DesignTokens.Spacing.xs)
+                SectionHeader(title: "Direct").padding(.bottom, DesignTokens.Spacing.xs)
+                DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing")
             }
         }
         .padding(DesignTokens.Dimensions.contentPadding)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { if editGroup { editorTarget = .existing(group.id) } }
+        .background(scheme == .light ? Self.lightBackdrop : Color(nsColor: .windowBackgroundColor))
+        .onAppear { if editGroup { editorTarget = .existing(group.id) }
+            if newGroup { editorTarget = .new } }
     }
 }
 
@@ -147,11 +189,17 @@ struct PopupSnapshotTests {
     /// `-testLanguage ko -testRegion KR` so strings built with `String(localized:)` follow.
     nonisolated(unsafe) static let locale = ProcessInfo.processInfo.environment["SNAPSHOT_LOCALE"].map { Locale(identifier: $0) } ?? .current
 
-    @Test("render popup rows to PNG", .enabled(if: PopupSnapshotTests.outputDir != nil))
-    func render() async throws {
-        let dir = URL(fileURLWithPath: Self.outputDir!)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    struct Rig {
+        let settings: SettingsManager
+        let engine: AudioEngine
+        let group: OutputGroup
+        let app: AudioApp
+        let spk: AudioDevice
+        let hp: AudioDevice
+        let box: SnapshotBox
+    }
 
+    static func makeRig() -> Rig {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("BTSnap-\(UUID().uuidString)")
         let settings = SettingsManager(directory: tmp)
         let monitor = MockAudioDeviceMonitor()
@@ -162,6 +210,8 @@ struct PopupSnapshotTests {
         let volume = MockDeviceVolumeProviding(deviceMonitor: monitor)
         volume.defaultDeviceUID = "spk"
         volume.defaultDeviceID = 10
+        volume.volumes[10] = 0.25
+        volume.volumes[11] = 0.25
         let appIcon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
             NSColor.systemPink.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
@@ -193,14 +243,24 @@ struct PopupSnapshotTests {
         engine.saveOutputGroup(OutputGroup(name: "Studio", members: [
             GroupMember(deviceUID: "spk"), GroupMember(deviceUID: "usb", deviceName: "USB DAC"),
         ]))
+        return Rig(settings: settings, engine: engine, group: group, app: app, spk: spk, hp: hp, box: box)
+    }
+
+    @Test("render popup rows to PNG", .enabled(if: PopupSnapshotTests.outputDir != nil))
+    func render() async throws {
+        let dir = URL(fileURLWithPath: Self.outputDir!)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let rig = Self.makeRig()
+        let (settings, engine, group, app, spk, hp) = (rig.settings, rig.engine, rig.group, rig.app, rig.spk, rig.hp)
 
         settings.appSettings.engineMode = .bus  // lets the Alert panel show its effects enabled
         let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
-        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
+        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (true, false, "edit-group-info"), (true, false, "edit-new-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
             for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
                 for dark in [false, true] {
                     let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
-                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel")
+                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel", groupInfo: label == "edit-group-info", newGroup: label == "edit-new-group")
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
                         .environment(\.locale, Self.locale)
@@ -227,10 +287,9 @@ struct PopupSnapshotTests {
         }
 
         // Settings tabs (the window is 720 pt wide).
-        let volumeMonitor = DeviceVolumeMonitor(deviceMonitor: AudioDeviceMonitor(), settingsManager: settings)
         let settingsTabs: [(String, AnyView)] = [
             ("settings-general", AnyView(GeneralTab(settings: settings, onResetAll: {}))),
-            ("settings-audio", AnyView(AudioTab(settings: settings, audioEngine: engine, deviceVolumeMonitor: volumeMonitor))),
+            ("settings-audio", AnyView(AudioTab(settings: settings, audioEngine: engine))),
             ("settings-groups", AnyView(OutputGroupsTab(settings: settings, audioEngine: engine))),
             ("settings-about", AnyView(AboutTab())),
         ]

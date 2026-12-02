@@ -194,7 +194,10 @@ extension AudioEngine {
 
     /// Recomputes desired state and hands it to the bus engine. Cheap; the controller debounces.
     func busSync() {
-        guard let host = busHost, !busDraining else { return }
+        guard let host = busHost, !busDraining else {
+            if busHost == nil { legacyGroupSoundSync() }
+            return
+        }
         for key in busFallback.keys where host.controller.statuses.first(where: { $0.key == key })?.level != .legacy {
             releaseFallback(key)
         }
@@ -277,7 +280,7 @@ extension AudioEngine {
         input.includeSystemSounds = input.activeGroup != nil ? (activeOutputGroup?.includeSystemSounds ?? true) : true
         // Performance mode: input apps are direct (isAutoDirect), instrument devices are protected,
         // and tonal/heavy DSP is bypassed below. The buses keep playing.
-        let bypass = performanceState.isActive
+        let bypass = bypassEQ, bypassLoud = bypassLoudness
         input.protectedDevices = performanceProtectedUIDs
 
         // BetterTune's own process is never tapped (its sounds enter through the internal source).
@@ -295,7 +298,8 @@ extension AudioEngine {
             if settingsManager.isIgnored(app.persistenceIdentifier) { direct.insert(identity) }
             if isAutoDirect(app) { autoDirect.insert(identity) }
             var appState = busAppState(app)
-            if bypass { appState.bypassTonalDSP() }
+            if bypass { appState.bypassEQ() }
+            if bypassLoud { appState.bypassLoudness() }
             appState.auChain = AUChainState(slots: settingsManager.effectChain(for: .app(app.persistenceIdentifier)))
             state.apps[identity] = appState
         }
@@ -313,7 +317,8 @@ extension AudioEngine {
         master.groupVolume = isDuckedForTestTone ? 0 : 1
         master.eq = settingsManager.masterEQ
         master.leveler.enabled = settingsManager.appSettings.loudnessEqualizationEnabled
-        if bypass { master.bypassTonalDSP() }
+        if bypass { master.bypassEQ() }
+        if bypassLoud { master.bypassLoudness() }
         master.auChain = AUChainState(slots: settingsManager.effectChain(for: .master))
         state.master = master
         // Performance mode and the global A/B switch only turn the chains' wet path off.
@@ -321,7 +326,8 @@ extension AudioEngine {
 
         for device in outputs {
             var lane = busLane(for: device)
-            if bypass { lane.settings.bypassTonalDSP() }
+            if bypass { lane.settings.bypassEQ() }
+            if bypassLoud { lane.settings.bypassLoudness() }
             lane.auChain = AUChainState(slots: settingsManager.effectChain(for: .device(device.uid)))
             state.lanes[device.uid] = lane
         }
@@ -411,8 +417,8 @@ extension AudioEngine {
     /// Help text of the routing subtitle when the app plays on an output group.
     func routeHelp(for app: AudioApp) -> String? {
         guard let id = groupRoute(for: app), let group = settingsManager.outputGroup(id: id) else { return nil }
-        guard let ms = groupRouteExtraLatencyMs(group) else { return String(localized: "Plays on \"\(group.name)\"") }
-        return String(localized: "Plays on \"\(group.name)\". Adds up to \(Int(ms.rounded())) ms of latency (device alignment).")
+        guard let ms = groupRouteExtraLatencyMs(group) else { return l10n("Plays on \"\(group.name)\"") }
+        return l10n("Plays on \"\(group.name)\". Adds up to \(Int(ms.rounded())) ms of latency (device alignment).")
     }
 
     /// Extra latency the route to `group` adds: the largest member delay (PDC holds every
@@ -438,6 +444,89 @@ extension AudioEngine: BusMetronomeOutput {
     var busInternalIsLive: Bool { busHost?.isInternalActive == true && busHost?.canPlayInternal == true }
 }
 
+// MARK: - Volume-feedback pop on the group
+
+extension AudioEngine: FeedbackPopOutput {
+    var feedbackPopRoute: VolumeFeedback.Route {
+        // The bus wins without looking at the group: reading its members costs ~1.5 ms per key.
+        if isBusMode, busHost?.canPlayInternal == true { return .bus }
+        return VolumeFeedback.route(
+            busLive: false,
+            groupMemberCount: feedbackGroupUIDs(reuse: false).count,
+            groupIncludesSystemSounds: activeOutputGroup?.includeSystemSounds ?? false
+        )
+    }
+
+    /// Members for the pop path. Reading them costs ~0.8 ms, and the route check is always
+    /// followed at once by the enqueue or the prewarm, so that call hands over what it just read
+    /// (once, and only within a few milliseconds).
+    private func feedbackGroupUIDs(reuse: Bool) -> [String] {
+        let now = ProcessInfo.processInfo.systemUptime
+        if reuse, let handed = feedbackGroupCache, now - handed.at < 0.05 {
+            feedbackGroupCache = nil
+            return handed.uids
+        }
+        let uids = engagedGroupOutputUIDs()
+        feedbackGroupCache = (now, uids)
+        return uids
+    }
+
+    /// Connected members of the engaged group (clock first); empty when no group is engaged.
+    func engagedGroupOutputUIDs() -> [String] {
+        guard isOutputGroupEngaged, let group = activeOutputGroup, let clock = resolvedClockUID(for: group) else { return [] }
+        return followDefaultOutputUIDs(defaultUID: clock)
+    }
+
+    func playFeedbackPop(_ clip: PopClip, route: VolumeFeedback.Route, fallback: @escaping @MainActor () -> Void) -> Bool {
+        switch route {
+        case .bus:
+            return busHost?.playOneShot(clip) ?? false
+        case .group:
+            guard let group = activeOutputGroup else { return false }
+            return groupPopPlayer.play(clip, gain: 1, members: feedbackGroupUIDs(reuse: true), group: group, engine: self, fallback: fallback)
+        case .defaultDevice:
+            return false
+        }
+    }
+
+    func prewarmFeedbackPop(route: VolumeFeedback.Route) {
+        switch route {
+        case .bus:
+            busHost?.prewarmOneShot()
+        case .group:
+            guard let group = activeOutputGroup else { return }
+            groupPopPlayer.prewarm(members: feedbackGroupUIDs(reuse: true), group: group, engine: self)
+        case .defaultDevice:
+            break
+        }
+    }
+}
+
+// MARK: - Metronome on the group (legacy engine)
+
+extension AudioEngine: GroupMetronomeOutput {
+    var groupInternalWanted: Bool {
+        busHost == nil && engagedGroupOutputUIDs().count > 1 && (activeOutputGroup?.includeSystemSounds ?? false)
+    }
+
+    func startGroupInternal(_ render: @escaping BusInternalFeeder.Render, onFailure: @escaping @MainActor () -> Void) -> Bool {
+        guard groupInternalWanted, let group = activeOutputGroup else { return false }
+        return groupStreamPlayer.start(render, members: engagedGroupOutputUIDs(), group: group, engine: self, onFailure: onFailure)
+    }
+
+    func stopGroupInternal() { groupStreamPlayer.stop() }
+
+    var groupInternalIsLive: Bool { groupStreamPlayer.plays(on: engagedGroupOutputUIDs()) }
+
+    /// Legacy engine: group, member or lane changes re-pick the metronome output and refresh the
+    /// running stream's lanes. Runs from `busSync()`, which every such change already calls.
+    func legacyGroupSoundSync() {
+        metronome.groupRouteChanged()
+        if groupStreamPlayer.isActive, let group = activeOutputGroup {
+            groupStreamPlayer.refreshLanes(group: group, engine: self)
+        }
+    }
+}
 
 // MARK: - Effects bridge
 

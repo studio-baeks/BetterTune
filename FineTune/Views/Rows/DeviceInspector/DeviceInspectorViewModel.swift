@@ -63,7 +63,7 @@ final class DeviceInspectorViewModel {
             refresh()
         } catch {
             Self.logger.debug("Sample rate write refused: \(String(describing: error))")
-            sampleRateError = String(localized: "Couldn't change sample rate. The device refused.")
+            sampleRateError = l10n("Couldn't change sample rate. The device refused.")
             scheduleErrorClear()
         }
     }
@@ -93,11 +93,11 @@ final class DeviceInspectorViewModel {
         let hogOwner = deviceID.readHogModeOwner()
 
         return DeviceInspectorInfo(
-            transportLabel: transportType.displayLabel,
+            transportLabel: transportType.displayLabel(L10n.popup),
             sampleRate: sampleRate,
             availableSampleRates: available,
             sampleRateSettable: settable,
-            formatLabel: DeviceInspectorInfo.formatPhysicalFormat(asbd),
+            formatLabel: DeviceInspectorInfo.formatPhysicalFormat(asbd, locale: L10n.popup),
             hogModeOwner: hogOwner,
             uid: uid
         )
@@ -197,16 +197,16 @@ final class DeviceInspectorViewModel {
 extension TransportType {
     /// Capitalized label used in the inspector info grid. Distinct from the
     /// lowercased `description` which is used in the existing header row.
-    var displayLabel: String {
+    func displayLabel(_ locale: Locale) -> String {
         switch self {
-        case .builtIn:     return String(localized: "Built-in")
+        case .builtIn:     return l10n("Built-in", locale)
         case .usb:         return "USB"
         case .bluetooth:   return "Bluetooth"
         case .bluetoothLE: return "Bluetooth LE"
         case .airPlay:     return "AirPlay"
         case .hdmi:        return "HDMI"
-        case .virtual:     return String(localized: "Virtual")
-        default:           return String(localized: "Other")
+        case .virtual:     return l10n("Virtual", locale)
+        default:           return l10n("Other", locale)
         }
     }
 }

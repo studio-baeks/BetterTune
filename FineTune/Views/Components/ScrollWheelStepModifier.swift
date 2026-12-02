@@ -8,9 +8,11 @@ struct ScrollWheelStepModifier<V: BinaryFloatingPoint>: ViewModifier {
 
     @State private var handle = ScrollMonitorHandle()
     @State private var owner = OwnerWindowBox()
+    @State private var gateBox = ScrollClaimGateBox()
 
     func body(content: Content) -> some View {
-        content
+        ScrollActivityTracker.shared.start()
+        return content
             .onHover { hovering in
                 if hovering {
                     install()
@@ -24,11 +26,18 @@ struct ScrollWheelStepModifier<V: BinaryFloatingPoint>: ViewModifier {
 
     private func install() {
         let owner = owner
+        let gateBox = gateBox
+        gateBox.gate = ScrollClaimGate(priorScrollTime: ScrollActivityTracker.shared.lastEventTime)
         handle.install { event in
             // A hidden popup or closed window keeps its hover state; never swallow its scrolls.
             guard ScrollMonitorHandle.shouldConsume(eventWindow: event.window, ownerWindow: owner.window) else {
                 return event
             }
+            ScrollActivityTracker.shared.record(event.timestamp)
+            let decision = gateBox.gate.decide(
+                phase: event.phase, momentumPhase: event.momentumPhase, timestamp: event.timestamp)
+            // Only gestures that started over this slider are its own; the rest scroll the list.
+            guard decision == .consume else { return event }
             ScrollWheelStep.apply(
                 event: event,
                 value: &value,

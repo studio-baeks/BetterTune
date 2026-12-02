@@ -8,27 +8,27 @@ import Observation
 
 nonisolated enum GroupSummary {
     /// "Speakers + Headphones", "Speakers + Headphones + 1 more", "No devices".
-    static func members(names: [String], maxNames: Int = 2) -> String {
-        guard !names.isEmpty else { return String(localized: "No devices") }
+    static func members(names: [String], maxNames: Int = 2, locale: Locale) -> String {
+        guard !names.isEmpty else { return l10n("No devices", locale) }
         let shown = names.prefix(max(1, maxNames))
         var text = shown.joined(separator: " + ")
         let rest = names.count - shown.count
-        if rest > 0 { text += String(localized: " + \(rest) more") }
+        if rest > 0 { text += l10n(" + \(rest) more", locale) }
         return text
     }
 
     /// Why a group cannot be turned on, or nil when it can.
     /// `missing` are the names of required members that are not connected.
-    static func unavailableReason(connectedCount: Int, missing: [String]) -> String? {
-        if connectedCount == 0 { return String(localized: "No devices connected") }
+    static func unavailableReason(connectedCount: Int, missing: [String], locale: Locale) -> String? {
+        if connectedCount == 0 { return l10n("No devices connected", locale) }
         guard !missing.isEmpty else { return nil }
-        return missing.count == 1 ? String(localized: "\(missing[0]) is not connected") : String(localized: "\(missing.count) devices are not connected")
+        return missing.count == 1 ? l10n("\(missing[0]) is not connected", locale) : l10n("\(missing.count) devices are not connected", locale)
     }
 
     /// Default name for a group created without one: "Group", "Group 2", "Group 3"…
-    static func newGroupName(existing: [String]) -> String {
+    static func newGroupName(existing: [String], locale: Locale) -> String {
         let taken = Set(existing.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
-        let base = String(localized: "Group")
+        let base = l10n("Group", locale)
         if !taken.contains(base.lowercased()) { return base }
         var n = 2
         while taken.contains("\(base) \(n)".lowercased()) { n += 1 }

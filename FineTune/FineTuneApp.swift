@@ -49,6 +49,7 @@ struct FineTuneApp: App {
     @State private var menuBarPopupController: MenuBarPopupController
     @State private var shortcutsRegistry: ShortcutsRegistry
     @State private var resolver: TargetAppResolver
+    @State private var starter: StarterWindowController
     @StateObject private var updateManager = UpdateManager()
     @State private var showMenuBarExtra = true
 
@@ -69,8 +70,10 @@ struct FineTuneApp: App {
                 mediaKeyStatus: mediaKeyStatus,
                 mediaKeyMonitor: mediaKeyMonitor,
                 shortcutsRegistry: shortcutsRegistry,
-                updateManager: updateManager
+                updateManager: updateManager,
+                onShowStarter: { starter.show() }
             )
+            .uiLanguage(.settings, audioEngine.settingsManager)
         }
         FluidMenuBarExtra("BetterTune", image: launchIconImage, isInserted: $showMenuBarExtra) {
             menuBarContent
@@ -93,6 +96,7 @@ struct FineTuneApp: App {
             hudController: hudController,
             mediaKeyMonitor: mediaKeyMonitor
         )
+        .uiLanguage(.popup, audioEngine.settingsManager)
         .task {
             // Idempotent: subsequent task runs (popup re-open) are no-ops inside start().
             shortcutsRegistry.start()
@@ -123,6 +127,7 @@ struct FineTuneApp: App {
                 importedFineTune = true
             }
         }
+        StarterPolicy.prepare(isFirstLaunch: isFirstLaunch, settings: settings)
         if isFirstLaunch {
             settings.flushSync()  // creates the file so the first-run path is one-time
             DispatchQueue.main.async { FineTuneImporter.presentRunningAlertIfNeeded() }
@@ -145,6 +150,8 @@ struct FineTuneApp: App {
         let popupService = PopupVisibilityService()
         let hud = HUDWindowController(settingsManager: settings, mediaKeyStatus: statusService, popupVisibility: popupService)
         let feedbackPlayer = VolumeFeedbackPlayer()
+        feedbackPlayer.output = engine
+        if !hostingTests { feedbackPlayer.preload() }
 
         let monitor = MediaKeyMonitor(
             decoder: IOKitMediaKeyDecoder(),
@@ -176,6 +183,7 @@ struct FineTuneApp: App {
         // Defer start() so NSApplication.shared is fully bootstrapped before we walk NSApp.windows.
         if !hostingTests {
             DispatchQueue.main.async { [coordinator] in coordinator.start() }
+            DispatchQueue.main.async { [hud] in hud.prewarm() }
             // BetterTune: only the Dock tile keeps FineTune's icon. The bundle icon, which
             // Finder, About, update prompts and System Settings show, is BetterTune's own.
             // Draw only the Dock tile: changing applicationIconImage also put FineTune's
@@ -247,6 +255,12 @@ struct FineTuneApp: App {
         }
         _resolver = State(initialValue: resolver)
 
+        let starterController = StarterWindowController(
+            settings: settings, permission: permission,
+            accessibility: accessibilityService, popup: popupController
+        )
+        _starter = State(initialValue: starterController)
+
         // Pass engine to AppDelegate
         _appDelegate.wrappedValue.audioEngine = engine
 
@@ -254,9 +268,12 @@ struct FineTuneApp: App {
             return
         }
 
-        if permission.status == .unknown {
+        // A fresh install asks from the Starter's permission step instead, so the system
+        // dialog does not appear before BetterTune has said why it needs it.
+        if permission.status == .unknown && !StarterPolicy.shouldShow(settings: settings) {
             permission.request()
         }
+        DispatchQueue.main.async { [starterController] in starterController.showIfNeeded() }
 
         // DeviceVolumeMonitor is now created and started inside AudioEngine
         // This ensures proper initialization order: deviceMonitor.start() -> deviceVolumeMonitor.start()

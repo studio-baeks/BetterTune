@@ -59,6 +59,13 @@ final class AudioRecordingPermission {
         #endif
     }
 
+    /// Opens Privacy & Security → Screen & System Audio Recording.
+    func openSystemSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     // MARK: - App Activation Observer
 
     private func registerForActivation() {

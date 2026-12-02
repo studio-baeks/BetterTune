@@ -4,9 +4,9 @@ import SwiftUI
 
 @MainActor
 struct AudioTab: View {
+    @Environment(\.locale) private var locale
     @Bindable var settings: SettingsManager
     @Bindable var audioEngine: AudioEngine
-    @Bindable var deviceVolumeMonitor: DeviceVolumeMonitor
 
     /// Memoized sorted output devices for the system-sounds picker.
     @State private var sortedOutputDevices: [AudioDevice] = []
@@ -51,8 +51,14 @@ struct AudioTab: View {
         .onChange(of: settings.appSettings.pauseWhenIdle) { _, _ in
             audioEngine.idleSuspensionChanged()
         }
-        .onChange(of: settings.appSettings.autoDirectInputApps) { _, _ in
-            audioEngine.autoDirectInputAppsChanged()
+        .onChange(of: settings.appSettings.performanceDirectInputApps) { _, _ in
+            audioEngine.performanceBehaviorChanged()
+        }
+        .onChange(of: settings.appSettings.performanceBypassEffects) { _, _ in
+            audioEngine.performanceBehaviorChanged()
+        }
+        .onChange(of: settings.appSettings.performanceBypassLoudness) { _, _ in
+            audioEngine.performanceBehaviorChanged()
         }
         .onChange(of: settings.appSettings.performanceModeAutoDeviceUIDs) { _, _ in
             audioEngine.performanceSettingsChanged()
@@ -107,6 +113,7 @@ struct AudioTab: View {
             ) {
                 EmptyView()
             }
+            PanelCard {
             EQPanelView(
                 settings: $masterEQ,
                 userPresets: settings.getUserPresets(),
@@ -130,8 +137,11 @@ struct AudioTab: View {
                 },
                 onRenameUserPreset: { id, newName in
                     settings.updateUserPreset(id: id, name: newName)
-                }
+                },
+                showsBackground: false,
+                usesPanelGrid: true
             )
+            }
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
@@ -142,19 +152,20 @@ struct AudioTab: View {
     private var engineSection: some View {
         SettingsSection("Engine") {
             SettingsRow(
-                "Engine",
-                descriptionText: EffectsGating.summary(settings.appSettings.engineMode)
+                BusEngineAvailability.isReady ? "Use mix bus" : "Use mix bus (beta)",
+                descriptionText: EffectsGating.summary(settings.appSettings.engineMode, locale)
             ) {
-                HStack(spacing: 6) {
-                    ForEach(EngineMode.allCases, id: \.self) { mode in
-                        engineChoice(mode)
-                    }
-                }
+                // One switch instead of two look-alike buttons: on = mix bus, off = Legacy.
+                Toggle("", isOn: busEngineBinding)
+                    .toggleStyle(.paperSwitch)
+                    .labelsHidden()
+                    .disabled(!EffectsGating.isSelectable(.bus, busReady: BusEngineAvailability.allowsBusEngine))
+                    .accessibilityLabel("Use mix bus (beta)")
             }
             if !BusEngineAvailability.isReady {
                 Text(BusEngineAvailability.allowsBusEngine
                      ? "Mix bus is in beta. Switching takes effect at once. Launch with --legacy-engine to force Legacy."
-                     : "Mix bus: \(EffectsGating.busUnavailableNote)")
+                     : "Mix bus: \(EffectsGating.busUnavailableNote(locale))")
                     .font(.system(size: 11))
                     .foregroundStyle(DesignTokens.Colors.textTertiary)
                     .padding(.horizontal, 16)
@@ -163,30 +174,18 @@ struct AudioTab: View {
         }
     }
 
-    private func engineChoice(_ mode: EngineMode) -> some View {
-        let selectable = EffectsGating.isSelectable(mode, busReady: BusEngineAvailability.allowsBusEngine)
-        let effective = EffectsGating.effectiveMode(requested: settings.appSettings.engineMode,
-                                                    busReady: BusEngineAvailability.allowsBusEngine)
-        let selected = effective == mode
-        return Button {
-            if let next = EffectsGating.selection(mode, busReady: BusEngineAvailability.allowsBusEngine) {
-                settings.appSettings.engineMode = next
-            }
-        } label: {
-            Text(EffectsGating.displayName(mode))
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background {
-                    RoundedRectangle(cornerRadius: DesignTokens.Dimensions.buttonRadius)
-                        .fill(selected ? DesignTokens.Colors.glassFillStrong : DesignTokens.Colors.pickerBackground)
+    private var busEngineBinding: Binding<Bool> {
+        Binding(
+            get: {
+                EffectsGating.effectiveMode(requested: settings.appSettings.engineMode,
+                                            busReady: BusEngineAvailability.allowsBusEngine) == .bus
+            },
+            set: { on in
+                if let next = EffectsGating.selection(on ? .bus : .legacy, busReady: BusEngineAvailability.allowsBusEngine) {
+                    settings.appSettings.engineMode = next
                 }
-        }
-        .buttonStyle(.plain)
-        .disabled(!selectable)
-        .opacity(selectable ? 1 : 0.45)
-        .accessibilityLabel(EffectsGating.displayName(mode))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        )
     }
 
     // MARK: - Devices
@@ -200,48 +199,6 @@ struct AudioTab: View {
                 Toggle("", isOn: $settings.appSettings.lockInputDevice)
                     .toggleStyle(.paperSwitch)
                     .labelsHidden()
-            }
-            SettingsRowDivider()
-            SettingsRow(
-                "System Sounds",
-                description: "Where alerts and effects play"
-            ) {
-                SystemSoundsDevicePicker(
-                    devices: sortedOutputDevices,
-                    deviceIconOverrides: audioEngine.settingsManager.deviceIconOverrides,
-                    selectedDeviceUID: deviceVolumeMonitor.systemDeviceUID,
-                    defaultDeviceUID: deviceVolumeMonitor.defaultDeviceUID,
-                    isFollowingDefault: deviceVolumeMonitor.isSystemFollowingDefault,
-                    onDeviceSelected: { deviceUID in
-                        if let device = sortedOutputDevices.first(where: { $0.uid == deviceUID }) {
-                            deviceVolumeMonitor.setSystemDeviceExplicit(device.id)
-                        }
-                    },
-                    onSelectFollowDefault: {
-                        deviceVolumeMonitor.setSystemFollowDefault()
-                    }
-                )
-            }
-            SettingsRowDivider()
-            SettingsRow(
-                "Alert Volume",
-                description: "Volume for alerts and notifications"
-            ) {
-                VolumeSlider(
-                    Binding(
-                        get: { deviceVolumeMonitor.alertVolume },
-                        set: { deviceVolumeMonitor.setAlertVolume($0) }
-                    ),
-                    range: 0...1,
-                    width: 280
-                )
-            }
-            .task {
-                // No CoreAudio listener for alert volume — must poll via AppleScript.
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(2))
-                    deviceVolumeMonitor.refreshAlertVolume()
-                }
             }
         }
     }
@@ -260,10 +217,28 @@ struct AudioTab: View {
             }
             SettingsRowDivider()
             SettingsRow(
-                "Skip Apps Using Input",
-                description: "Apps that record or monitor input are never tapped"
+                "Input apps play directly",
+                description: "Apps that use input are left untapped. Off: they stay routed to output groups and devices"
             ) {
-                Toggle("", isOn: $settings.appSettings.autoDirectInputApps)
+                Toggle("", isOn: $settings.appSettings.performanceDirectInputApps)
+                    .toggleStyle(.paperSwitch)
+                    .labelsHidden()
+            }
+            SettingsRowDivider()
+            SettingsRow(
+                "Turn off EQ and effects",
+                description: "Bypasses app, master and device EQ, AutoEQ and effects on apps that stay tapped"
+            ) {
+                Toggle("", isOn: $settings.appSettings.performanceBypassEffects)
+                    .toggleStyle(.paperSwitch)
+                    .labelsHidden()
+            }
+            SettingsRowDivider()
+            SettingsRow(
+                "Turn off loudness and leveler",
+                description: "Bypasses loudness compensation and the leveler on apps that stay tapped"
+            ) {
+                Toggle("", isOn: $settings.appSettings.performanceBypassLoudness)
                     .toggleStyle(.paperSwitch)
                     .labelsHidden()
             }
@@ -304,7 +279,7 @@ struct AudioTab: View {
         VStack(spacing: 0) {
             SettingsRow(
                 "Performance Mode: Devices",
-                description: "Turn performance mode on while another app uses one of these devices. Input apps stay direct and these devices are left alone; other apps keep playing without EQ, effects or leveling."
+                description: "Turn performance mode on while another app uses one of these devices. These devices are left alone."
             ) {
                 EmptyView()
             }
@@ -334,7 +309,7 @@ struct AudioTab: View {
         VStack(spacing: 0) {
             SettingsRow(
                 "Performance Mode: Apps",
-                description: "Turn performance mode on while one of these apps runs. Input apps stay direct; other apps keep playing without EQ, effects or leveling."
+                description: "Turn performance mode on while one of these apps runs."
             ) {
                 addMenu(candidates: runningCandidatesForPerformanceList) { candidate in
                     addAutoBundleID(candidate.id)
@@ -355,7 +330,7 @@ struct AudioTab: View {
 
     private var runningCandidatesForDirectList: [ListCandidate] {
         audioEngine.apps
-            .filter { !audioEngine.isIgnored(identifier: $0.persistenceIdentifier) }
+            .filter { !$0.isSystemVoice && !audioEngine.isIgnored(identifier: $0.persistenceIdentifier) }
             .map { ListCandidate(id: $0.persistenceIdentifier, name: $0.name) }
     }
 

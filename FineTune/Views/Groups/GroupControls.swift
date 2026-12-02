@@ -125,6 +125,7 @@ struct DelayScrollModifier: ViewModifier {
     /// The monitor closure outlives the body evaluation that installed it, so it reads the
     /// latest value and setter through this box instead of a captured snapshot.
     @State private var live = LiveDelay()
+    @State private var gateBox = ScrollClaimGateBox()
 
     final class LiveDelay {
         var delayMs = 0.0
@@ -136,6 +137,7 @@ struct DelayScrollModifier: ViewModifier {
         live.delayMs = delayMs
         live.sampleRate = sampleRate
         live.set = { [_delayMs] in _delayMs.wrappedValue = $0 }
+        ScrollActivityTracker.shared.start()
         return content
             .onHover { hovering in
                 if hovering { install() } else { uninstall() }
@@ -147,10 +149,16 @@ struct DelayScrollModifier: ViewModifier {
     private func install() {
         let live = live
         let owner = owner
+        let gateBox = gateBox
+        gateBox.gate = ScrollClaimGate(priorScrollTime: ScrollActivityTracker.shared.lastEventTime)
         handle.install { event in
             guard ScrollMonitorHandle.shouldConsume(eventWindow: event.window, ownerWindow: owner.window) else {
                 return event
             }
+            ScrollActivityTracker.shared.record(event.timestamp)
+            let decision = gateBox.gate.decide(
+                phase: event.phase, momentumPhase: event.momentumPhase, timestamp: event.timestamp)
+            guard decision == .consume else { return event }
             let flags = event.modifierFlags
             let size = DelayStepSize.from(option: flags.contains(.option), shift: flags.contains(.shift))
             // Shift turns a vertical wheel into a horizontal one on some mice; read both axes.

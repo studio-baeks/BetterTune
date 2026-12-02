@@ -51,8 +51,8 @@ struct ClassicStyleHUD: View {
     #endif
 
     private var accessibilityDescription: String {
-        if mute { return String(localized: "Muted") }
-        return String(localized: "Volume \(Int((displayValue * 100).rounded())) percent")
+        if mute { return l10n("Muted", L10n.popup) }
+        return l10n("Volume \(Int((displayValue * 100).rounded())) percent", L10n.popup)
     }
 
     // MARK: - Body
@@ -102,7 +102,6 @@ struct ClassicStyleHUD: View {
                 }
                 Spacer().frame(width: Self.tileSideInset)
             }
-            .animation(DesignTokens.Animation.quick, value: filledTileCount)
         }
         .frame(height: 80)
     }

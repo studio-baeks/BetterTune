@@ -27,16 +27,20 @@ struct BoostChevronShape: Shape {
     }
 }
 
-/// macOS-style boost badge on an app icon: an accent circle at the bottom-right corner with
-/// white chevrons (one for 2x, two for 3x, three for 4x). The icon is cut out around the
-/// circle, so it reads on any row background (hover, expanded panel, glass).
+/// macOS-style badges on an app icon: an accent circle at the bottom-right corner. The boost
+/// badge has white chevrons (one for 2x, two for 3x, three for 4x); the pin badge a white pin.
+/// With both, the pin sits left of the boost. The icon is cut out around each circle, so they
+/// read on any row background (hover, expanded panel, glass).
 struct BoostBadgeModifier: ViewModifier {
     let level: BoostLevel
+    var pinned: Bool = false
 
     static let diameter: CGFloat = 15
     static let ring: CGFloat = 2
     /// The circle's centre sits this far inside the icon's bottom-right corner.
     static let inset: CGFloat = 4
+    /// Distance between the centres of two badges.
+    static let pitch: CGFloat = diameter + 1
 
     private var count: Int {
         switch level {
@@ -47,8 +51,17 @@ struct BoostBadgeModifier: ViewModifier {
         }
     }
 
+    /// Centre offsets from the bottom-right anchor (0 = the corner position), right to left.
+    private var slots: [(offset: CGFloat, isPin: Bool)] {
+        var result: [(CGFloat, Bool)] = []
+        var next: CGFloat = 0
+        if count > 0 { result.append((next, false)); next += Self.pitch }
+        if pinned { result.append((next, true)) }
+        return result
+    }
+
     func body(content: Content) -> some View {
-        if count == 0 {
+        if slots.isEmpty {
             content
         } else {
             content
@@ -57,21 +70,36 @@ struct BoostBadgeModifier: ViewModifier {
                         let hole = Self.diameter + Self.ring * 2
                         Rectangle()
                             .overlay {
-                                Circle()
-                                    .frame(width: hole, height: hole)
-                                    .position(x: proxy.size.width - Self.inset, y: proxy.size.height - Self.inset)
-                                    .blendMode(.destinationOut)
+                                ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
+                                    Circle()
+                                        .frame(width: hole, height: hole)
+                                        .position(x: proxy.size.width - Self.inset - slot.offset, y: proxy.size.height - Self.inset)
+                                        .blendMode(.destinationOut)
+                                }
                             }
                             .compositingGroup()
                     }
                 }
                 .overlay {
                     GeometryReader { proxy in
-                        badge.position(x: proxy.size.width - Self.inset, y: proxy.size.height - Self.inset)
+                        ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
+                            (slot.isPin ? AnyView(pinBadge) : AnyView(badge))
+                                .position(x: proxy.size.width - Self.inset - slot.offset, y: proxy.size.height - Self.inset)
+                        }
                     }
                 }
-                .accessibilityLabel("Volume boost \(level.label)")
+                .accessibilityLabel(count > 0 ? "Volume boost \(level.label)" : "Pinned")
         }
+    }
+
+    private var pinBadge: some View {
+        ZStack {
+            Circle().fill(DesignTokens.Colors.accentPrimary)
+            Image(systemName: "pin.fill")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(Color.white)
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
     }
 
     private var badge: some View {
@@ -92,9 +120,21 @@ struct BoostBadgeModifier: ViewModifier {
 }
 
 extension View {
-    /// Boost badge on an app icon (nothing at 1x).
-    func boostBadge(_ level: BoostLevel) -> some View {
-        modifier(BoostBadgeModifier(level: level))
+    /// Boost badge on an app icon (nothing at 1x), plus a pin badge for pinned apps.
+    func boostBadge(_ level: BoostLevel, pinned: Bool = false) -> some View {
+        modifier(BoostBadgeModifier(level: level, pinned: pinned))
+    }
+}
+
+private struct AppIsPinnedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set by the popup around an app row so its icon shows the pin badge.
+    var appIsPinned: Bool {
+        get { self[AppIsPinnedKey.self] }
+        set { self[AppIsPinnedKey.self] = newValue }
     }
 }
 
@@ -140,23 +180,20 @@ struct RowLevelMeter: View {
 
 // MARK: - Edit-mode columns
 // Every edit-mode row (devices, groups, paired devices, sounds, direct) uses the same columns:
-// [handle 16][number 16][icon 22][name flex][slot 28][slot 28], so icons, names and the
+// [handle 16][icon 28][name flex][slot 28][slot 28], so icons, names and the
 // right-hand controls (eye, info, pencil, pin, Connect) line up from section to section.
 
 extension DesignTokens.Dimensions {
     static let editHandleWidth: CGFloat = 16
-    static let editNumberWidth: CGFloat = 16
     static let editSlot: CGFloat = 28
 }
 
 /// Empty stand-ins for the drag handle and the priority number of rows that have neither.
 struct EditRowLeadSpacer: View {
     var handle = true
-    var number = true
 
     var body: some View {
         if handle { Color.clear.frame(width: DesignTokens.Dimensions.editHandleWidth, height: 1) }
-        if number { Color.clear.frame(width: DesignTokens.Dimensions.editNumberWidth, height: 1) }
     }
 }
 

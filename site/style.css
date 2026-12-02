@@ -152,10 +152,11 @@ td.no { color: var(--ink-secondary); }
 /* download */
 .dl { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .dl > * { min-width: 0; }
-@media (min-width: 840px) { .dl { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
+@media (min-width: 840px) { .dl { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: stretch; } }
 .code { display: flex; align-items: center; gap: 8px; background: var(--bg-sunken); border: 1px solid var(--border-base); border-radius: var(--radius-sm); padding: 10px 12px; margin: 16px 0 0; }
-.code code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-.code code::-webkit-scrollbar { display: none; }
+.code code { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.code .nb { white-space: nowrap; }
+@media (max-width: 480px) { .code code { font-size: 12px; } }
 .copy { flex: none; min-height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-hover); background: var(--bg-raised); color: var(--ink-primary); font: 600 .8rem var(--sans); cursor: pointer; }
 .copy:hover { border-color: var(--ink-secondary); }
 .copy[hidden] { display: none; }

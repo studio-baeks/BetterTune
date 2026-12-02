@@ -24,6 +24,7 @@ struct IconStyleSegmentedControl: View {
 }
 
 private struct IconOption: View {
+    @Environment(\.locale) private var locale
     let style: MenuBarIconStyle
     let isSelected: Bool
     let onSelect: () -> Void
@@ -54,7 +55,7 @@ private struct IconOption: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(style.displayName)
+        .accessibilityLabel(style.displayName(locale))
     }
 }
 

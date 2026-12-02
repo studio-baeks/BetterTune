@@ -69,6 +69,11 @@ final class BusEngineHost {
     var onInternalRouteChanged: (() -> Void)?
 
     private var internalRender: BusInternalFeeder.Render?
+    /// One-shot sounds (volume-feedback pop) mixed into the internal stream next to `internalRender`.
+    private let oneShots = OneShotMixer()
+    /// The feeder is running, for `internalRender`, one-shots, or both.
+    private var isFeeding = false
+    private var oneShotWork: EngineScheduledWork?
     private var lastCanPlayInternal = false
     private var routeWork: EngineScheduledWork?
     private let scheduler: any EngineScheduling
@@ -128,6 +133,7 @@ final class BusEngineHost {
         guard !isShutDown else { return }
         isShutDown = true
         stopInternal()
+        stopFeeding()
         routeWork?.cancel(); routeWork = nil
         controller.shutdown()
         effects.shutdown()
@@ -156,20 +162,95 @@ final class BusEngineHost {
     /// Starts feeding `render` to the system bus. False when there is no live system bus.
     @discardableResult
     func startInternal(_ render: @escaping BusInternalFeeder.Render) -> Bool {
-        guard !isShutDown, canPlayInternal, let feeder else { return false }
+        guard !isShutDown, canPlayInternal else { return false }
         internalRender = render
-        controller.setInternalTarget(systemKey)
-        updateFeederRouting()
-        feeder.start(render: render, runsOnTimer: feederRunsOnTimer)
-        scheduleRouteRefresh()
+        startFeeding()
         return true
     }
 
     func stopInternal() {
         guard internalRender != nil else { return }
         internalRender = nil
+        // A pop still ringing keeps the stream alive; it ends with its own idle check.
+        if oneShots.isIdle { stopFeeding() } else { startFeeding() }
+    }
+
+    /// Test seam: false restores the old behaviour (a pop waits behind the queued silence).
+    var flushSilenceOnPop = true
+
+    /// Plays a short sound through the system bus (every group member, with its delay, trim and
+    /// EQ), next to whatever else the internal source carries. False when there is no live bus.
+    @discardableResult
+    func playOneShot(_ clip: PopClip, gain: Float = 1) -> Bool {
+        guard !isShutDown, canPlayInternal else { return false }
+        // A stream that carries nothing but silence (earlier pop finished, no metronome) has up to
+        // two IO cycles queued ahead of the new sound. Drop them and refill at once, so the pop
+        // is the next thing the bus reads instead of waiting behind the silence.
+        let flushesSilence = flushSilenceOnPop && isFeeding && internalRender == nil && oneShots.isIdle
+        if flushesSilence, let feeder, let source = controller.internalSource {
+            let mixer = oneShots
+            feeder.perform {
+                source.discardQueued()
+                mixer.trigger(clip, gain: gain)
+                feeder.step()
+            }
+        } else {
+            oneShots.trigger(clip, gain: gain)
+        }
+        if !isFeeding { startFeeding() }
+        scheduleOneShotCheck(after: clip.duration + 0.25)
+        return true
+    }
+
+    /// Wakes the system bus ahead of a pop (a suspended bus resumes its IO when the stream starts),
+    /// then lets the stream lapse if no pop follows.
+    func prewarmOneShot() {
+        guard !isShutDown, canPlayInternal, !isFeeding else { return }
+        startFeeding()
+        scheduleOneShotCheck(after: 0.5)
+    }
+
+    /// Test hook: the one-shot mixer holds a sound that has not finished.
+    var hasOneShotsPlaying: Bool { !oneShots.isIdle }
+
+    private func compositeRender() -> BusInternalFeeder.Render {
+        let base = internalRender
+        let mixer = oneShots
+        return { mono, frames, rate in
+            if let base { base(mono, frames, rate) } else { mono.update(repeating: 0, count: frames) }
+            mixer.mix(into: mono, frames: frames, sampleRate: rate)
+        }
+    }
+
+    private func startFeeding() {
+        guard let feeder else { return }
+        isFeeding = true
+        controller.setInternalTarget(systemKey)
+        updateFeederRouting()
+        feeder.start(render: compositeRender(), runsOnTimer: feederRunsOnTimer)
+        scheduleRouteRefresh()
+    }
+
+    private func stopFeeding() {
+        oneShotWork?.cancel(); oneShotWork = nil
+        guard isFeeding else { return }
+        isFeeding = false
         feeder?.stop()
         controller.setInternalTarget(nil)
+    }
+
+    /// Stops the stream once the last pop has played out and nothing else feeds it.
+    private func scheduleOneShotCheck(after delay: TimeInterval) {
+        oneShotWork?.cancel()
+        oneShotWork = scheduler.schedule(after: delay) { [weak self] in
+            guard let self else { return }
+            self.oneShotWork = nil
+            if !self.oneShots.isIdle {
+                self.scheduleOneShotCheck(after: 0.1)
+            } else if self.internalRender == nil {
+                self.stopFeeding()
+            }
+        }
     }
 
     /// Test hook: one feeder pass without the timer thread.
@@ -186,13 +267,16 @@ final class BusEngineHost {
     private func refreshInternalRoute() {
         let can = canPlayInternal
         defer { lastCanPlayInternal = can }
-        guard internalRender != nil else {
+        guard internalRender != nil || isFeeding else {
             if can && !lastCanPlayInternal { onInternalRouteChanged?() }
             return
         }
         if !canPlayInternal {
-            stopInternal()
-            onInternalRouteChanged?()
+            let hadBase = internalRender != nil
+            internalRender = nil
+            oneShots.clear()
+            stopFeeding()
+            if hadBase { onInternalRouteChanged?() }
             return
         }
         if controller.internalTarget != systemKey { controller.setInternalTarget(systemKey) }
@@ -204,7 +288,7 @@ final class BusEngineHost {
     private func scheduleRouteRefresh() {
         routeWork?.cancel()
         routeWork = scheduler.schedule(after: 0.25) { [weak self] in
-            guard let self, self.internalRender != nil else { return }
+            guard let self, self.internalRender != nil || self.isFeeding else { return }
             self.refreshInternalRoute()
             self.scheduleRouteRefresh()
         }

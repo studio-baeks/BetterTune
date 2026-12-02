@@ -233,6 +233,20 @@ struct HUDRepeatTests {
         hud.shutdown()
     }
 
+    @Test("a key during the fade-out brings the HUD back to its full width")
+    func keyDuringFadeOutRestoresWidth() async {
+        let hud = makeController()
+        hud.show(sliderFraction: 0.3, mute: false, deviceName: "X")
+        try? await Task.sleep(for: .milliseconds(600))   // grow-in done
+        let full = hud.panelFrame
+        hud.hide()                                        // fades out and closes in to 277/308
+        try? await Task.sleep(for: .milliseconds(100))   // mid fade
+        hud.show(sliderFraction: 0.35, mute: false, deviceName: "X")
+        try? await Task.sleep(for: .milliseconds(600))   // the fade's own frame animation has run out
+        #expect(hud.panelFrame == full, "frame \(String(describing: hud.panelFrame)) vs \(String(describing: full))")
+        hud.shutdown()
+    }
+
     @Test("a moved screen still re-frames the visible HUD")
     func movedFrameReframes() {
         let hud = makeController()

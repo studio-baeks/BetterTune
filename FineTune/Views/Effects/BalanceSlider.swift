@@ -4,6 +4,7 @@
 import SwiftUI
 
 struct BalanceSlider: View {
+    @Environment(\.locale) private var locale
     @Binding var value: Float
     var isEnabled: Bool = true
 
@@ -51,7 +52,7 @@ struct BalanceSlider: View {
         .allowsHitTesting(isEnabled)
         .accessibilityElement()
         .accessibilityLabel("Balance")
-        .accessibilityValue(BalanceMapping.label(for: value))
+        .accessibilityValue(BalanceMapping.label(for: value, locale))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: value = BalanceMapping.stepped(value, by: 1)
@@ -64,6 +65,7 @@ struct BalanceSlider: View {
 
 /// "Balance  L ---o--- R  Center" row used by the app panel and the device inspector.
 struct BalanceRow: View {
+    @Environment(\.locale) private var locale
     @Binding var value: Float
     var isEnabled: Bool = true
 
@@ -81,7 +83,7 @@ struct BalanceRow: View {
             Text("R")
                 .font(DesignTokens.Typography.eqLabel)
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
-            Text(BalanceMapping.label(for: value))
+            Text(BalanceMapping.label(for: value, locale))
                 .font(DesignTokens.Typography.percentage)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .frame(width: 44, alignment: .trailing)

@@ -61,6 +61,12 @@ nonisolated final class BusInternalFeeder: @unchecked Sendable {
         t.resume()
     }
 
+    /// Runs `block` in order with the feeder's own fill passes: on the feeder queue while the timer
+    /// runs, inline otherwise (tests step the feeder by hand). Safe from the main thread.
+    func perform(_ block: @escaping @Sendable () -> Void) {
+        if timer != nil { queue.async(execute: block) } else { block() }
+    }
+
     func stop() {
         if let t = timer {
             timer = nil
@@ -75,6 +81,7 @@ nonisolated final class BusInternalFeeder: @unchecked Sendable {
 
     /// One fill pass: tops the ring up to about two IO cycles. Tests call this directly.
     func step() {
+        // `render` is nil after stop(); a block queued before the stop then does nothing.
         guard let render else { return }
         let target = min(max(2 * cycle.load(ordering: .relaxed), Self.minTargetFrames), Self.maxTargetFrames)
         let rate = sampleRate

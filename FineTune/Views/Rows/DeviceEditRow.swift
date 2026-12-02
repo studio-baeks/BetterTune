@@ -2,32 +2,32 @@
 import SwiftUI
 import AppKit
 
-/// Priority-edit-mode row with drag handle, priority number, icon+name,
+/// Priority-edit-mode row with drag handle, icon+name,
 /// DEFAULT badge, hide toggle, and an info/close button that expands the
 /// Device Inspector pane. Icon opens the icon picker; name+badge is the
 /// tap region for expand — siblings keep their own gestures.
 struct DeviceEditRow<ExpandedContent: View>: View {
     let device: AudioDevice
     var iconOverrideSymbol: String? = nil
-    let priorityIndex: Int
     let isDefault: Bool
     let isInputDevice: Bool
-    let deviceCount: Int
     let isExpanded: Bool
     let isHidden: Bool
-    let onReorder: (Int) -> Void
     let onToggleExpand: () -> Void
     let onToggleHidden: () -> Void
     var onIconSelect: ((String?) -> Void)? = nil
     /// Output group rows reuse this row: the group's SF Symbol replaces the device glyph (no
-    /// picker), `caption` lists the members, and the info slot holds a pencil for the editor.
+    /// picker), `caption` lists the members, and the info slot opens the group's info sheet.
     var groupSymbol: String? = nil
     var caption: String? = nil
+    /// Live reorder: pointer travel of a drag that starts on the row header.
+    var onDrag: ((ReorderDragEvent) -> Void)? = nil
     @ViewBuilder let expandedContent: () -> ExpandedContent
 
     @State private var isInfoButtonHovered = false
     @State private var showingIconPicker = false
     @State private var isIconHovered = false
+    @State private var isDragging = false
 
     private var displayIcon: NSImage? {
         DeviceIconResolver.displayIcon(
@@ -40,7 +40,13 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     var body: some View {
         ExpandableGlassRow(isExpanded: isExpanded) {
             headerRow
-                .opacity(isHidden && !isDefault ? 0.5 : 1.0)
+                // Global space, so the reading does not shift while the row itself moves.
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                        .onChanged { isDragging = true; onDrag?(.changed($0.translation.height)) }
+                        .onEnded { isDragging = false; onDrag?(.ended($0.translation.height)) }
+                )
+                .opacity(isHidden ? 0.5 : 1.0)
                 .animation(.easeOut(duration: 0.2), value: isHidden)
         } expandedContent: {
             expandedContent()
@@ -63,29 +69,14 @@ struct DeviceEditRow<ExpandedContent: View>: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
                 .frame(width: DesignTokens.Dimensions.editHandleWidth)
-
-            EditablePriority(
-                index: priorityIndex,
-                count: deviceCount,
-                onReorder: onReorder
-            )
+                .frame(height: DesignTokens.Dimensions.rowIconSlot)
+                .contentShape(Rectangle())
+                .pointerStyle(isDragging ? .grabActive : .grabIdle)
 
             iconButton
 
             HStack(spacing: DesignTokens.Spacing.sm) {
                 nameBlock
-
-                if isDefault {
-                    Text("DEFAULT")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule()
-                                .fill(DesignTokens.Colors.glassFillStrong)
-                        )
-                }
 
                 Spacer()
             }
@@ -126,10 +117,9 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     @ViewBuilder
     private var iconButton: some View {
         if let groupSymbol {
-            Image(systemName: groupSymbol)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
-                .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
+            // The same badge as the popup rows, so editing does not change the icons.
+            DeviceBadge(icon: nil, isSelected: isDefault, fallbackSymbol: groupSymbol)
+                .rowIconSlot()
         } else {
             deviceIconButton
         }
@@ -139,18 +129,9 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         Button {
             showingIconPicker = true
         } label: {
-            Group {
-                if let icon = displayIcon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    Image(systemName: isInputDevice ? "mic" : "speaker.wave.2")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
+            DeviceBadge(icon: displayIcon, isSelected: isDefault,
+                        fallbackSymbol: isInputDevice ? "mic" : "speaker.wave.2.fill")
+            .rowIconSlot()
             .overlay(alignment: .bottomTrailing) {
                 if isIconHovered {
                     Image(systemName: "pencil.circle.fill")
@@ -176,19 +157,15 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         }
     }
 
-    /// Eye / eye-slash toggle. Disabled for the current default device —
-    /// it stays visible while it's the default.
+    /// Eye / eye-slash toggle, the same for devices and groups. The output in use can be hidden
+    /// too: the popup keeps showing it while it is in use (blue badge) and drops it afterwards.
     private var hideToggleButton: some View {
         Button {
             onToggleHidden()
         } label: {
             Image(systemName: isHidden ? "eye.slash" : "eye")
                 .font(.system(size: 11))
-                .foregroundStyle(
-                    isDefault
-                        ? DesignTokens.Colors.textTertiary.opacity(0.4)
-                        : (isHidden ? DesignTokens.Colors.mutedIndicator : DesignTokens.Colors.textTertiary)
-                )
+                .foregroundStyle(isHidden ? DesignTokens.Colors.mutedIndicator : DesignTokens.Colors.textTertiary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(
                     minWidth: DesignTokens.Dimensions.minTouchTarget,
@@ -197,11 +174,8 @@ struct DeviceEditRow<ExpandedContent: View>: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isDefault)
-        .help(isDefault
-            ? (groupSymbol != nil ? "Cannot hide the group in use" : "Cannot hide the default device")
-            : (isHidden ? "Show in main view" : "Hide from main view")
-        )
+        .help(isHidden ? "Show in main view"
+              : (isDefault ? "Hide from main view when not in use" : "Hide from main view"))
         .accessibilityLabel(isHidden ? "Show in main view" : "Hide from main view")
     }
 
@@ -210,7 +184,7 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             onToggleExpand()
         } label: {
             ZStack {
-                Image(systemName: groupSymbol == nil ? "info.circle" : "pencil")
+                Image(systemName: "info.circle")
                     .opacity(isExpanded ? 0 : 1)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
 
@@ -229,144 +203,10 @@ struct DeviceEditRow<ExpandedContent: View>: View {
         }
         .buttonStyle(.plain)
         .onHover { isInfoButtonHovered = $0 }
-        .help(groupSymbol != nil
-            ? (isExpanded ? "Close editor" : "Edit group")
-            : (isExpanded ? "Close device inspector" : "Device inspector"))
-        .accessibilityLabel(groupSymbol != nil
-            ? (isExpanded ? "Close group editor" : "Edit group")
-            : (isExpanded ? "Close device inspector" : "Open device inspector"))
+        .help(isExpanded ? "Close device inspector" : "Device inspector")
+        .accessibilityLabel(isExpanded ? "Close device inspector" : "Open device inspector")
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isExpanded)
         .animation(DesignTokens.Animation.hover, value: isInfoButtonHovered)
-    }
-}
-
-// MARK: - Editable Priority Number
-
-/// Inline editable priority number — click to type a new position.
-/// Same interaction pattern as `EditablePercentage` but displays just a number.
-private struct EditablePriority: View {
-    let index: Int
-    let count: Int
-    let onReorder: (Int) -> Void
-
-    @State private var isEditing = false
-    @State private var inputText = ""
-    @State private var isHovered = false
-    @State private var cursorTracker = PointingHandCursorTracker()
-    @FocusState private var isFocused: Bool
-    @State private var coordinator = ClickOutsideCoordinator()
-    @State private var componentFrame: CGRect = .zero
-
-    /// Display number is 1-based
-    private var displayNumber: Int { index + 1 }
-
-    private var textColor: Color {
-        isEditing ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.textSecondary
-    }
-
-    var body: some View {
-        Group {
-            if isEditing {
-                TextField("", text: $inputText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(textColor)
-                    .multilineTextAlignment(.center)
-                    .focused($isFocused)
-                    .onSubmit { commit() }
-                    .onExitCommand { cancel() }
-                    .fixedSize()
-            } else {
-                Text("\(displayNumber)")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(isHovered ? DesignTokens.Colors.textPrimary : textColor)
-            }
-        }
-        .padding(.horizontal, isEditing ? 4 : 2)
-        .padding(.vertical, isEditing ? 2 : 1)
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .preference(key: PriorityFrameKey.self, value: geo.frame(in: .global))
-            }
-        }
-        .onPreferenceChange(PriorityFrameKey.self) { frame in
-            updateScreenFrame(from: frame)
-        }
-        .background {
-            if isEditing {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(DesignTokens.Colors.accentPrimary.opacity(0.12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(DesignTokens.Colors.accentPrimary.opacity(0.4), lineWidth: 1)
-                    }
-            } else if isHovered {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.primary.opacity(0.08))
-            }
-        }
-        .frame(width: 16, alignment: .center)
-        .contentShape(Rectangle())
-        .onTapGesture { if !isEditing { startEditing() } }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Edit priority position")
-        .onHover { hovering in
-            isHovered = hovering
-            cursorTracker.hoverChanged(hovering)
-        }
-        .onDisappear { cursorTracker.disappeared() }
-        .onChange(of: isEditing) { _, editing in
-            if !editing {
-                coordinator.removeMonitors()
-            }
-        }
-        .animation(.easeOut(duration: 0.15), value: isEditing)
-        .animation(.easeOut(duration: 0.1), value: isHovered)
-    }
-
-    private func startEditing() {
-        inputText = "\(displayNumber)"
-        isEditing = true
-
-        coordinator.install(
-            excludingFrame: componentFrame,
-            onClickOutside: { [self] in
-                cancel()
-            }
-        )
-
-        Task { @MainActor in
-            isFocused = true
-        }
-    }
-
-    private func commit() {
-        let cleaned = inputText.trimmingCharacters(in: .whitespaces)
-        if let value = Int(cleaned), (1...count).contains(value) {
-            let newIndex = value - 1
-            if newIndex != index {
-                onReorder(newIndex)
-            }
-        }
-        isEditing = false
-    }
-
-    private func cancel() {
-        isEditing = false
-    }
-
-    private func updateScreenFrame(from globalFrame: CGRect) {
-        componentFrame = screenFrame(from: globalFrame)
-    }
-}
-
-// MARK: - Preference Key
-
-private struct PriorityFrameKey: PreferenceKey {
-    static let defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        value = nextValue()
     }
 }
 
@@ -389,15 +229,10 @@ struct DeviceEditRowTapCarveoutPreview: View {
 
                 DeviceEditRow(
                     device: MockData.sampleDevices[0],
-                    priorityIndex: 0,
                     isDefault: true,
                     isInputDevice: false,
-                    deviceCount: 3,
                     isExpanded: expandedUID == MockData.sampleDevices[0].uid,
                     isHidden: false,
-                    onReorder: { newIndex in
-                        lastEvent = "Reorder to \(newIndex + 1)"
-                    },
                     onToggleExpand: {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                             let uid = MockData.sampleDevices[0].uid

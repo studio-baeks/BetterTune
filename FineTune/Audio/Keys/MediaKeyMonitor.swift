@@ -235,6 +235,11 @@ final class MediaKeyMonitor {
     /// Applies a decoded `MediaKeyEvent` to the engaged output group's master volume, or to the
     /// default output device when no group is engaged.
     func handle(_ event: MediaKeyEvent, shiftHeld: Bool = false, optionHeld: Bool = false) {
+        // Volume keys: warm the pop's path before the HUD and the write, so it is ready by the pop.
+        switch event {
+        case .volumeUp, .volumeDown: feedbackPlayer?.prewarm(shiftHeld: shiftHeld, optionHeld: optionHeld)
+        case .muteToggle: break
+        }
         let playFeedback: (Float) -> Void = { gain in
             self.feedbackPlayer?.requestFeedback(
                 gain: gain,
@@ -303,7 +308,8 @@ final class MediaKeyMonitor {
             }
             engine.setGroupVolume(VolumeMapping.systemGain(forSliderFraction: fraction, tier: tier))
             feedbackPlayer?.requestFeedback(
-                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction)
+                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction),
+                source: .drag
             )
         case .device:
             let volumeMonitor = audioEngine.deviceVolumeMonitor
@@ -316,7 +322,8 @@ final class MediaKeyMonitor {
             }
             volumeMonitor.setVolume(for: deviceID, to: VolumeMapping.systemGain(forSliderFraction: fraction, tier: tier))
             feedbackPlayer?.requestFeedback(
-                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction)
+                gain: VolumeFeedback.gain(tier: tier, sliderFraction: fraction),
+                source: .drag
             )
         }
     }

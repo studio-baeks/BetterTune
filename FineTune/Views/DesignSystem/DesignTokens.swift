@@ -154,6 +154,22 @@ enum DesignTokens {
             dark: NSColor.white.withAlphaComponent(0.07)
         )
 
+        /// An open row's card. Light: a near-white card with a hairline edge, so the recessed panel
+        /// inside reads as a soft grey well (on the grey hover fill both looked murky). Dark keeps
+        /// the hover fill.
+        static let expandedSurface = dynamicColor(
+            name: "expandedSurface",
+            light: NSColor.white.withAlphaComponent(0.92),
+            dark: NSColor.white.withAlphaComponent(0.07)
+        )
+
+        /// Hairline around an open row's card in light mode; none in dark.
+        static let expandedBorder = dynamicColor(
+            name: "expandedBorder",
+            light: NSColor.black.withAlphaComponent(0.08),
+            dark: NSColor.clear
+        )
+
         /// Hover well behind an icon button inside a row: one step above `hoverSurface`, so
         /// the button under the pointer still reads while its whole row is lit.
         static let controlHoverSurface = dynamicColor(

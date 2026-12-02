@@ -37,6 +37,7 @@ struct AppRowWithLevelPolling: View {
     let onEQToggle: () -> Void
     let isFocused: Bool
     let statusNote: AppStatusNote?
+    let sendToGroups: SendToGroupsOption?
 
     @State private var displayLevel: Float = 0
     @State private var levelTimer: Timer?
@@ -74,7 +75,8 @@ struct AppRowWithLevelPolling: View {
         isEQExpanded: Bool = false,
         onEQToggle: @escaping () -> Void = {},
         isFocused: Bool = false,
-        statusNote: AppStatusNote? = nil
+        statusNote: AppStatusNote? = nil,
+        sendToGroups: SendToGroupsOption? = nil
     ) {
         self.app = app
         self.volume = volume
@@ -109,6 +111,7 @@ struct AppRowWithLevelPolling: View {
         self.onEQToggle = onEQToggle
         self.isFocused = isFocused
         self.statusNote = statusNote
+        self.sendToGroups = sendToGroups
     }
 
     var body: some View {
@@ -144,7 +147,8 @@ struct AppRowWithLevelPolling: View {
             isEQExpanded: isEQExpanded,
             onEQToggle: onEQToggle,
             isFocused: isFocused,
-            statusNote: statusNote
+            statusNote: statusNote,
+            sendToGroups: sendToGroups
         )
         .onAppear {
             if isPopupVisible {

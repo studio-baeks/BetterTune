@@ -41,21 +41,21 @@ nonisolated extension DeviceInspectorInfo {
 
     /// "24-bit PCM" for linear PCM streams; nil for non-LPCM or zero bit depth
     /// (Bluetooth typically reports 0 since the codec path hides the format).
-    static func formatPhysicalFormat(_ asbd: AudioStreamBasicDescription?) -> String? {
+    static func formatPhysicalFormat(_ asbd: AudioStreamBasicDescription?, locale: Locale) -> String? {
         guard let asbd else { return nil }
         guard asbd.mFormatID == kAudioFormatLinearPCM else { return nil }
         guard asbd.mBitsPerChannel > 0 else { return nil }
-        return String(localized: "\(asbd.mBitsPerChannel)-bit PCM")
+        return l10n("\(asbd.mBitsPerChannel)-bit PCM", locale)
     }
 
     /// Human-readable hog-mode owner string for the inline row.
     /// Returns nil when the device is not held exclusively by another process.
-    static func formatHogModeOwner(_ owner: pid_t, processName: String?) -> String? {
+    static func formatHogModeOwner(_ owner: pid_t, processName: String?, locale: Locale) -> String? {
         guard owner > 0, owner != getpid() else { return nil }
         if let processName, !processName.isEmpty {
-            return String(localized: "In exclusive use by \(processName) (PID \(String(owner)))")
+            return l10n("In exclusive use by \(processName) (PID \(String(owner)))", locale)
         }
-        return String(localized: "In exclusive use by PID \(String(owner))")
+        return l10n("In exclusive use by PID \(String(owner))", locale)
     }
 }
 

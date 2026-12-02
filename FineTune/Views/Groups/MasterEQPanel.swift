@@ -30,8 +30,11 @@ struct MasterEQPanel: View {
                 onDeleteUserPreset: { id in settings.deleteUserPreset(id: id) },
                 onRenameUserPreset: { id, newName in settings.updateUserPreset(id: id, name: newName) },
                 showsToggle: false,
-                showsBackground: false
+                showsBackground: false,
+                usesPanelGrid: true
             )
+            // Inset like the rows below, so "Preset" and the menu sit inside the popup edge.
+            .padding(.horizontal, DesignTokens.Spacing.sm)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { masterEQ = audioEngine.masterEQ }
@@ -42,20 +45,16 @@ struct MasterEQPanel: View {
         }
     }
 
-    /// Badge, title and on/off switch; the preset menu below already names the preset.
+    /// A section title like Devices and Sounds, with the on/off switch at its right end.
     private var header: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            DeviceBadge(icon: nil, isSelected: masterEQ.isEnabled, fallbackSymbol: "slider.vertical.3")
-            Text("Master EQ")
-                .font(DesignTokens.Typography.rowNameBold)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack {
+            SectionHeader(title: "Master EQ")
+            Spacer()
             Toggle("", isOn: $masterEQ.isEnabled)
                 .toggleStyle(.paperSwitch)
                 .labelsHidden()
                 .onChange(of: masterEQ.isEnabled) { _, _ in audioEngine.setMasterEQ(masterEQ) }
         }
-        .frame(height: DesignTokens.Dimensions.rowContentHeight)
-        .hoverableRow()
+        .padding(.bottom, DesignTokens.Spacing.xs)
     }
 }

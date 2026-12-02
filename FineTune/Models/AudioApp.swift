@@ -33,13 +33,25 @@ struct AudioApp: Identifiable, Hashable {
         AudioApp(
             id: pid,
             processObjectIDs: objectIDs,
-            name: String(localized: "Alert Sounds"),
+            name: l10n("Alert Sounds"),
             icon: NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil) ?? NSImage(),
             bundleID: alertSourceIdentifier
         )
     }
 
     var isAlertSource: Bool { bundleID == Self.alertSourceIdentifier }
+
+    /// BetterTune: system voices (Siri, dictation, speech synthesis, Voice Control). They are tapped
+    /// while they speak so their sound reaches every group member, but never listed as apps.
+    static let systemVoicePrefixes = [
+        "com.apple.siri", "com.apple.Siri", "com.apple.assistant", "com.apple.speech.",
+        "com.apple.dictation", "com.apple.VoiceControl", "com.apple.voicecontrol",
+    ]
+
+    var isSystemVoice: Bool {
+        guard let bundleID else { return false }
+        return Self.systemVoicePrefixes.contains { bundleID.hasPrefix($0) }
+    }
 
     var persistenceIdentifier: String {
         bundleID ?? "name:\(name)"

@@ -4,6 +4,7 @@
 import SwiftUI
 
 struct EffectsChainEditor: View {
+    @Environment(\.locale) private var locale
     let location: EffectsLocation
     /// App or device name, used in the plugin window title.
     let ownerName: String
@@ -143,7 +144,7 @@ struct EffectsChainEditor: View {
                                          ? DesignTokens.Colors.textTertiary : DesignTokens.Colors.textPrimary)
                         .lineLimit(1)
                 }
-                if let note = error ?? quarantined.map({ String(localized: "Quarantined: \($0)") }) ?? (missing ? String(localized: "Not installed") : nil) {
+                if let note = error ?? quarantined.map({ l10n("Quarantined: \($0)", locale) }) ?? (missing ? l10n("Not installed", locale) : nil) {
                     Text(note)
                         .font(DesignTokens.Typography.caption)
                         .foregroundStyle(DesignTokens.Colors.mutedIndicator)
@@ -242,13 +243,14 @@ struct EffectsChainEditor: View {
 // MARK: - Browser
 
 struct PluginBrowserView: View {
+    @Environment(\.locale) private var locale
     let controller: EffectsController
     let onPick: (AUPluginInfo) -> Void
 
     @State private var query = ""
 
     var body: some View {
-        let groups = PluginBrowserModel.groups(plugins: controller.plugins, query: query) {
+        let groups = PluginBrowserModel.groups(plugins: controller.plugins, query: query, locale: locale) {
             controller.disabledReason(for: $0)
         }
         VStack(spacing: 0) {
@@ -327,8 +329,9 @@ struct PluginBrowserView: View {
 // MARK: - Sections
 
 private struct GatingNote: View {
+    @Environment(\.locale) private var locale
     var body: some View {
-        Text(EffectsGating.requiresBusNote)
+        Text(EffectsGating.requiresBusNote(locale))
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Colors.textTertiary)
     }
@@ -336,6 +339,7 @@ private struct GatingNote: View {
 
 /// Balance, leveler and effects of one app, as sub-rows of the row grid.
 struct AppEffectsSection: View {
+    @Environment(\.locale) private var locale
     let identifier: String
     let name: String
     let model: EffectsUIModel
@@ -365,7 +369,7 @@ struct AppEffectsSection: View {
             .disabled(!enabled)
             .opacity(enabled ? 1 : 0.45)
             EffectsChainEditor(location: .app(identifier), ownerName: name, model: model, inPanel: true)
-            if !enabled { PanelNote(verbatim: EffectsGating.requiresBusNote) }
+            if !enabled { PanelNote(verbatim: EffectsGating.requiresBusNote(locale)) }
             }
         }
     }
@@ -393,6 +397,7 @@ struct DeviceEffectsSection: View {
 
 /// Global bypass and the master chain, shown in Settings > Audio.
 struct MasterEffectsSection: View {
+    @Environment(\.locale) private var locale
     let model: EffectsUIModel
 
     var body: some View {
@@ -408,7 +413,7 @@ struct MasterEffectsSection: View {
             }
             SettingsRowDivider()
             VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
-                EffectsChainEditor(location: .master, ownerName: String(localized: "Master"), model: model)
+                EffectsChainEditor(location: .master, ownerName: l10n("Master", locale), model: model)
                 if !enabled { GatingNote() }
             }
             .padding(.horizontal, 16)

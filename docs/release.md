@@ -33,7 +33,7 @@ Output of a run is under `build/release.noindex/<version>/` (ignored by git): `B
 
 ### Release notes
 
-Sparkle shows the GitHub release page as the release notes, so write them in the GitHub release. Pass `--notes <file>` or let GitHub generate them from merged work.
+Sparkle shows the GitHub release page as the release notes, so write them in the GitHub release. Pass `--notes <file>` or let GitHub generate them from merged work. In both cases the script adds a final line to the notes, `SHA-256 (BetterTune.dmg): <hash>`, so a download can be checked with `shasum -a 256 BetterTune.dmg`. A dry run prints that line. With generated notes the line is appended by editing the release right after it is created.
 
 ## Signing
 

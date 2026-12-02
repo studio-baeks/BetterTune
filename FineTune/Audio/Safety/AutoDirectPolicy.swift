@@ -11,20 +11,23 @@ protocol AudioInputActivityProviding: AnyObject {
     var onInputActivityChanged: ((Set<pid_t>) -> Void)? { get set }
 }
 
-/// BetterTune: pure rules for auto-direct input apps (PS-4).
+/// BetterTune: pure rules for leaving input apps direct in performance mode (PS-4).
 enum AutoDirectPolicy {
     /// How long input must stay stopped before an app is tapped again.
     static let retapDelay: TimeInterval = 2.0
 
-    /// An app is held direct (never tapped) while it runs input, or during the re-tap debounce.
+    /// An app is held direct (never tapped) only while performance mode is active and it runs
+    /// input (or stopped less than the re-tap delay ago). `sendToGroups` is the per-app exception:
+    /// that app stays tapped and routed. Outside performance mode nothing is held direct.
     static func isHeldDirect(
-        enabled: Bool,
+        performanceActive: Bool,
         pid: pid_t,
         ownPID: pid_t,
         inputPIDs: Set<pid_t>,
-        debouncingPIDs: Set<pid_t>
+        debouncingPIDs: Set<pid_t>,
+        sendToGroups: Bool = false
     ) -> Bool {
-        guard enabled, pid != ownPID else { return false }
+        guard performanceActive, pid != ownPID, !sendToGroups else { return false }
         return inputPIDs.contains(pid) || debouncingPIDs.contains(pid)
     }
 

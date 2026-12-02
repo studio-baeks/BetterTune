@@ -9,19 +9,39 @@ struct PairedDeviceRow: View {
     let errorMessage: String?
     /// Tells two paired devices with the same name apart (the end of the address).
     var subtitle: String?
+    /// A plain running number in the lead column (no ordering meaning), so the column is not empty.
+    var number: Int? = nil
     let onConnect: () -> Void
 
     var body: some View {
+        // The same row frame as the other edit rows (padding, hover), so it lines up with them.
+        ExpandableGlassRow(isExpanded: false) {
+            header
+        } expandedContent: {
+            EmptyView()
+        }
+    }
+
+    private var header: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
             // DeviceBadge in unselected state — matches DeviceRow's leading
             // element so the name column stays aligned across paired and
             // connected device rows. Connect-in-progress dims the badge.
-            EditRowLeadSpacer()
+            Group {
+                if let number {
+                    Text(verbatim: "\(number)")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(DesignTokens.Colors.textTertiary)
+                        .frame(width: DesignTokens.Dimensions.editHandleWidth)
+                } else {
+                    EditRowLeadSpacer()
+                }
+            }
 
             DeviceBadge(icon: device.icon, isSelected: false)
                 .opacity(isConnecting ? 0.5 : 1.0)
-                .scaleEffect(DesignTokens.Dimensions.iconSize / 28)
-                .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
+                .rowIconSlot()
 
             // Device name
             VStack(alignment: .leading, spacing: 1) {
@@ -74,7 +94,6 @@ struct PairedDeviceRow: View {
             }
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
-        .hoverableRow()
     }
 }
 

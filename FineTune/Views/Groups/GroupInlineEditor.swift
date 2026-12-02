@@ -4,6 +4,7 @@
 import SwiftUI
 
 struct GroupInlineEditor: View {
+    @Environment(\.locale) private var locale
     @State var draft: GroupDraft
     let audioEngine: AudioEngine
     let onSave: (OutputGroup) -> Void
@@ -24,7 +25,7 @@ struct GroupInlineEditor: View {
         audioEngine.deviceMonitor.device(for: uid)?.name
             ?? audioEngine.deviceDisplayName(for: uid)
             ?? GroupDeviceNames.name(for: uid)
-            ?? String(localized: "Disconnected device")
+            ?? l10n("Disconnected device", locale)
     }
 
     private var rows: [DeviceRow] {
@@ -72,7 +73,7 @@ struct GroupInlineEditor: View {
             .help("The group plays on this device's clock and the other members follow it. Auto picks built-in speakers first, then a wired device, and Bluetooth last.")
             optionRow("When a device disconnects") {
                 Picker("", selection: Binding(get: { draft.onMemberLoss }, set: { draft.onMemberLoss = $0 })) {
-                    ForEach(MemberLossPolicy.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(MemberLossPolicy.allCases, id: \.self) { Text($0.title(locale)).tag($0) }
                 }
             }
             optionRow("Turn on automatically") {
@@ -80,7 +81,7 @@ struct GroupInlineEditor: View {
                     .toggleStyle(.paperSwitch)
             }
 
-            if let message = draft.validationMessage {
+            if let message = draft.validationMessage(locale) {
                 Text(message)
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textTertiary)

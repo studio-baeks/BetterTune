@@ -19,7 +19,7 @@ struct EQPresetCatalogTests {
     @Test("Every preset has a non-empty name")
     func allPresetsHaveNames() {
         for preset in EQPreset.allCases {
-            #expect(!preset.name.isEmpty, "Preset \(preset.rawValue) has empty name")
+            #expect(!preset.name(enLocale).isEmpty, "Preset \(preset.rawValue) has empty name")
         }
     }
 

@@ -16,6 +16,8 @@ struct AppExpandedPanel<Output: View>: View {
     /// Identifier of the per-app effects (balance, leveler, plugin chain).
     let effectsIdentifier: String
     let effectsOwnerName: String
+    /// BetterTune: the per-app "send to groups while using input" switch; nil hides the row.
+    var sendToGroups: SendToGroupsOption? = nil
     @ViewBuilder let output: (CGFloat) -> Output
 
     @Environment(\.effectsUI) private var effectsUI
@@ -40,6 +42,18 @@ struct AppExpandedPanel<Output: View>: View {
                     BoostSquares(level: boost, height: menuHeight, onChange: onBoostChange)
                 }
                 .panelRow()
+
+                if let sendToGroups {
+                    HStack(spacing: DesignTokens.Spacing.sm) {
+                        PanelLabel("Send to groups while using input")
+                        Spacer(minLength: DesignTokens.Spacing.sm)
+                        Toggle("", isOn: Binding(get: { sendToGroups.isOn }, set: sendToGroups.onChange))
+                            .toggleStyle(.paperSwitch)
+                            .labelsHidden()
+                    }
+                    .panelRow()
+                    PanelNote(text: "In performance mode, apps using input play directly. Turn on to keep this app routed anyway; adds roughly one I/O buffer of latency.")
+                }
             }
 
             EQPanelView(
@@ -67,4 +81,10 @@ struct AppExpandedPanel<Output: View>: View {
             }
         }
     }
+}
+
+/// The state and action of the panel's "Send to groups while using input" row.
+struct SendToGroupsOption {
+    let isOn: Bool
+    let onChange: (Bool) -> Void
 }

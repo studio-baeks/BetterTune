@@ -24,6 +24,7 @@ struct HUDStyleSegmentedControl: View {
 }
 
 private struct HUDStyleOption: View {
+    @Environment(\.locale) private var locale
     let style: HUDStyle
     let isSelected: Bool
     let onSelect: () -> Void
@@ -31,8 +32,8 @@ private struct HUDStyleOption: View {
     private var label: String {
         switch style {
         case .tahoe: return "Tahoe"
-        case .classic: return String(localized: "Classic")
-        case .off: return String(localized: "Off")
+        case .classic: return l10n("Classic", locale)
+        case .off: return l10n("Off", locale)
         }
     }
 

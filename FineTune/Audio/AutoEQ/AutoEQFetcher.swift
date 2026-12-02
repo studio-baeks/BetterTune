@@ -87,13 +87,13 @@ final class AutoEQFetcher {
             let (data, response) = try await dataLoader(Self.indexURL)
             guard let httpResponse = response as? HTTPURLResponse,
                   httpResponse.statusCode == 200 else {
-                catalogState = .error(String(localized: "Failed to fetch catalog"))
+                catalogState = .error(l10n("Failed to fetch catalog"))
                 logger.error("Catalog fetch returned non-200 status")
                 return
             }
 
             guard let text = String(data: data, encoding: .utf8) else {
-                catalogState = .error(String(localized: "Invalid catalog data"))
+                catalogState = .error(l10n("Invalid catalog data"))
                 return
             }
 
@@ -103,7 +103,7 @@ final class AutoEQFetcher {
             guard entries.count >= Self.minimumPlausibleCatalogSize else {
                 logger.error("Catalog fetch returned only \(entries.count) entries; ignoring")
                 if catalog.isEmpty {
-                    catalogState = .error(String(localized: "Empty catalog"))
+                    catalogState = .error(l10n("Empty catalog"))
                 } else {
                     catalogState = .loaded
                 }
@@ -120,7 +120,7 @@ final class AutoEQFetcher {
         } catch {
             // Keep existing cached catalog if we have one
             if catalog.isEmpty {
-                catalogState = .error(String(localized: "Network error: \(error.localizedDescription)"))
+                catalogState = .error(l10n("Network error: \(error.localizedDescription)"))
             }
             logger.error("Catalog fetch failed: \(error.localizedDescription)")
         }
@@ -357,10 +357,10 @@ final class AutoEQFetcher {
 
         var errorDescription: String? {
             switch self {
-            case .invalidURL: return String(localized: "Invalid profile URL")
-            case .profileNotFound(let name): return String(localized: "Profile not found: \(name)")
-            case .invalidData: return String(localized: "Invalid profile data")
-            case .parseFailed(let name): return String(localized: "Failed to parse profile: \(name)")
+            case .invalidURL: return l10n("Invalid profile URL")
+            case .profileNotFound(let name): return l10n("Profile not found: \(name)")
+            case .invalidData: return l10n("Invalid profile data")
+            case .parseFailed(let name): return l10n("Failed to parse profile: \(name)")
             }
         }
     }

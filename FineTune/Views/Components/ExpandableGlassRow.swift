@@ -41,9 +41,17 @@ struct ExpandableGlassRow<Header: View, ExpandedContent: View>: View {
         // The 1pt vertical inset on the fill keeps adjacent active rows
         // visually separated when two are simultaneously lit (e.g. an
         // expanded row with a hovered neighbour).
+        // An open row is a card of its own (near-white in light mode, see `expandedSurface`).
         .background {
-            RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
-                .fill(isHovered || isExpanded || isFocused ? DesignTokens.Colors.hoverSurface : Color.clear)
+            let shape = RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
+            shape
+                .fill(isExpanded ? DesignTokens.Colors.expandedSurface
+                      : (isHovered || isFocused ? DesignTokens.Colors.hoverSurface : Color.clear))
+                .overlay {
+                    if isExpanded {
+                        shape.strokeBorder(DesignTokens.Colors.expandedBorder, lineWidth: 0.5)
+                    }
+                }
                 .padding(.vertical, 1)
                 .allowsHitTesting(false)
         }

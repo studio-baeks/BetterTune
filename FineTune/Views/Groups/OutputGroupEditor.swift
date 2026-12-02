@@ -5,6 +5,7 @@ import SwiftUI
 
 @MainActor
 struct OutputGroupEditor: View {
+    @Environment(\.locale) private var locale
     let group: OutputGroup
     @Bindable var settings: SettingsManager
     @Bindable var audioEngine: AudioEngine
@@ -16,17 +17,17 @@ struct OutputGroupEditor: View {
 
     private let player = TestSignalPlayer.shared
 
-    private static let iconChoices: [(symbol: String, title: String)] = [
-        ("hifispeaker.2.fill", String(localized: "Speakers")),
-        ("hifispeaker.fill", String(localized: "Speaker")),
-        ("speaker.wave.3.fill", String(localized: "Loud speaker")),
-        ("headphones", String(localized: "Headphones")),
-        ("tv.fill", String(localized: "TV")),
-        ("desktopcomputer", String(localized: "Desktop")),
-        ("laptopcomputer", String(localized: "Laptop")),
-        ("music.note.house.fill", String(localized: "Home")),
-        ("gamecontroller.fill", String(localized: "Games")),
-    ]
+    private var iconChoices: [(symbol: String, title: String)] {[
+        ("hifispeaker.2.fill", l10n("Speakers", locale)),
+        ("hifispeaker.fill", l10n("Speaker", locale)),
+        ("speaker.wave.3.fill", l10n("Loud speaker", locale)),
+        ("headphones", l10n("Headphones", locale)),
+        ("tv.fill", l10n("TV", locale)),
+        ("desktopcomputer", l10n("Desktop", locale)),
+        ("laptopcomputer", l10n("Laptop", locale)),
+        ("music.note.house.fill", l10n("Home", locale)),
+        ("gamecontroller.fill", l10n("Games", locale)),
+    ]}
 
     var body: some View {
         ScrollView {
@@ -96,7 +97,7 @@ struct OutputGroupEditor: View {
     }
 
     private func name(for uid: String) -> String {
-        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
+        audioEngine.deviceMonitor.device(for: uid)?.name ?? audioEngine.deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? l10n("Disconnected device", locale)
     }
 
     // MARK: - General
@@ -118,7 +119,7 @@ struct OutputGroupEditor: View {
                         update { $0.iconSymbol = symbol == OutputGroup.defaultIconSymbol ? nil : symbol }
                     }
                 )) {
-                    ForEach(Self.iconChoices, id: \.symbol) { choice in
+                    ForEach(iconChoices, id: \.symbol) { choice in
                         Label(choice.title, systemImage: choice.symbol).tag(choice.symbol)
                     }
                 }
@@ -245,14 +246,14 @@ struct OutputGroupEditor: View {
                     set: { policy in update { $0.onMemberLoss = policy } }
                 )) {
                     ForEach(MemberLossPolicy.allCases, id: \.self) { policy in
-                        Text(policy.title).tag(policy)
+                        Text(policy.title(locale)).tag(policy)
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(width: 200)
             }
-            Text(group.onMemberLoss.detail)
+            Text(group.onMemberLoss.detail(locale))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -295,10 +296,17 @@ struct OutputGroupEditor: View {
                 Spacer()
                 Button("Auto align") { audioEngine.autoAlignOutputGroup(group.id) }
                     .controlSize(.small)
-                    .help("Set delays from the latency each device reports")
+                    .help("Sets delays from each device's reported latency. It is a starting point: reported latency is often off, especially over Bluetooth. Finish by ear with the alignment test.")
             }
             .padding(.horizontal, 4)
             .padding(.bottom, -6)
+
+            Text("Auto align is a starting point: reported latency is often off, especially over Bluetooth. Finish by ear with the alignment test.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .padding(.bottom, -6)
 
             ForEach(group.members) { member in
                 memberCard(member)
@@ -312,9 +320,9 @@ struct OutputGroupEditor: View {
         let rate = reports[uid]?.sampleRate ?? 48_000
         var title = name(for: uid)
         if let report = reports[uid] {
-            title += "  ·  " + String(localized: "\(String(format: "%.1f", report.totalMs)) ms reported latency")
+            title += "  ·  " + l10n("\(String(format: "%.1f", report.totalMs)) ms reported latency", locale)
         } else if !isConnected {
-            title += "  ·  " + String(localized: "not connected")
+            title += "  ·  " + l10n("not connected", locale)
         }
 
         return SettingsSection(verbatim: title) {
@@ -340,14 +348,14 @@ struct OutputGroupEditor: View {
             SettingsRowDivider()
             SettingsRow(
                 "Channels",
-                descriptionText: member.channelMode.detail
+                descriptionText: member.channelMode.detail(locale)
             ) {
                 Picker("", selection: Binding(
                     get: { member.channelMode },
                     set: { mode in updateMember(uid) { $0.channelMode = mode } }
                 )) {
                     ForEach(LaneChannelMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
+                        Text(mode.title(locale)).tag(mode)
                     }
                 }
                 .labelsHidden()
@@ -413,23 +421,23 @@ struct OutputGroupEditor: View {
             if isActive {
                 player.stop()
             } else {
-                player.start(kind, group: group, engine: audioEngine)
+                player.start(kind, group: group, engine: audioEngine, locale: locale)
             }
         } label: {
-            Label(isActive ? String(localized: "Stop") : kind.title, systemImage: isActive ? "stop.fill" : kind.symbol)
+            Label(isActive ? l10n("Stop", locale) : kind.title(locale), systemImage: isActive ? "stop.fill" : kind.symbol)
                 .frame(minWidth: 96)
         }
         .buttonStyle(.bordered)
         .tint(isActive ? Color.accentColor : nil)
         .disabled(!enabled && !isActive)
-        .help(enabled ? kind.detail : String(localized: "Needs at least \(kind.minimumMembers) connected devices"))
+        .help(enabled ? kind.detail(locale) : l10n("Needs at least \(kind.minimumMembers) connected devices", locale))
     }
 
     @ViewBuilder
     private var testStatus: some View {
         if player.activeGroupID == group.id, let kind = player.activeKind {
             VStack(alignment: .leading, spacing: 2) {
-                Text(kind.detail)
+                Text(kind.detail(locale))
                 Text("Stops by itself in \(player.secondsRemaining) s")
                     .foregroundStyle(.tertiary)
             }
@@ -459,7 +467,7 @@ struct OutputGroupEditor: View {
                     set: { audioEngine.setIOBufferFrames($0) }
                 )) {
                     ForEach(IOBufferChoice.frames, id: \.self) { frames in
-                        Text(IOBufferChoice.label(frames: frames)).tag(frames)
+                        Text(IOBufferChoice.label(frames: frames, locale: locale)).tag(frames)
                     }
                 }
                 .labelsHidden()
@@ -482,40 +490,40 @@ struct OutputGroupEditor: View {
 // MARK: - Titles
 
 extension MemberLossPolicy {
-    var title: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .continueWithRemaining: String(localized: "Keep playing on the rest")
-        case .deactivate: String(localized: "Turn the group off")
+        case .continueWithRemaining: l10n("Keep playing on the rest", locale)
+        case .deactivate: l10n("Turn the group off", locale)
         }
     }
 
     /// Explains that the policy only covers optional members (required ones always turn it off).
-    var detail: String {
+    func detail(_ locale: Locale) -> String {
         switch self {
-        case .continueWithRemaining: String(localized: "When an optional device leaves, keep playing on the others. A required device leaving always turns the group off.")
-        case .deactivate: String(localized: "Turn the group off when any device leaves.")
+        case .continueWithRemaining: l10n("When an optional device leaves, keep playing on the others. A required device leaving always turns the group off.", locale)
+        case .deactivate: l10n("Turn the group off when any device leaves.", locale)
         }
     }
 }
 
 extension LaneChannelMode {
-    var title: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .stereo: String(localized: "Stereo")
-        case .swapped: String(localized: "Swapped")
-        case .mono: String(localized: "Mono")
-        case .leftOnly: String(localized: "Left only")
-        case .rightOnly: String(localized: "Right only")
+        case .stereo: l10n("Stereo", locale)
+        case .swapped: l10n("Swapped", locale)
+        case .mono: l10n("Mono", locale)
+        case .leftOnly: l10n("Left only", locale)
+        case .rightOnly: l10n("Right only", locale)
         }
     }
 
-    var detail: String {
+    func detail(_ locale: Locale) -> String {
         switch self {
-        case .stereo: String(localized: "Left and right as they are")
-        case .swapped: String(localized: "Left and right exchanged")
-        case .mono: String(localized: "Left and right mixed together")
-        case .leftOnly: String(localized: "Plays the left channel. Use for a device placed on the left.")
-        case .rightOnly: String(localized: "Plays the right channel. Use for a device placed on the right.")
+        case .stereo: l10n("Left and right as they are", locale)
+        case .swapped: l10n("Left and right exchanged", locale)
+        case .mono: l10n("Left and right mixed together", locale)
+        case .leftOnly: l10n("Plays the left channel. Use for a device placed on the left.", locale)
+        case .rightOnly: l10n("Plays the right channel. Use for a device placed on the right.", locale)
         }
     }
 }
@@ -527,9 +535,9 @@ nonisolated enum IOBufferChoice {
     static let frames: [Int] = [0, 64, 128, 256, 512, 1024]
 
     /// "Default", "128 frames (≈2.7 ms)". The time is at 48 kHz.
-    static func label(frames: Int, sampleRate: Double = 48_000) -> String {
-        guard frames > 0 else { return String(localized: "Default") }
+    static func label(frames: Int, sampleRate: Double = 48_000, locale: Locale) -> String {
+        guard frames > 0 else { return l10n("Default", locale) }
         let ms = Double(frames) / sampleRate * 1000
-        return String(localized: "\(String(frames)) frames (≈\(String(format: "%.1f", ms)) ms)")
+        return l10n("\(String(frames)) frames (≈\(String(format: "%.1f", ms)) ms)", locale)
     }
 }

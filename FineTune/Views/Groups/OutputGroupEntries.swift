@@ -44,9 +44,9 @@ enum OutputGroupAvailability {
     }
 
     /// "<names> not connected" for the required members that are missing.
-    static func reason(missingNames: [String], hasMembers: Bool) -> String {
-        if missingNames.isEmpty { return hasMembers ? String(localized: "Not available") : String(localized: "No devices") }
-        return String(localized: "\(missingNames.joined(separator: ", ")) not connected")
+    static func reason(missingNames: [String], hasMembers: Bool, locale: Locale) -> String {
+        if missingNames.isEmpty { return hasMembers ? l10n("Not available", locale) : l10n("No devices", locale) }
+        return l10n("\(missingNames.joined(separator: ", ")) not connected", locale)
     }
 }
 
@@ -59,110 +59,139 @@ extension AudioEngine {
         OutputGroupAvailability.split(groups: outputGroups, isAvailable: isOutputGroupAvailable, activeID: settingsManager.activeOutputGroupID).unavailable
     }
 
-    func groupMemberSummary(_ group: OutputGroup) -> String {
-        GroupSummary.members(names: group.memberUIDs.map(memberName(for:)))
+    func groupMemberSummary(_ group: OutputGroup, locale: Locale) -> String {
+        GroupSummary.members(names: group.memberUIDs.map { memberName(for: $0, locale: locale) }, locale: locale)
     }
 
-    func memberName(for uid: String) -> String {
-        deviceMonitor.device(for: uid)?.name ?? deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? String(localized: "Disconnected device")
+    func memberName(for uid: String, locale: Locale) -> String {
+        deviceMonitor.device(for: uid)?.name ?? deviceDisplayName(for: uid) ?? GroupDeviceNames.name(for: uid) ?? l10n("Disconnected device", locale)
     }
 
-    func groupUnavailableReason(_ group: OutputGroup) -> String {
+    func groupUnavailableReason(_ group: OutputGroup, locale: Locale) -> String {
         let missing = group.members
             .filter { $0.isRequired && deviceMonitor.device(for: $0.deviceUID) == nil }
-            .map { memberName(for: $0.deviceUID) }
-        return OutputGroupAvailability.reason(missingNames: missing, hasMembers: !group.members.isEmpty)
+            .map { memberName(for: $0.deviceUID, locale: locale) }
+        return OutputGroupAvailability.reason(missingNames: missing, hasMembers: !group.members.isEmpty, locale: locale)
     }
 }
 
-/// A group in the edit list: the device edit row with the group's glyph, members caption and a
-/// pencil that expands the inline group editor.
+/// A group in the edit list: the device edit row with the group's glyph, members caption and the
+/// (i) button that opens the group's info sheet, which has the Edit button for the inline editor.
 struct OutputGroupEditEntry: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
     let group: OutputGroup
-    let index: Int
-    let count: Int
     @Binding var editorTarget: GroupEditorTarget?
-    let onReorder: (Int) -> Void
+    var onDrag: ((ReorderDragEvent) -> Void)? = nil
+    /// Snapshot harness only: open with the info sheet showing.
+    var initiallyShowsInfo = false
 
-    private var isExpanded: Bool { editorTarget == .existing(group.id) }
+    @State private var showsInfo = false
+
+    private var isEditorOpen: Bool { editorTarget == .existing(group.id) }
+    private var isExpanded: Bool { isEditorOpen || showsInfo }
 
     var body: some View {
         DeviceEditRow(
             device: .groupPlaceholder(group),
-            priorityIndex: index,
             isDefault: audioEngine.isOutputGroupEngaged && audioEngine.activeOutputGroup?.id == group.id,
             isInputDevice: false,
-            deviceCount: count,
             isExpanded: isExpanded,
             isHidden: audioEngine.settingsManager.isOutputGroupHidden(group.id),
-            onReorder: onReorder,
             onToggleExpand: {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                    editorTarget = isExpanded ? nil : .existing(group.id)
+                    if isExpanded {
+                        showsInfo = false
+                        if isEditorOpen { editorTarget = nil }
+                    } else {
+                        showsInfo = true
+                    }
                 }
             },
             onToggleHidden: { audioEngine.settingsManager.toggleOutputGroupHidden(group.id) },
             groupSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol,
-            caption: audioEngine.groupMemberSummary(group),
+            caption: audioEngine.groupMemberSummary(group, locale: locale),
+            onDrag: onDrag,
             expandedContent: {
-                if isExpanded {
+                if isEditorOpen {
                     GroupEditorHost(draft: GroupDraft(editing: group), audioEngine: audioEngine, editorTarget: $editorTarget)
+                } else if showsInfo {
+                    GroupInfoSheet(audioEngine: audioEngine, group: group) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            showsInfo = false
+                            editorTarget = .existing(group.id)
+                        }
+                    }
                 }
             }
         )
+        .onAppear { if initiallyShowsInfo { showsInfo = true } }
     }
 }
 
-/// "GROUPS": groups that cannot turn on now. Built like the PAIRED section (edit mode only,
-/// after the device list); each row is dimmed and says what is missing.
-/// The GROUPS section of edit mode: a header with a "+" at the right end (new group, editor
-/// opens under the header), then the groups that cannot play right now. Available groups are
-/// part of the device priority list.
-struct GroupsEditSection: View {
+/// Edit mode: the "+" at the right end of the Devices header opens the editor for a new group
+/// (it shows under the header, see `NewGroupEditor`). Groups that can play are rows of the device
+/// list; this lists the ones that cannot turn on right now after it, dimmed, saying what is missing.
+struct GroupAddButton: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
     @Binding var editorTarget: GroupEditorTarget?
+    @Binding var draft: GroupDraft?
 
-    @State private var draft: GroupDraft?
     @State private var isAddHovered = false
 
     private var isNewOpen: Bool { editorTarget == .new }
 
     var body: some View {
+        Button {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                if !isNewOpen { draft = GroupsEditSection.newDraft(audioEngine, locale) }
+                editorTarget = isNewOpen ? nil : .new
+            }
+        } label: {
+            // Icon and words, like the group card's footer links: a bare "+" did not say what it adds.
+            HStack(spacing: 4) {
+                Image(systemName: isNewOpen ? "xmark" : "plus")
+                Text(isNewOpen ? LocalizedStringKey("Cancel") : LocalizedStringKey("Add Group"))
+            }
+            .font(DesignTokens.Typography.caption)
+            .foregroundStyle(isAddHovered || isNewOpen ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textSecondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isAddHovered = $0 }
+        .help("New Group")
+        .accessibilityLabel("New Group")
+        .padding(.trailing, DesignTokens.Spacing.sm)
+    }
+}
+
+/// The new-group editor, under the Devices header while the "+" is open.
+struct NewGroupEditor: View {
+    @Environment(\.locale) private var locale
+    let audioEngine: AudioEngine
+    @Binding var editorTarget: GroupEditorTarget?
+    let draft: GroupDraft?
+
+    var body: some View {
+        if editorTarget == .new {
+            GroupEditorHost(draft: draft ?? GroupsEditSection.newDraft(audioEngine, locale), audioEngine: audioEngine, editorTarget: $editorTarget)
+        }
+    }
+}
+
+struct GroupsEditSection: View {
+    @Environment(\.locale) private var locale
+    let audioEngine: AudioEngine
+    @Binding var editorTarget: GroupEditorTarget?
+
+    var body: some View {
         let groups = audioEngine.unavailableOutputGroups
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionHeader(title: "Groups")
-                Spacer()
-                Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        if !isNewOpen { draft = newDraft() }
-                        editorTarget = isNewOpen ? nil : .new
-                    }
-                } label: {
-                    Image(systemName: isNewOpen ? "xmark" : "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isAddHovered || isNewOpen ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
-                        .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .rowButtonHover(width: DesignTokens.Dimensions.editSlot - 4, height: DesignTokens.Dimensions.editSlot - 4)
-                .onHover { isAddHovered = $0 }
-                .help("New Group")
-                .accessibilityLabel("New Group")
-                .padding(.trailing, DesignTokens.Spacing.sm)
-            }
-            .padding(.top, DesignTokens.Spacing.sm)
-
-            if isNewOpen {
-                GroupEditorHost(draft: draft ?? newDraft(), audioEngine: audioEngine, editorTarget: $editorTarget)
-            }
-
             ForEach(groups) { group in
                 UnavailableGroupRow(
                     group: group,
-                    reason: audioEngine.groupUnavailableReason(group),
+                    reason: audioEngine.groupUnavailableReason(group, locale: locale),
                     isExpanded: editorTarget == .existing(group.id),
                     onToggleEdit: {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -179,14 +208,15 @@ struct GroupsEditSection: View {
         }
     }
 
-    private func newDraft() -> GroupDraft {
+    static func newDraft(_ audioEngine: AudioEngine, _ locale: Locale) -> GroupDraft {
         let devices = audioEngine.prioritySortedOutputDevices.filter {
             !audioEngine.settingsManager.isOutputDeviceHidden($0.uid)
         }
         return GroupDraft(
             existingNames: audioEngine.outputGroups.map(\.name),
             defaultUID: audioEngine.displayedDefaultOutputUID,
-            orderedUIDs: devices.map(\.uid)
+            orderedUIDs: devices.map(\.uid),
+            locale: locale
         )
     }
 }
@@ -205,10 +235,9 @@ struct UnavailableGroupRow<Expanded: View>: View {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 EditRowLeadSpacer()
 
-                Image(systemName: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-                    .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
+                DeviceBadge(icon: nil, isSelected: false,
+                            fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
+                    .rowIconSlot()
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(group.name)

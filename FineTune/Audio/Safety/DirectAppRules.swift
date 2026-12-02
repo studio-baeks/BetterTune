@@ -77,8 +77,11 @@ struct DirectAppRules: Sendable {
     }
 
     /// True when an app that just appeared should be put on the direct (ignored) list.
-    func shouldAutoIgnore(bundleID: String?, isIgnored: Bool, isOptedOut: Bool) -> Bool {
+    /// `sendToGroups` (the per-app override) keeps a rule-matched app tapped, except in performance mode.
+    func shouldAutoIgnore(bundleID: String?, isIgnored: Bool, isOptedOut: Bool,
+                          sendToGroups: Bool = false, performanceActive: Bool = false) -> Bool {
         guard !isIgnored, !isOptedOut else { return false }
+        if sendToGroups && !performanceActive { return false }
         return matches(bundleID: bundleID)
     }
 }

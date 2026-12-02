@@ -10,27 +10,27 @@ struct GroupSupportTests {
 
     @Test("member summary shows two names then a count")
     func memberSummary() {
-        #expect(GroupSummary.members(names: []) == "No devices")
-        #expect(GroupSummary.members(names: ["A"]) == "A")
-        #expect(GroupSummary.members(names: ["A", "B"]) == "A + B")
-        #expect(GroupSummary.members(names: ["A", "B", "C"]) == "A + B + 1 more")
-        #expect(GroupSummary.members(names: ["A", "B", "C", "D"]) == "A + B + 2 more")
+        #expect(GroupSummary.members(names: [], locale: enLocale) == "No devices")
+        #expect(GroupSummary.members(names: ["A"], locale: enLocale) == "A")
+        #expect(GroupSummary.members(names: ["A", "B"], locale: enLocale) == "A + B")
+        #expect(GroupSummary.members(names: ["A", "B", "C"], locale: enLocale) == "A + B + 1 more")
+        #expect(GroupSummary.members(names: ["A", "B", "C", "D"], locale: enLocale) == "A + B + 2 more")
     }
 
     @Test("unavailable reasons")
     func unavailable() {
-        #expect(GroupSummary.unavailableReason(connectedCount: 0, missing: ["A"]) == "No devices connected")
-        #expect(GroupSummary.unavailableReason(connectedCount: 1, missing: ["Desk Speakers"]) == "Desk Speakers is not connected")
-        #expect(GroupSummary.unavailableReason(connectedCount: 1, missing: ["A", "B"]) == "2 devices are not connected")
-        #expect(GroupSummary.unavailableReason(connectedCount: 2, missing: []) == nil)
+        #expect(GroupSummary.unavailableReason(connectedCount: 0, missing: ["A"], locale: enLocale) == "No devices connected")
+        #expect(GroupSummary.unavailableReason(connectedCount: 1, missing: ["Desk Speakers"], locale: enLocale) == "Desk Speakers is not connected")
+        #expect(GroupSummary.unavailableReason(connectedCount: 1, missing: ["A", "B"], locale: enLocale) == "2 devices are not connected")
+        #expect(GroupSummary.unavailableReason(connectedCount: 2, missing: [], locale: enLocale) == nil)
     }
 
     @Test("new group names do not collide")
     func newNames() {
-        #expect(GroupSummary.newGroupName(existing: []) == "Group")
-        #expect(GroupSummary.newGroupName(existing: ["Group"]) == "Group 2")
-        #expect(GroupSummary.newGroupName(existing: ["group", "Group 2", " GROUP 3 "]) == "Group 4")
-        #expect(GroupSummary.newGroupName(existing: ["Living Room"]) == "Group")
+        #expect(GroupSummary.newGroupName(existing: [], locale: enLocale) == "Group")
+        #expect(GroupSummary.newGroupName(existing: ["Group"], locale: enLocale) == "Group 2")
+        #expect(GroupSummary.newGroupName(existing: ["group", "Group 2", " GROUP 3 "], locale: enLocale) == "Group 4")
+        #expect(GroupSummary.newGroupName(existing: ["Living Room"], locale: enLocale) == "Group")
     }
 
     @Test("a new group starts with the default device, then the next ones")
@@ -66,9 +66,9 @@ struct GroupSupportTests {
     @Test("buffer choices match what settings accepts")
     func bufferChoices() {
         #expect(IOBufferChoice.frames == [0, 64, 128, 256, 512, 1024])
-        #expect(IOBufferChoice.label(frames: 0) == "Default")
-        #expect(IOBufferChoice.label(frames: 128) == "128 frames (≈2.7 ms)")
-        #expect(IOBufferChoice.label(frames: 1024) == "1024 frames (≈21.3 ms)")
+        #expect(IOBufferChoice.label(frames: 0, locale: enLocale) == "Default")
+        #expect(IOBufferChoice.label(frames: 128, locale: enLocale) == "128 frames (≈2.7 ms)")
+        #expect(IOBufferChoice.label(frames: 1024, locale: enLocale) == "1024 frames (≈21.3 ms)")
         for frames in IOBufferChoice.frames {
             var settings = AppSettings()
             settings.ioBufferFrames = frames
@@ -87,9 +87,9 @@ struct GroupSupportTests {
     @Test("titles exist for every channel mode and loss policy")
     func titles() {
         for mode in LaneChannelMode.allCases {
-            #expect(!mode.title.isEmpty)
-            #expect(!mode.detail.isEmpty)
+            #expect(!mode.title(enLocale).isEmpty)
+            #expect(!mode.detail(enLocale).isEmpty)
         }
-        for policy in MemberLossPolicy.allCases { #expect(!policy.title.isEmpty) }
+        for policy in MemberLossPolicy.allCases { #expect(!policy.title(enLocale).isEmpty) }
     }
 }

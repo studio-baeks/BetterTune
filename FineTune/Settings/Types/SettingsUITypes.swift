@@ -13,13 +13,13 @@ enum MenuBarIconStyle: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    func displayName(_ locale: Locale) -> String {
         switch self {
-        case .default: String(localized: "Default")
-        case .speaker: String(localized: "Speaker")
-        case .device: String(localized: "Device")
-        case .waveform: String(localized: "Waveform")
-        case .equalizer: String(localized: "Equalizer")
+        case .default: l10n("Default", locale)
+        case .speaker: l10n("Speaker", locale)
+        case .device: l10n("Device", locale)
+        case .waveform: l10n("Waveform", locale)
+        case .equalizer: l10n("Equalizer", locale)
         }
     }
 
@@ -65,18 +65,18 @@ enum HUDStyle: String, Codable, CaseIterable, Identifiable {
 
 /// User preference for app appearance. `.system` follows macOS appearance live;
 /// `.light` and `.dark` lock the override regardless of system setting.
-enum AppearancePreference: String, Codable, CaseIterable, Identifiable, CustomStringConvertible {
+enum AppearancePreference: String, Codable, CaseIterable, Identifiable {
     case system
     case light
     case dark
 
     var id: String { rawValue }
 
-    var description: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .system: return String(localized: "System")
-        case .light: return String(localized: "Light")
-        case .dark: return String(localized: "Dark")
+        case .system: return l10n("System", locale)
+        case .light: return l10n("Light", locale)
+        case .dark: return l10n("Dark", locale)
         }
     }
 }
@@ -97,18 +97,18 @@ extension AppearancePreference {
 
 // MARK: - Menu Bar Popup Size
 
-enum MenuBarPopupSize: String, Codable, CaseIterable, Identifiable, CustomStringConvertible {
+enum MenuBarPopupSize: String, Codable, CaseIterable, Identifiable {
     case compact
     case comfortable
     case spacious
 
     var id: String { rawValue }
 
-    var description: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .compact: return String(localized: "Compact")
-        case .comfortable: return String(localized: "Comfortable")
-        case .spacious: return String(localized: "Spacious")
+        case .compact: return l10n("Compact", locale)
+        case .comfortable: return l10n("Comfortable", locale)
+        case .spacious: return l10n("Spacious", locale)
         }
     }
 }
@@ -149,7 +149,7 @@ extension MenuBarPopupSize {
 
 // MARK: - Volume Hotkey Step Size
 
-enum VolumeHotkeyStep: String, Codable, CaseIterable, Identifiable, CustomStringConvertible {
+enum VolumeHotkeyStep: String, Codable, CaseIterable, Identifiable {
     case coarse
     case normal
     case fine
@@ -166,12 +166,12 @@ enum VolumeHotkeyStep: String, Codable, CaseIterable, Identifiable, CustomString
         }
     }
 
-    var description: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .coarse:    return String(localized: "Coarse (12.5%)")
-        case .normal:    return String(localized: "Normal (6.25%)")
-        case .fine:      return String(localized: "Fine (3.13%)")
-        case .extraFine: return String(localized: "Extra-Fine (1.56%)")
+        case .coarse:    return l10n("Coarse (12.5%)", locale)
+        case .normal:    return l10n("Normal (6.25%)", locale)
+        case .fine:      return l10n("Fine (3.13%)", locale)
+        case .extraFine: return l10n("Extra-Fine (1.56%)", locale)
         }
     }
 }

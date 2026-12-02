@@ -30,6 +30,9 @@ struct PopoverHost<Content: View>: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        // The panel is its own hosting view, so the window's language does not reach it by itself.
+        let locale = context.environment.locale
+        let content = { self.content().environment(\.locale, locale) }
         if isPresented {
             if context.coordinator.panel == nil {
                 context.coordinator.showPanel(

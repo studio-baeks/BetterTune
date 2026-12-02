@@ -49,6 +49,19 @@ struct VolumeFeedbackCooldownTests {
         #expect(player.passesCooldown(at: 10.17) == false)  // new window armed by the pass
     }
 
+    @Test("held volume keys pop on every repeat, like macOS")
+    func keyRepeatsAllPop() {
+        let player = VolumeFeedbackPlayer()
+        var t = 100.0
+        var played = 0
+        for _ in 0..<30 {  // a key held for about a second at the 33 ms repeat
+            if player.passesCooldown(at: t, source: .key) { played += 1 }
+            t += 0.033
+        }
+        #expect(played == 30)
+        #expect(player.passesCooldown(at: t - 0.033 + 0.005, source: .key) == false)  // a doubled event
+    }
+
     @Test func boundaryExactlyAtCooldownPasses() {
         let player = VolumeFeedbackPlayer()
         #expect(player.passesCooldown(at: 0.0) == true)

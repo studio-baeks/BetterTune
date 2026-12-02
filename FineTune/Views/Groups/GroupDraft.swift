@@ -22,8 +22,8 @@ nonisolated struct GroupDraft: Equatable, Sendable {
     }
 
     /// A new group: default name, starting members chosen like the old one-tap flow.
-    init(existingNames: [String], defaultUID: String?, orderedUIDs: [String]) {
-        let name = GroupSummary.newGroupName(existing: existingNames)
+    init(existingNames: [String], defaultUID: String?, orderedUIDs: [String], locale: Locale) {
+        let name = GroupSummary.newGroupName(existing: existingNames, locale: locale)
         let members = GroupSummary.initialMemberUIDs(defaultUID: defaultUID, orderedUIDs: orderedUIDs)
         base = OutputGroup(name: name, members: members.map { GroupMember(deviceUID: $0) })
         self.name = name
@@ -66,13 +66,13 @@ nonisolated struct GroupDraft: Equatable, Sendable {
 
     /// Why the draft cannot be saved yet, or nil. Duplicate names are allowed: groups are
     /// identified by id, and Settings has always allowed them.
-    var validationMessage: String? {
-        if trimmedName.isEmpty { return String(localized: "Enter a name for the group.") }
-        if base.members.count < Self.minimumMembers { return String(localized: "Choose at least two devices.") }
+    func validationMessage(_ locale: Locale) -> String? {
+        if trimmedName.isEmpty { return l10n("Enter a name for the group.", locale) }
+        if base.members.count < Self.minimumMembers { return l10n("Choose at least two devices.", locale) }
         return nil
     }
 
-    var canSave: Bool { validationMessage == nil }
+    var canSave: Bool { !trimmedName.isEmpty && base.members.count >= Self.minimumMembers }
 
     /// The group to hand to the engine, or nil while invalid.
     ///

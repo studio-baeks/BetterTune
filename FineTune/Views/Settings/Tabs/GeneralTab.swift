@@ -5,8 +5,10 @@ import SwiftUI
 struct GeneralTab: View {
     @Bindable var settings: SettingsManager
     let onResetAll: () -> Void
+    var onShowStarter: () -> Void = {}
 
     @State private var showResetConfirmation = false
+    @Environment(\.locale) private var locale
     @State private var showImportConfirmation = false
     @State private var importResult: ImportResult?
 
@@ -41,6 +43,27 @@ struct GeneralTab: View {
         }
     }
 
+    private func languageRow(
+        _ title: LocalizedStringKey,
+        description: LocalizedStringKey,
+        selection: Binding<AppLanguage>
+    ) -> some View {
+        SettingsRow(title, description: description) {
+            DropdownMenu(
+                items: AppLanguage.allCases,
+                selectedItem: selection.wrappedValue,
+                maxVisibleItems: nil,
+                width: 180,
+                popoverWidth: nil,
+                onSelect: { selection.wrappedValue = $0 }
+            ) { selected in
+                Text(verbatim: selected?.title(in: locale) ?? "")
+            } itemContent: { item, _ in
+                Text(verbatim: item.title(in: locale))
+            }
+        }
+    }
+
     // MARK: - General
 
     private var generalSection: some View {
@@ -61,6 +84,18 @@ struct GeneralTab: View {
                 ThemeTilePicker(selection: $settings.appSettings.appearance)
             }
             SettingsRowDivider()
+            languageRow(
+                "Menu bar popup language",
+                description: "Language of the menu bar popup and its notifications",
+                selection: $settings.appSettings.popupLanguage
+            )
+            SettingsRowDivider()
+            languageRow(
+                "Settings language",
+                description: "Language of this window",
+                selection: $settings.appSettings.settingsLanguage
+            )
+            SettingsRowDivider()
             SettingsRow(
                 "Device Disconnect Alerts",
                 description: "Show notification when an audio device disconnects"
@@ -68,6 +103,15 @@ struct GeneralTab: View {
                 Toggle("", isOn: $settings.appSettings.showDeviceDisconnectAlerts)
                     .toggleStyle(.paperSwitch)
                     .labelsHidden()
+            }
+            SettingsRowDivider()
+            SettingsRow(
+                "Starter",
+                description: "Go through the first-run introduction again"
+            ) {
+                Button("Show Starter…") { onShowStarter() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
         }
     }
@@ -143,14 +187,14 @@ struct GeneralTab: View {
         do {
             let summary = try FineTuneImporter.performImport(settings: settings)
             var message = summary.isEmpty
-                ? String(localized: "Nothing to import.")
-                : summary.lines.map { "• \($0)" }.joined(separator: "\n")
-            if !summary.isEmpty { message += "\n\n" + String(localized: "Restart BetterTune to apply everything.") }
-            importResult = ImportResult(title: String(localized: "Imported your FineTune settings"), message: message)
+                ? l10n("Nothing to import.", locale)
+                : summary.lines(locale).map { "• \($0)" }.joined(separator: "\n")
+            if !summary.isEmpty { message += "\n\n" + l10n("Restart BetterTune to apply everything.", locale) }
+            importResult = ImportResult(title: l10n("Imported your FineTune settings", locale), message: message)
         } catch {
             importResult = ImportResult(
-                title: String(localized: "Import failed"),
-                message: (error as? LocalizedError)?.errorDescription ?? String(localized: "Something went wrong.")
+                title: l10n("Import failed", locale),
+                message: (error as? FineTuneImportError)?.message(locale) ?? l10n("Something went wrong.", locale)
             )
         }
     }

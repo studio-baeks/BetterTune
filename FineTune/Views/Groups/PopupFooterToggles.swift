@@ -38,8 +38,8 @@ struct PopupFooterToggles: View {
             FooterToggleChip(
                 title: "Performance",
                 help: performance
-                    ? "Performance mode is on: apps using input play untouched, other apps keep playing with EQ, effects and leveling off"
-                    : "Performance mode: instruments and DAWs play untouched, everything else keeps playing without EQ, effects and leveling",
+                    ? "Performance mode is on: processing is reduced as set in Settings"
+                    : "Performance mode: reduce processing so instruments and DAWs play untouched (choose what in Settings)",
                 systemImage: performance ? "guitars.fill" : "guitars",
                 isOn: performance
             ) { _ in

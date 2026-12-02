@@ -307,7 +307,7 @@ final class BusEffectsRuntime: BusCoreChainProviding {
 
     private func updateSuspension() {
         let reason = entries.values.contains { !$0.chainsEnabled && $0.core != nil }
-            ? String(localized: "the audio engine is running in a reduced mode after a problem") : nil
+            ? l10n("the audio engine is running in a reduced mode after a problem") : nil
         guard reason != suspendedReason else { return }
         suspendedReason = reason
         onSuspended?(reason)
@@ -712,23 +712,23 @@ final class BusEffectsRuntime: BusCoreChainProviding {
     /// `AUFaultCause.reason` is English (the file is audio-thread code, no String construction).
     private static func localizedReason(_ cause: AUFaultCause) -> String {
         switch cause {
-        case .none: String(localized: "no fault")
-        case .renderError: String(localized: "the plugin returned an error")
-        case .invalidOutput: String(localized: "the plugin produced invalid audio")
-        case .tooSlow: String(localized: "the plugin was too slow for the audio cycle")
-        case .timedOut: String(localized: "the plugin did not answer in time")
+        case .none: l10n("no fault")
+        case .renderError: l10n("the plugin returned an error")
+        case .invalidOutput: l10n("the plugin produced invalid audio")
+        case .tooSlow: l10n("the plugin was too slow for the audio cycle")
+        case .timedOut: l10n("the plugin did not answer in time")
         }
     }
 
     private func slotFaulted(_ slot: AUChainSlot, entry: Entry, core: BusCore, place: Place, at time: TimeInterval,
                              countsTowardLoop: Bool) {
         let cause = slot.faultCause
-        failures[slot.id] = slot.health.isUnstable ? String(localized: "turned off after repeated faults") : Self.localizedReason(cause)
+        failures[slot.id] = slot.health.isUnstable ? l10n("turned off after repeated faults") : Self.localizedReason(cause)
         var times = (faultTimes[slot.state.component] ?? []).filter { time - $0 < Self.crashLoopWindow }
         if countsTowardLoop { times.append(time) }
         faultTimes[slot.state.component] = times
         if times.count >= Self.crashLoopFaults {
-            let reason = String(localized: "it failed \(times.count) times in \(Int(Self.crashLoopWindow / 60)) minutes")
+            let reason = l10n("it failed \(times.count) times in \(Int(Self.crashLoopWindow / 60)) minutes")
             failures[slot.id] = reason
             // The instance that counted this crash already quarantined the component.
             guard countsTowardLoop else { return }

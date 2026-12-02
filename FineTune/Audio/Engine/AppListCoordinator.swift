@@ -65,11 +65,13 @@ final class AppListCoordinator {
     /// Ignores `app` when a default direct rule matches and the user has not opted out (PS-3).
     /// Returns true when the app was newly ignored, so the caller can tear down a live tap.
     @discardableResult
-    func autoIgnoreIfDirect(_ app: AudioApp) -> Bool {
+    func autoIgnoreIfDirect(_ app: AudioApp, performanceActive: Bool = false) -> Bool {
         guard directRules.shouldAutoIgnore(
             bundleID: app.bundleID,
             isIgnored: settingsManager.isIgnored(app.persistenceIdentifier),
-            isOptedOut: settingsManager.isDirectAppOptOut(app.persistenceIdentifier)
+            isOptedOut: settingsManager.isDirectAppOptOut(app.persistenceIdentifier),
+            sendToGroups: settingsManager.sendsToGroupsWhileInput(app.persistenceIdentifier),
+            performanceActive: performanceActive
         ) else { return false }
         recordIgnore(app, keepPin: true)
         return true

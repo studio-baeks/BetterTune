@@ -3,6 +3,7 @@ import SwiftUI
 
 /// A styled device picker dropdown with "System" option and single/multi mode support
 struct DevicePicker: View {
+    @Environment(\.locale) private var locale
     /// Visual style for the trigger button.
     /// - `.full`: bordered material pill with icon + text + chevron (used in Settings).
     /// - `.iconOnly`: square borderless icon button with hover highlight (used in app rows).
@@ -20,8 +21,8 @@ struct DevicePicker: View {
     @Environment(\.isInPanelCard) private var inPanel
 
     /// The entry that follows the macOS default output ("System Audio" read as something else).
-    static var followDefaultTitle: String {
-        String(localized: "output.followDefault", defaultValue: "Default")
+    static func followDefaultTitle(_ locale: Locale) -> String {
+        L10n.followDefaultOutput(locale)
     }
     let mode: DeviceSelectionMode
     let onModeChange: (DeviceSelectionMode) -> Void
@@ -59,9 +60,9 @@ struct DevicePicker: View {
             }
         }
 
-        var name: String {
+        func name(_ locale: Locale) -> String {
             switch self {
-            case .systemAudio: return DevicePicker.followDefaultTitle
+            case .systemAudio: return DevicePicker.followDefaultTitle(locale)
             case .device(let device): return device.name
             }
         }
@@ -91,18 +92,18 @@ struct DevicePicker: View {
             if count == 1 {
                 return validMultiSelections[0].name
             }
-            return String(localized: "\(count) devices")
+            return l10n("\(count) devices", locale)
         }
     }
 
     /// Text for single-mode display (also used as fallback for empty multi-mode)
     private var singleModeText: String {
         if isFollowingDefault {
-            return DevicePicker.followDefaultTitle
+            return DevicePicker.followDefaultTitle(locale)
         } else if let device = devices.first(where: { $0.uid == selectedDeviceUID }) {
             return device.name
         }
-        return String(localized: "Select")
+        return l10n("Select", locale)
     }
 
     @ViewBuilder
@@ -425,6 +426,7 @@ struct DevicePicker: View {
 // MARK: - Device Picker Row
 
 private struct DevicePickerRow: View {
+    @Environment(\.locale) private var locale
     let item: DevicePicker.MenuItem
     let resolvedIcon: NSImage?
     let isSelected: Bool
@@ -524,7 +526,7 @@ private struct DevicePickerRow: View {
         switch item {
         case .systemAudio:
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: DevicePicker.followDefaultTitle)
+                Text(verbatim: DevicePicker.followDefaultTitle(locale))
                 if isDisabled {
                     Text("Not available in multi mode")
                         .font(DesignTokens.Typography.caption)
@@ -555,7 +557,8 @@ extension DevicePicker {
         selectedDeviceUID: String,
         selectedDeviceUIDs: Set<String>,
         isFollowingDefault: Bool,
-        mode: DeviceSelectionMode
+        mode: DeviceSelectionMode,
+        locale: Locale
     ) -> String? {
         switch mode {
         case .single:
@@ -564,9 +567,9 @@ extension DevicePicker {
         case .multi:
             let valid = devices.filter { selectedDeviceUIDs.contains($0.uid) }
             switch valid.count {
-            case 0:  return String(localized: "Multi")
-            case 1:  return String(localized: "Multi · \(valid[0].name)")
-            default: return String(localized: "Multi · \(valid.count) devices")
+            case 0:  return l10n("Multi", locale)
+            case 1:  return l10n("Multi · \(valid[0].name)", locale)
+            default: return l10n("Multi · \(valid.count) devices", locale)
             }
         }
     }

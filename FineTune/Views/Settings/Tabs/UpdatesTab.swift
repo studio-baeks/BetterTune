@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 struct UpdatesTab: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var updateManager: UpdateManager
 
     private var lastCheckDescription: String {
@@ -10,9 +11,9 @@ struct UpdatesTab: View {
         if let date = updateManager.lastUpdateCheckDate {
             let formatter = RelativeDateTimeFormatter()
             formatter.unitsStyle = .abbreviated
-            return String(localized: "Version \(version) · \(formatter.localizedString(for: date, relativeTo: .now))")
+            return l10n("Version \(version) · \(formatter.localizedString(for: date, relativeTo: .now))", locale)
         }
-        return String(localized: "Version \(version) · Never checked")
+        return l10n("Version \(version) · Never checked", locale)
     }
 
     private var automaticallyChecksBinding: Binding<Bool> {

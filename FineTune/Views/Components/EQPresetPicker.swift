@@ -15,10 +15,10 @@ enum EQPickerSection: Identifiable, Hashable {
         }
     }
 
-    var title: String {
+    func title(_ locale: Locale) -> String {
         switch self {
-        case .myPresets: return String(localized: "My Presets")
-        case .builtIn(let cat): return cat.title
+        case .myPresets: return l10n("My Presets", locale)
+        case .builtIn(let cat): return cat.title(locale)
         }
     }
 }
@@ -30,9 +30,9 @@ struct EQPickerItem: Identifiable, Hashable {
     let builtInPreset: EQPreset?
     let userPresetID: UUID?
 
-    init(builtIn preset: EQPreset) {
+    init(builtIn preset: EQPreset, locale: Locale) {
         self.id = "builtin-\(preset.id)"
-        self.name = preset.name
+        self.name = preset.name(locale)
         self.builtInPreset = preset
         self.userPresetID = nil
     }
@@ -53,6 +53,7 @@ struct EQPickerItem: Identifiable, Hashable {
 // MARK: - EQ Preset Picker
 
 struct EQPresetPicker: View {
+    @Environment(\.locale) private var locale
     let selectedItem: EQPickerItem?
     let userPresets: [UserEQPreset]
     let onBuiltInSelected: (EQPreset) -> Void
@@ -75,7 +76,7 @@ struct EQPresetPicker: View {
         case .myPresets:
             return userPresets.map { EQPickerItem(user: $0) }
         case .builtIn(let category):
-            return EQPreset.presets(for: category).map { EQPickerItem(builtIn: $0) }
+            return EQPreset.presets(for: category).map { EQPickerItem(builtIn: $0, locale: locale) }
         }
     }
 
@@ -92,14 +93,14 @@ struct EQPresetPicker: View {
         GroupedDropdownMenu(
             sections: sections,
             itemsForSection: { items(for: $0) },
-            sectionTitle: { $0.title },
+            sectionTitle: { $0.title(locale) },
             selectedItem: selectedItem,
             maxHeight: 320,
             width: width,
             popoverWidth: max(170, width),
             onSelect: handleSelect
         ) { selected in
-            Text(selected?.name ?? String(localized: "Custom"))
+            Text(selected?.name ?? l10n("Custom", locale))
         } itemContent: { item, isSelected in
             if item.isUserPreset {
                 UserPresetItemView(
@@ -181,7 +182,7 @@ private struct UserPresetItemView: View {
     ]
     VStack(spacing: 20) {
         EQPresetPicker(
-            selectedItem: EQPickerItem(builtIn: .rock),
+            selectedItem: EQPickerItem(builtIn: .rock, locale: Locale(identifier: "en")),
             userPresets: sampleUser,
             onBuiltInSelected: { _ in },
             onUserPresetSelected: { _ in },

@@ -4,6 +4,8 @@ import SwiftUI
 /// A row displaying an app with volume controls and VU meter
 /// Used in the Apps section
 struct AppRow: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.appIsPinned) private var isPinned
     let app: AudioApp
     let volume: Float  // Linear gain 0-1 (boost applied separately)
     let audioLevel: Float
@@ -36,8 +38,10 @@ struct AppRow: View {
     let isEQExpanded: Bool
     let onEQToggle: () -> Void
     let isFocused: Bool
-    /// BetterTune: performance mode, auto-direct or interface-latency notice.
+    /// BetterTune: performance mode, direct-input or interface-latency notice.
     let statusNote: AppStatusNote?
+    /// BetterTune: per-app override of "Direct while using input"; nil hides it.
+    let sendToGroups: SendToGroupsOption?
 
     @State private var localEQSettings: EQSettings
 
@@ -73,7 +77,8 @@ struct AppRow: View {
         isEQExpanded: Bool = false,
         onEQToggle: @escaping () -> Void = {},
         isFocused: Bool = false,
-        statusNote: AppStatusNote? = nil
+        statusNote: AppStatusNote? = nil,
+        sendToGroups: SendToGroupsOption? = nil
     ) {
         self.app = app
         self.volume = volume
@@ -107,6 +112,7 @@ struct AppRow: View {
         self.onEQToggle = onEQToggle
         self.isFocused = isFocused
         self.statusNote = statusNote
+        self.sendToGroups = sendToGroups
         // Initialize local EQ state for reactive UI updates
         self._localEQSettings = State(initialValue: eqSettings)
     }
@@ -124,7 +130,7 @@ struct AppRow: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                    .boostBadge(boost)
+                    .boostBadge(boost, pinned: isPinned)
                     .rowIconSlot()
 
                 // App name + optional routing subtitle (hidden when the app is on
@@ -148,7 +154,8 @@ struct AppRow: View {
                         selectedDeviceUID: selectedDeviceUID,
                         selectedDeviceUIDs: selectedDeviceUIDs,
                         isFollowingDefault: isFollowingDefault,
-                        mode: deviceSelectionMode
+                        mode: deviceSelectionMode,
+                        locale: locale
                     ) {
                         Text(subtitle)
                             .font(.system(size: 9))
@@ -185,7 +192,8 @@ struct AppRow: View {
                 onDeleteUserPreset: onDeleteUserPreset,
                 onRenameUserPreset: onRenameUserPreset,
                 effectsIdentifier: app.persistenceIdentifier,
-                effectsOwnerName: app.name
+                effectsOwnerName: app.name,
+                sendToGroups: sendToGroups
             ) { width in
                 AppOutputPicker(
                     devices: devices,

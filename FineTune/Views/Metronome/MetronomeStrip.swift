@@ -3,6 +3,7 @@
 import SwiftUI
 
 struct MetronomeTabView: View {
+    @Environment(\.locale) private var locale
     let audioEngine: AudioEngine
 
     private var controller: MetronomeController { audioEngine.metronome }
@@ -21,6 +22,10 @@ struct MetronomeTabView: View {
 
     var body: some View {
         VStack(spacing: DesignTokens.Spacing.sm) {
+            // A section title like Devices, Master EQ and Sounds.
+            SectionHeader(title: "Metronome")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, DesignTokens.Spacing.xs)
             outputAndVolume
             tempoReadout
             beatDots
@@ -137,14 +142,14 @@ struct MetronomeTabView: View {
     /// Subdivision (the note value that clicks): quarter → 8ths → triplets → 16ths.
     private var subdivisionButton: some View {
         let current = controller.settings.subdivision
-        return roundButton(help: "\(current.displayName) (click for the next, right-click to pick)") {
+        return roundButton(help: "\(current.displayName(locale)) (click for the next, right-click to pick)") {
             controller.settings.subdivision = current.next
         } label: {
             Text(current.glyph).font(.system(size: current.glyphSize, weight: .medium))
         }
         .contextMenu {
             ForEach(MetronomeSubdivision.allCases, id: \.self) { s in
-                Button(s.displayName) { controller.settings.subdivision = s }
+                Button(s.displayName(locale)) { controller.settings.subdivision = s }
             }
         }
     }
@@ -162,14 +167,14 @@ struct MetronomeTabView: View {
     /// Click sound: Click → Wood → Beep.
     private var soundButton: some View {
         let sound = controller.settings.sound
-        return roundButton(help: "Sound: \(sound.displayName) (click for the next, right-click to pick)") {
+        return roundButton(help: "Sound: \(sound.displayName(locale)) (click for the next, right-click to pick)") {
             controller.settings.sound = sound.next
         } label: {
             Image(systemName: sound.symbol).font(.system(size: 13, weight: .semibold))
         }
         .contextMenu {
             ForEach(MetronomeSound.allCases, id: \.self) { s in
-                Button(s.displayName) { controller.settings.sound = s }
+                Button(s.displayName(locale)) { controller.settings.sound = s }
             }
         }
     }
@@ -220,7 +225,7 @@ struct MetronomeTabView: View {
         @Bindable var controller = audioEngine.metronome
         let devices = audioEngine.outputDevices
         let current = controller.settings.outputDeviceUID
-        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? String(localized: "BetterTune Output")
+        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? l10n("BetterTune Output", locale)
         return Menu {
             Button {
                 controller.settings.outputDeviceUID = nil

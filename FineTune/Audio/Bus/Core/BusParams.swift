@@ -175,23 +175,19 @@ final class BusParamStore {
 /// leaving performance mode restores everything exactly. Audio Unit chains are not touched here:
 /// `BusEngineState.auBypass` turns their wet path off and the instances stay loaded.
 extension AppDSPState {
-    nonisolated mutating func bypassTonalDSP() {
-        eq = EQSettings(isEnabled: false)
-        leveler.enabled = false
-    }
+    nonisolated mutating func bypassEQ() { eq = EQSettings(isEnabled: false) }
+    nonisolated mutating func bypassLoudness() { leveler.enabled = false }
 }
 
 extension MasterDSPState {
-    nonisolated mutating func bypassTonalDSP() {
-        eq = EQSettings(isEnabled: false)
-        leveler.enabled = false
-    }
+    nonisolated mutating func bypassEQ() { eq = EQSettings(isEnabled: false) }
+    nonisolated mutating func bypassLoudness() { leveler.enabled = false }
 }
 
 extension LaneSettings {
-    nonisolated mutating func bypassTonalDSP() {
+    nonisolated mutating func bypassEQ() {
         deviceEQ = EQSettings(isEnabled: false)
         autoEQProfile = nil
-        loudnessCompensationEnabled = false
     }
+    nonisolated mutating func bypassLoudness() { loudnessCompensationEnabled = false }
 }

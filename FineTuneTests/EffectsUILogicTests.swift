@@ -31,11 +31,9 @@ struct EffectsGatingTests {
 
     @Test("names and notes use the agreed wording")
     func wording() {
-        #expect(EffectsGating.displayName(.legacy) == "Legacy")
-        #expect(EffectsGating.displayName(.bus) == "Mix bus (beta)")
-        #expect(EffectsGating.requiresBusNote == "Requires the Mix bus engine")
-        #expect(EffectsGating.busUnavailableNote == "Available after hardware validation")
-        for mode in EngineMode.allCases { #expect(!EffectsGating.summary(mode).isEmpty) }
+        #expect(EffectsGating.requiresBusNote(enLocale) == "Requires the Mix bus engine")
+        #expect(EffectsGating.busUnavailableNote(enLocale) == "Available after hardware validation")
+        for mode in EngineMode.allCases { #expect(!EffectsGating.summary(mode, enLocale).isEmpty) }
     }
 }
 
@@ -87,12 +85,12 @@ struct BalanceMappingTests {
 
     @Test("labels")
     func labels() {
-        #expect(BalanceMapping.label(for: 0) == "Center")
-        #expect(BalanceMapping.label(for: 0.004) == "Center")
-        #expect(BalanceMapping.label(for: -0.3) == "L 30")
-        #expect(BalanceMapping.label(for: 0.45) == "R 45")
-        #expect(BalanceMapping.label(for: -1) == "L 100")
-        #expect(BalanceMapping.label(for: .nan) == "Center")
+        #expect(BalanceMapping.label(for: 0, enLocale) == "Center")
+        #expect(BalanceMapping.label(for: 0.004, enLocale) == "Center")
+        #expect(BalanceMapping.label(for: -0.3, enLocale) == "L 30")
+        #expect(BalanceMapping.label(for: 0.45, enLocale) == "R 45")
+        #expect(BalanceMapping.label(for: -1, enLocale) == "L 100")
+        #expect(BalanceMapping.label(for: .nan, enLocale) == "Center")
     }
 
     @Test("keyboard steps leave and re-enter the detent")
@@ -143,7 +141,7 @@ struct PluginBrowserModelTests {
 
     @Test("hides Apple network and codec units but keeps useful Apple units")
     func hidden() {
-        let groups = PluginBrowserModel.groups(plugins: sample, query: "") { _ in nil }
+        let groups = PluginBrowserModel.groups(plugins: sample, query: "", locale: enLocale) { _ in nil }
         let names = groups.flatMap(\.entries).map(\.info.name)
         #expect(!names.contains("AUNetSend"))
         #expect(!names.contains("AURoundTripAAC"))
@@ -159,7 +157,7 @@ struct PluginBrowserModelTests {
 
     @Test("grouped by manufacturer, sorted, empty manufacturer becomes Unknown")
     func grouping() {
-        let groups = PluginBrowserModel.groups(plugins: sample, query: "") { _ in nil }
+        let groups = PluginBrowserModel.groups(plugins: sample, query: "", locale: enLocale) { _ in nil }
         #expect(groups.map(\.manufacturer) == ["Apple", "FabFilter", "Unknown"])
         #expect(groups[1].entries.map(\.info.name) == ["Pro-C 2", "Pro-Q 3"])
     }
@@ -167,7 +165,7 @@ struct PluginBrowserModelTests {
     @Test("search is case, diacritic and word-order insensitive and covers the manufacturer")
     func search() {
         func names(_ q: String) -> [String] {
-            PluginBrowserModel.groups(plugins: sample, query: q) { _ in nil }.flatMap(\.entries).map(\.info.name)
+            PluginBrowserModel.groups(plugins: sample, query: q, locale: enLocale) { _ in nil }.flatMap(\.entries).map(\.info.name)
         }
         #expect(names("pro-q") == ["Pro-Q 3"])
         #expect(names("PRO") == ["Pro-C 2", "Pro-Q 3"])
@@ -181,7 +179,7 @@ struct PluginBrowserModelTests {
     @Test("quarantined plugins stay listed, disabled, with the reason")
     func quarantined() {
         let bad = sample[4].id
-        let groups = PluginBrowserModel.groups(plugins: sample, query: "") { $0 == bad ? "crashed twice" : nil }
+        let groups = PluginBrowserModel.groups(plugins: sample, query: "", locale: enLocale) { $0 == bad ? "crashed twice" : nil }
         let entries = groups.flatMap(\.entries)
         let proQ = entries.first { $0.info.name == "Pro-Q 3" }
         #expect(proQ?.isDisabled == true)
@@ -191,6 +189,6 @@ struct PluginBrowserModelTests {
 
     @Test("empty catalog gives no groups")
     func empty() {
-        #expect(PluginBrowserModel.groups(plugins: [], query: "x") { _ in nil }.isEmpty)
+        #expect(PluginBrowserModel.groups(plugins: [], query: "x", locale: enLocale) { _ in nil }.isEmpty)
     }
 }

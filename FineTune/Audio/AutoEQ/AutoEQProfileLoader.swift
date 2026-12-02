@@ -82,16 +82,16 @@ nonisolated final class AutoEQProfileLoader {
             text = try String(contentsOf: url, encoding: .utf8)
         } catch {
             logger.error("Failed to read profile: \(error.localizedDescription)")
-            return .failure(ImportFailure(message: String(localized: "Could not read file")))
+            return .failure(ImportFailure(message: l10n("Could not read file")))
         }
 
         let result = AutoEQParser.parseDetailed(text: text, name: name, source: .imported)
         guard let profile = result.profile else {
             logger.warning("Failed to parse imported file: \(name)")
             if let summary = result.issueSummary() {
-                return .failure(ImportFailure(message: String(localized: "No usable filters. Skipped: \(summary)")))
+                return .failure(ImportFailure(message: l10n("No usable filters. Skipped: \(summary)")))
             }
-            return .failure(ImportFailure(message: String(localized: "No filters found — check file format")))
+            return .failure(ImportFailure(message: l10n("No filters found — check file format")))
         }
 
         do {
@@ -103,11 +103,11 @@ nonisolated final class AutoEQProfileLoader {
             try name.write(to: nameFile, atomically: true, encoding: .utf8)
         } catch {
             logger.error("Failed to import profile: \(error.localizedDescription)")
-            return .failure(ImportFailure(message: String(localized: "Could not save profile")))
+            return .failure(ImportFailure(message: l10n("Could not save profile")))
         }
 
         logger.info("Imported AutoEQ profile: \(name)")
-        let warning = result.issueSummary().map { String(localized: "Imported, but skipped: \($0)") }
+        let warning = result.issueSummary().map { l10n("Imported, but skipped: \($0)") }
         return .success(ImportSuccess(profile: profile, warning: warning))
     }
 

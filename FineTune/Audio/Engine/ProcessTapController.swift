@@ -443,7 +443,7 @@ final class ProcessTapController: ProcessTapControlling {
 
     /// Resolved plan for FineTune's private wrapping aggregate: which hardware sub-devices
     /// to include, whether to stack them, and which one is the clock/main device.
-    struct AggregatePlan: Equatable {
+    nonisolated struct AggregatePlan: Equatable {
         var subDeviceUIDs: [String]
         var isStacked: Bool
         var clockDeviceUID: String
@@ -473,7 +473,7 @@ final class ProcessTapController: ProcessTapControlling {
     ///   - outputUIDs: The user-selected output device UIDs (1 = single, >1 = mirroring).
     ///   - expand: Returns an aggregate's hardware sub-device UIDs, or `nil` for non-aggregates.
     ///   - outputStreamCount: Returns a device's output-stream count (0 if unknown).
-    static func planAggregate(
+    nonisolated static func planAggregate(
         outputUIDs: [String],
         expand: (String) -> [String]?,
         outputStreamCount: (String) -> Int

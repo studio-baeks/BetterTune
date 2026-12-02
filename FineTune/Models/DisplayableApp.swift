@@ -46,6 +46,12 @@ enum DisplayableApp: Identifiable {
         }
     }
 
+    /// The live app, when it is playing.
+    var activeApp: AudioApp? {
+        if case .active(let app) = self { return app }
+        return nil
+    }
+
     var icon: NSImage {
         switch self {
         case .active(let app):
@@ -62,5 +68,18 @@ enum DisplayableApp: Identifiable {
             return NSWorkspace.shared.icon(forFile: appURL.path)
         }
         return NSWorkspace.shared.icon(for: .applicationBundle)
+    }
+}
+
+/// A row of the Sounds list: an app, or the macOS alert-volume row.
+enum SoundsRow: Identifiable {
+    case app(DisplayableApp)
+    case alert
+
+    var id: String {
+        switch self {
+        case .app(let app): return app.id
+        case .alert: return SoundsOrdering.alertID
+        }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor
 struct SettingsRootView: View {
+    @Environment(\.locale) private var locale
     @Bindable var settings: SettingsManager
     @Bindable var audioEngine: AudioEngine
     @Bindable var deviceVolumeMonitor: DeviceVolumeMonitor
@@ -11,6 +12,7 @@ struct SettingsRootView: View {
     let mediaKeyMonitor: MediaKeyMonitor
     let shortcutsRegistry: ShortcutsRegistry
     @ObservedObject var updateManager: UpdateManager
+    var onShowStarter: () -> Void = {}
 
     enum Section: String, Hashable, CaseIterable, Identifiable {
         case general, audio, outputGroups, shortcuts, updates, about
@@ -28,15 +30,15 @@ struct SettingsRootView: View {
                 onResetAll: {
                     audioEngine.handleSettingsReset()
                     deviceVolumeMonitor.setSystemFollowDefault()
-                }
+                },
+                onShowStarter: onShowStarter
             )
             .tabItem { Label("General", systemImage: "gearshape") }
             .tag(Section.general)
 
             AudioTab(
                 settings: settings,
-                audioEngine: audioEngine,
-                deviceVolumeMonitor: deviceVolumeMonitor
+                audioEngine: audioEngine
             )
             .tabItem { Label("Audio", systemImage: "speaker.wave.2") }
             .tag(Section.audio)
@@ -72,7 +74,7 @@ struct SettingsRootView: View {
         .onDisappear { TestSignalPlayer.shared.stop() }
         .preferredColorScheme(settings.appSettings.appearance.swiftUIColorScheme)
         .background(WindowAppearanceBridge(appearance: settings.appSettings.appearance.nsAppearance))
-        .background(WindowTitleBridge(title: String(localized: "BetterTune Settings")))
+        .background(WindowTitleBridge(title: l10n("BetterTune Settings", locale)))
     }
 
     /// The popup can ask for a tab (and a group inside it) before or while this window is open.

@@ -247,8 +247,14 @@ final class AudioProcessMonitor: AudioProcessMonitoring, AudioInputActivityProvi
                     ?? NSImage()
                 let bundleID = resolvedApp?.bundleIdentifier ?? objectID.readProcessBundleID()
 
-                // Skip system daemons (siri, coreaudio, etc.) - they shouldn't appear in the apps list
-                if isSystemDaemon(bundleID: bundleID, name: name) { continue }
+                // Skip system daemons (siri, coreaudio, etc.) - they shouldn't appear in the apps list.
+                // BetterTune: system voices stay while they render output, so groups carry them too
+                // (the lists hide them, see `AudioApp.isSystemVoice`). Always-on daemons such as
+                // CoreSpeech never qualify: they hold a silent stream open.
+                if isSystemDaemon(bundleID: bundleID, name: name) {
+                    let isVoice = bundleID.map { id in AudioApp.systemVoicePrefixes.contains { id.hasPrefix($0) } } ?? false
+                    guard isVoice, (try? objectID.readBool(kAudioProcessPropertyIsRunningOutput)) == true else { continue }
+                }
 
                 // Merge helper process objectIDs into parent app entry
                 if let existing = appsByPID[parentPID] {

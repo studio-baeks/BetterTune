@@ -8,7 +8,7 @@ import Foundation
 @Suite("GroupDraft")
 struct GroupDraftTests {
     private func newDraft(devices: [String] = ["a", "b", "c"]) -> GroupDraft {
-        GroupDraft(existingNames: [], defaultUID: "b", orderedUIDs: devices)
+        GroupDraft(existingNames: [], defaultUID: "b", orderedUIDs: devices, locale: enLocale)
     }
 
     @Test("new group starts with the default device plus the next one")
@@ -35,14 +35,14 @@ struct GroupDraftTests {
     func nameRules() {
         var draft = newDraft()
         draft.name = "   \n"
-        #expect(draft.validationMessage == "Enter a name for the group.")
+        #expect(draft.validationMessage(enLocale) == "Enter a name for the group.")
         draft.name = "  Living room  "
         #expect(draft.makeGroup()?.name == "Living room")
     }
 
     @Test("duplicate names are allowed")
     func duplicateNames() {
-        var draft = GroupDraft(existingNames: ["Group"], defaultUID: nil, orderedUIDs: ["a", "b"])
+        var draft = GroupDraft(existingNames: ["Group"], defaultUID: nil, orderedUIDs: ["a", "b"], locale: enLocale)
         #expect(draft.name == "Group 2")
         draft.name = "Group"
         #expect(draft.canSave)

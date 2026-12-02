@@ -161,11 +161,18 @@ nonisolated struct AppSettings: Codable, Equatable {
     // Appearance
     var appearance: AppearancePreference = .system  // Follow system appearance, or lock light/dark
 
+    // Language: the popup and the Settings window each pick their own, applied live.
+    var popupLanguage: AppLanguage = .system
+    var settingsLanguage: AppLanguage = .system
+
     // Popup
     var popupSize: MenuBarPopupSize = .comfortable  // Overall menu bar popup size and density
 
     // BetterTune: performance safety
-    var autoDirectInputApps: Bool = true            // Leave apps that are recording/monitoring input untapped
+    var sendToGroupsWhileInputApps: Set<String> = []  // Per-app exception: in performance mode these stay tapped (routed to groups) while they use input
+    var performanceDirectInputApps: Bool = true     // Performance mode: apps that use input play directly (untapped)
+    var performanceBypassEffects: Bool = true       // Performance mode: EQ, AutoEQ and Audio Unit effects off
+    var performanceBypassLoudness: Bool = true      // Performance mode: loudness compensation and leveler off
     var ioBufferFrames: Int = 0                     // Lane aggregate IO buffer; 0 = device default
     var performanceModeAutoDeviceUIDs: [String] = []  // Enter performance mode while one of these runs elsewhere
     var performanceModeAutoBundleIDs: [String] = []   // Enter performance mode while one of these apps runs
@@ -175,6 +182,10 @@ nonisolated struct AppSettings: Codable, Equatable {
 
     // BetterTune: stop capture IO while nothing plays, so the Mac can idle-sleep (default on).
     var pauseWhenIdle: Bool = true
+
+    // BetterTune: the first-run Starter is still to be shown. Set only on a fresh install, so a
+    // settings file from an earlier version (no such key) never opens it.
+    var starterPending: Bool = false
 
     init() {}
 
@@ -192,8 +203,13 @@ nonisolated struct AppSettings: Codable, Equatable {
         volumeHotkeyStep = c.lenient(VolumeHotkeyStep.self, forKey: .volumeHotkeyStep) ?? .normal
         customShortcuts = c.lenientDict(ShortcutCodable.self, forKey: .customShortcuts) ?? [:]
         appearance = c.lenient(AppearancePreference.self, forKey: .appearance) ?? .system
+        popupLanguage = c.lenient(AppLanguage.self, forKey: .popupLanguage) ?? .system
+        settingsLanguage = c.lenient(AppLanguage.self, forKey: .settingsLanguage) ?? .system
         popupSize = c.lenient(MenuBarPopupSize.self, forKey: .popupSize) ?? .comfortable
-        autoDirectInputApps = c.lenient(Bool.self, forKey: .autoDirectInputApps) ?? true
+        sendToGroupsWhileInputApps = c.lenient(Set<String>.self, forKey: .sendToGroupsWhileInputApps) ?? []
+        performanceDirectInputApps = c.lenient(Bool.self, forKey: .performanceDirectInputApps) ?? true
+        performanceBypassEffects = c.lenient(Bool.self, forKey: .performanceBypassEffects) ?? true
+        performanceBypassLoudness = c.lenient(Bool.self, forKey: .performanceBypassLoudness) ?? true
         let frames = c.lenient(Int.self, forKey: .ioBufferFrames) ?? 0
         ioBufferFrames = [0, 64, 128, 256, 512, 1024].contains(frames) ? frames : 0
         performanceModeAutoDeviceUIDs = c.lenient([String].self, forKey: .performanceModeAutoDeviceUIDs) ?? []
@@ -202,6 +218,7 @@ nonisolated struct AppSettings: Codable, Equatable {
         // instead of failing the whole settings file.
         engineMode = c.lenient(EngineMode.self, forKey: .engineMode) ?? .legacy
         pauseWhenIdle = c.lenient(Bool.self, forKey: .pauseWhenIdle) ?? true
+        starterPending = c.lenient(Bool.self, forKey: .starterPending) ?? false
     }
 }
 
@@ -280,6 +297,12 @@ final class SettingsManager {
         // Popup sections the user chose to show outside edit mode (both visible by default).
         var showAppsSection: Bool = true
         var showDirectSection: Bool = true
+        // The alert-volume row of the Sounds list, hidden from edit mode.
+        var showAlertRow: Bool = true
+        // Apps hidden from the normal popup list. Audio is untouched: still tapped, settings kept.
+        var hiddenApps: Set<String> = []
+        // The user's order of pinned Sounds rows (app persistence ids, and the alert row once placed).
+        var soundsOrder: [String] = []
         var fineTuneImportCompleted: Bool = false
         // BetterTune: balance (-1 left … +1 right), per-app leveler, Audio Unit chains
         var appBalance: [String: Float] = [:]          // app persistence id → balance
@@ -359,6 +382,9 @@ final class SettingsManager {
             directAppOptOuts = c.lenient(Set<String>.self, forKey: .directAppOptOuts) ?? []
             showAppsSection = c.lenient(Bool.self, forKey: .showAppsSection) ?? true
             showDirectSection = c.lenient(Bool.self, forKey: .showDirectSection) ?? true
+            showAlertRow = c.lenient(Bool.self, forKey: .showAlertRow) ?? true
+            hiddenApps = c.lenient(Set<String>.self, forKey: .hiddenApps) ?? []
+            soundsOrder = c.lenient([String].self, forKey: .soundsOrder) ?? []
             fineTuneImportCompleted = c.lenient(Bool.self, forKey: .fineTuneImportCompleted) ?? false
             func clampedBalances(_ raw: [String: Float]?) -> [String: Float] {
                 (raw ?? [:]).filter { $0.value.isFinite }.mapValues { min(max($0, -1), 1) }
@@ -384,6 +410,7 @@ final class SettingsManager {
         self.settingsURL = baseDir.appendingPathComponent("settings.json")
         self.settings = Settings()
         loadFromDisk()
+        L10n.popup = settings.appSettings.popupLanguage.locale
     }
 
     func getVolume(for identifier: String) -> Float? {
@@ -529,6 +556,29 @@ final class SettingsManager {
         settings.pinnedApps.compactMap { settings.pinnedAppInfo[$0] }
     }
 
+    // MARK: - Sounds order
+
+    var soundsOrder: [String] { settings.soundsOrder }
+
+    func setSoundsOrder(_ order: [String]) {
+        guard settings.soundsOrder != order else { return }
+        settings.soundsOrder = order
+        scheduleSave()
+    }
+
+    // MARK: - Hidden Apps
+
+    /// Hide only changes what the popup lists; volume, EQ, boost and the tap are not touched.
+    func isAppHidden(_ identifier: String) -> Bool {
+        settings.hiddenApps.contains(identifier)
+    }
+
+    func setAppHidden(_ identifier: String, hidden: Bool) {
+        let changed = hidden ? settings.hiddenApps.insert(identifier).inserted
+                             : settings.hiddenApps.remove(identifier) != nil
+        if changed { scheduleSave() }
+    }
+
     // MARK: - Ignored Apps
 
     /// `keepPin` is for automatic ignores (default direct rules): the user's pin survives so it
@@ -564,10 +614,17 @@ final class SettingsManager {
 
     var isAppsSectionVisible: Bool { settings.showAppsSection }
     var isDirectSectionVisible: Bool { settings.showDirectSection }
+    var isAlertRowVisible: Bool { settings.showAlertRow }
 
     func setAppsSectionVisible(_ visible: Bool) {
         guard settings.showAppsSection != visible else { return }
         settings.showAppsSection = visible
+        scheduleSave()
+    }
+
+    func setAlertRowVisible(_ visible: Bool) {
+        guard settings.showAlertRow != visible else { return }
+        settings.showAlertRow = visible
         scheduleSave()
     }
 
@@ -1121,6 +1178,17 @@ final class SettingsManager {
 
     // MARK: - BetterTune: Direct App Opt-Outs
 
+    /// Per-app exception: in performance mode the app stays tapped (routed to groups) while it uses input.
+    func sendsToGroupsWhileInput(_ identifier: String) -> Bool {
+        settings.appSettings.sendToGroupsWhileInputApps.contains(identifier)
+    }
+
+    func setSendsToGroupsWhileInput(_ identifier: String, _ on: Bool) {
+        if on { settings.appSettings.sendToGroupsWhileInputApps.insert(identifier) }
+        else { settings.appSettings.sendToGroupsWhileInputApps.remove(identifier) }
+        scheduleSave()
+    }
+
     func isDirectAppOptOut(_ identifier: String) -> Bool {
         settings.directAppOptOuts.contains(identifier)
     }
@@ -1320,6 +1388,7 @@ final class SettingsManager {
             newSettings.launchAtLogin = setLaunchAtLogin(newSettings.launchAtLogin)
         }
         settings.appSettings = newSettings
+        L10n.popup = newSettings.popupLanguage.locale
         scheduleSave()
     }
 
@@ -1364,9 +1433,12 @@ final class SettingsManager {
         settings.appEQSettings.removeAll()
         settings.pinnedApps.removeAll()
         settings.pinnedAppInfo.removeAll()
+        settings.hiddenApps.removeAll()
+        settings.soundsOrder.removeAll()
         settings.ignoredApps.removeAll()
         settings.ignoredAppInfo.removeAll()
         settings.appSettings = AppSettings()
+        L10n.popup = settings.appSettings.popupLanguage.locale
         settings.systemSoundsFollowsDefault = nil
         settings.lockedInputDeviceUID = nil
         settings.preferredInputDeviceUID = nil

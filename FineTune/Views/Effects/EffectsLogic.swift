@@ -7,8 +7,8 @@ import Foundation
 
 /// Effects, balance and leveler render only in the mix-bus engine (design 9.1).
 nonisolated enum EffectsGating {
-    static var requiresBusNote: String { String(localized: "Requires the Mix bus engine") }
-    static var busUnavailableNote: String { String(localized: "Available after hardware validation") }
+    static func requiresBusNote(_ locale: Locale) -> String { l10n("Requires the Mix bus engine", locale) }
+    static func busUnavailableNote(_ locale: Locale) -> String { l10n("Available after hardware validation", locale) }
 
     /// The engine that is really in charge. A persisted `.bus` is ignored until the bus
     /// engine has been declared ready.
@@ -30,17 +30,10 @@ nonisolated enum EffectsGating {
         isSelectable(mode, busReady: busReady) ? mode : nil
     }
 
-    static func displayName(_ mode: EngineMode) -> String {
+    static func summary(_ mode: EngineMode, _ locale: Locale) -> String {
         switch mode {
-        case .legacy: String(localized: "Legacy")
-        case .bus: BusEngineAvailability.isReady ? String(localized: "Mix bus") : String(localized: "Mix bus (beta)")
-        }
-    }
-
-    static func summary(_ mode: EngineMode) -> String {
-        switch mode {
-        case .legacy: String(localized: "One tap per app. Stable, no effects, balance or leveler.")
-        case .bus: String(localized: "One mix per output. Adds effects, balance and the leveler.")
+        case .legacy: l10n("One tap per app. Stable, no effects, balance or leveler.", locale)
+        case .bus: l10n("One mix per output. Adds effects, balance and the leveler.", locale)
         }
     }
 }
@@ -93,10 +86,10 @@ nonisolated enum BalanceMapping {
         return value(forPercent: target)
     }
 
-    static func label(for value: Float) -> String {
+    static func label(for value: Float, _ locale: Locale) -> String {
         let p = percent(for: value)
-        if p == 0 { return String(localized: "Center") }
-        return p < 0 ? String(localized: "L \(-p)") : String(localized: "R \(p)")
+        if p == 0 { return l10n("Center", locale) }
+        return p < 0 ? l10n("L \(-p)", locale) : l10n("R \(p)", locale)
     }
 }
 
@@ -162,10 +155,11 @@ nonisolated enum PluginBrowserModel {
     /// hidden units removed and the search query applied.
     static func groups(plugins: [AUPluginInfo],
                        query: String,
+                       locale: Locale,
                        disabledReason: (AUComponentID) -> String?) -> [PluginBrowserGroup] {
         var byManufacturer: [String: [PluginBrowserEntry]] = [:]
         for info in plugins where !isHidden(info) && matches(info, query: query) {
-            let maker = info.manufacturerName.isEmpty ? String(localized: "Unknown") : info.manufacturerName
+            let maker = info.manufacturerName.isEmpty ? l10n("Unknown", locale) : info.manufacturerName
             byManufacturer[maker, default: []].append(
                 PluginBrowserEntry(info: info, disabledReason: disabledReason(info.id)))
         }

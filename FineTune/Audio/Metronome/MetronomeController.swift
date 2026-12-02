@@ -20,6 +20,20 @@ protocol BusMetronomeOutput: AnyObject {
     var busInternalIsLive: Bool { get }
 }
 
+/// The legacy engine's way to play the metronome on every member of the engaged output group
+/// (it has no bus to feed).
+@MainActor
+protocol GroupMetronomeOutput: AnyObject {
+    /// An engaged multi-device group takes the metronome (legacy engine only).
+    var groupInternalWanted: Bool { get }
+    /// Starts `render` on the group. False when nothing can carry it; `onFailure` runs when the
+    /// group's aggregate cannot be built after this returned true.
+    func startGroupInternal(_ render: @escaping BusInternalFeeder.Render, onFailure: @escaping @MainActor () -> Void) -> Bool
+    func stopGroupInternal()
+    /// The running group stream still plays on the group's current members.
+    var groupInternalIsLive: Bool { get }
+}
+
 @Observable
 @MainActor
 final class MetronomeController {
@@ -46,6 +60,11 @@ final class MetronomeController {
     @ObservationIgnored private let renderState = MetronomeRenderState()
     @ObservationIgnored private lazy var busRenderer = MetronomeBusRenderer(state: renderState)
     @ObservationIgnored private var playsOnBus = false
+    @ObservationIgnored private var playsOnGroup = false
+    /// The group stream failed to start; the metronome stays on its own engine until the route changes.
+    @ObservationIgnored private var groupFailed = false
+    /// Set by the legacy engine: the metronome plays on the engaged group's members.
+    @ObservationIgnored weak var groupOutput: (any GroupMetronomeOutput)?
     /// Set while the mix-bus engine runs: the metronome plays through the system bus.
     @ObservationIgnored weak var busOutput: (any BusMetronomeOutput)?
 
@@ -99,6 +118,17 @@ final class MetronomeController {
                 return true
             }
         }
+        if settings.outputDeviceUID == nil, !groupFailed, let groupOutput, groupOutput.groupInternalWanted {
+            renderState.apply(settings)
+            let renderer = busRenderer
+            renderer.reset()
+            if groupOutput.startGroupInternal({ mono, frames, rate in
+                renderer.render(mono: mono, frames: frames, sampleRate: rate)
+            }, onFailure: { [weak self] in self?.groupStartFailed() }) {
+                playsOnGroup = true
+                return true
+            }
+        }
         let engine = self.engine ?? makeEngine()
         self.engine = engine
         return engine.start(deviceUID: settings.outputDeviceUID, settings: settings)
@@ -106,6 +136,7 @@ final class MetronomeController {
 
     private func stopOutput() {
         if playsOnBus { busOutput?.stopBusInternal(); playsOnBus = false }
+        if playsOnGroup { groupOutput?.stopGroupInternal(); playsOnGroup = false }
         engine?.stop()
     }
 
@@ -115,6 +146,25 @@ final class MetronomeController {
         guard isRunning, settings.outputDeviceUID == nil else { return }
         if playsOnBus, busOutput?.busInternalIsLive == true { return }
         restart()
+    }
+
+    /// The engaged group (legacy engine) or its members changed: follow it.
+    func groupRouteChanged() {
+        guard isRunning, settings.outputDeviceUID == nil, !playsOnBus else { return }
+        let wants = groupOutput?.groupInternalWanted == true
+        if !wants { groupFailed = false }
+        if wants == playsOnGroup {
+            if playsOnGroup, groupOutput?.groupInternalIsLive != true { restart() }
+            return
+        }
+        if wants && groupFailed { return }
+        restart()
+    }
+
+    private func groupStartFailed() {
+        guard playsOnGroup else { return }
+        groupFailed = true
+        if isRunning { restart() }
     }
 
     private func makeEngine() -> MetronomeEngine {

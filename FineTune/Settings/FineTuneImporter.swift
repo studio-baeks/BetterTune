@@ -102,33 +102,36 @@ nonisolated struct FineTuneImportSummary: Equatable {
     var autoEQFilesCopied = 0
 
     /// Short, user-facing lines for the result alert.
-    var lines: [String] {
+    func lines(_ locale: Locale) -> [String] {
         var out: [String] = []
-        if appCount > 0 { out.append(String(localized: "\(appCount) apps with volume, EQ or routing")) }
-        if deviceCount > 0 { out.append(String(localized: "\(deviceCount) devices with saved settings")) }
-        if presetCount > 0 { out.append(String(localized: "\(presetCount) EQ presets")) }
-        if pinnedAppCount > 0 { out.append(String(localized: "\(pinnedAppCount) pinned apps")) }
-        if directAppCount > 0 { out.append(String(localized: "\(directAppCount) ignored apps now direct")) }
-        if autoEQFilesCopied > 0 { out.append(String(localized: "\(autoEQFilesCopied) AutoEQ profile files")) }
-        if appSettingsImported { out.append(String(localized: "App preferences")) }
+        if appCount > 0 { out.append(l10n("\(appCount) apps with volume, EQ or routing", locale)) }
+        if deviceCount > 0 { out.append(l10n("\(deviceCount) devices with saved settings", locale)) }
+        if presetCount > 0 { out.append(l10n("\(presetCount) EQ presets", locale)) }
+        if pinnedAppCount > 0 { out.append(l10n("\(pinnedAppCount) pinned apps", locale)) }
+        if directAppCount > 0 { out.append(l10n("\(directAppCount) ignored apps now direct", locale)) }
+        if autoEQFilesCopied > 0 { out.append(l10n("\(autoEQFilesCopied) AutoEQ profile files", locale)) }
+        if appSettingsImported { out.append(l10n("App preferences", locale)) }
         return out
     }
 
-    var isEmpty: Bool { lines.isEmpty }
+    var isEmpty: Bool {
+        appCount == 0 && deviceCount == 0 && presetCount == 0 && pinnedAppCount == 0
+            && directAppCount == 0 && autoEQFilesCopied == 0 && !appSettingsImported
+    }
 }
 
-enum FineTuneImportError: Error, Equatable, LocalizedError {
+enum FineTuneImportError: Error, Equatable {
     case notFound
     case unreadable
     case corrupt
     case unsupportedVersion(Int)
 
-    var errorDescription: String? {
+    func message(_ locale: Locale) -> String {
         switch self {
-        case .notFound: String(localized: "No FineTune settings were found.")
-        case .unreadable: String(localized: "The FineTune settings file could not be read.")
-        case .corrupt: String(localized: "The FineTune settings file is damaged.")
-        case .unsupportedVersion(let v): String(localized: "FineTune settings version \(v) is not supported.")
+        case .notFound: l10n("No FineTune settings were found.", locale)
+        case .unreadable: l10n("The FineTune settings file could not be read.", locale)
+        case .corrupt: l10n("The FineTune settings file is damaged.", locale)
+        case .unsupportedVersion(let v): l10n("FineTune settings version \(v) is not supported.", locale)
         }
     }
 }
@@ -344,10 +347,10 @@ nonisolated enum FineTuneImporter {
     static func presentRunningAlertIfNeeded() {
         guard let app = runningFineTune() else { return }
         let alert = NSAlert()
-        alert.messageText = String(localized: "FineTune is running")
-        alert.informativeText = String(localized: "FineTune and BetterTune would both process the same audio, which can cause doubled volume changes and echo. Quit FineTune, or keep both if you know what you are doing.")
-        alert.addButton(withTitle: String(localized: "Quit FineTune"))
-        alert.addButton(withTitle: String(localized: "Keep Both"))
+        alert.messageText = l10n("FineTune is running")
+        alert.informativeText = l10n("FineTune and BetterTune would both process the same audio, which can cause doubled volume changes and echo. Quit FineTune, or keep both if you know what you are doing.")
+        alert.addButton(withTitle: l10n("Quit FineTune"))
+        alert.addButton(withTitle: l10n("Keep Both"))
         NSApp.activate()
         if alert.runModal() == .alertFirstButtonReturn {
             app.terminate()
@@ -357,7 +360,7 @@ nonisolated enum FineTuneImporter {
     static func postImportedNotification() {
         let content = UNMutableNotificationContent()
         content.title = "BetterTune"
-        content.body = String(localized: "Imported your FineTune settings")
+        content.body = l10n("Imported your FineTune settings")
         content.sound = nil
         let request = UNNotificationRequest(identifier: "finetune-import", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }

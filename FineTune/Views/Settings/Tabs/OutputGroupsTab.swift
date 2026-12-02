@@ -5,6 +5,7 @@ import SwiftUI
 
 @MainActor
 struct OutputGroupsTab: View {
+    @Environment(\.locale) private var locale
     @Bindable var settings: SettingsManager
     @Bindable var audioEngine: AudioEngine
 
@@ -47,7 +48,7 @@ struct OutputGroupsTab: View {
             Button("Delete Group", role: .destructive) { delete(id) }
             Button("Cancel", role: .cancel) {}
         } message: { id in
-            Text("\"\(groups.first { $0.id == id }?.name ?? String(localized: "This group"))\" will be removed. Your devices are not affected.")
+            Text("\"\(groups.first { $0.id == id }?.name ?? l10n("This group", locale))\" will be removed. Your devices are not affected.")
         }
     }
 
@@ -146,7 +147,7 @@ struct OutputGroupsTab: View {
             orderedUIDs: devices.map(\.uid)
         )
         let group = OutputGroup(
-            name: GroupSummary.newGroupName(existing: groups.map(\.name)),
+            name: GroupSummary.newGroupName(existing: groups.map(\.name), locale: locale),
             members: members.map { GroupMember(deviceUID: $0) }
         )
         audioEngine.saveOutputGroup(group)

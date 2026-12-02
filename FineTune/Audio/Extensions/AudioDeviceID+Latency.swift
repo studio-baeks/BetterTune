@@ -48,15 +48,15 @@ nonisolated struct PathLatency: Equatable, Sendable {
 
     /// Multi-line tooltip: one line per member plus the spread, which is what an
     /// alignment needs to cancel (IN-2).
-    static func tooltip(for entries: [(name: String, path: PathLatency)]) -> String {
-        guard !entries.isEmpty else { return String(localized: "No connected devices") }
+    static func tooltip(for entries: [(name: String, path: PathLatency)], locale: Locale) -> String {
+        guard !entries.isEmpty else { return l10n("No connected devices", locale) }
         var lines = entries.map { entry in
-            String(localized: "\(entry.name): \(format(entry.path.totalMs)) ms (buffer \(format(entry.path.ioMs)) + delay \(format(entry.path.delayMs)) + device \(format(entry.path.reportedMs)))")
+            l10n("\(entry.name): \(format(entry.path.totalMs)) ms (buffer \(format(entry.path.ioMs)) + delay \(format(entry.path.delayMs)) + device \(format(entry.path.reportedMs)))", locale)
         }
         if entries.count > 1 {
             let totals = entries.map(\.path.totalMs)
             if let low = totals.min(), let high = totals.max() {
-                lines.append(String(localized: "Spread: \(format(high - low)) ms"))
+                lines.append(l10n("Spread: \(format(high - low)) ms", locale))
             }
         }
         return lines.joined(separator: "\n")

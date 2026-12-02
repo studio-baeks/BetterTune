@@ -398,6 +398,6 @@ struct FineTuneImporterFileTests {
         s.appCount = 1
         s.presetCount = 2
         s.directAppCount = 1
-        #expect(s.lines == ["1 app with volume, EQ or routing", "2 EQ presets", "1 ignored app now direct"])
+        #expect(s.lines(enLocale) == ["1 app with volume, EQ or routing", "2 EQ presets", "1 ignored app now direct"])
     }
 }

@@ -64,15 +64,7 @@ struct AlertVolumeRow: View {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 VUMeter(level: 0, isMuted: controller.isMuted)
                     .padding(.trailing, 6)
-                // A system-app style tile, so it sits in the icon column like the apps.
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(white: 0.62), Color(white: 0.42)], startPoint: .top, endPoint: .bottom))
-                    .overlay {
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                    }
-                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                AlertSoundsTile()
                     .boostBadge(boost)
                     .rowIconSlot()
                 Text("Alert Volume")
@@ -137,5 +129,25 @@ struct AlertVolumeRow: View {
             localEQSettings = newValue
         }
         .task { controller.refresh() }
+    }
+}
+
+/// The Alert Sounds icon: a system-app style tile with a bell, so it sits in the icon column
+/// like the apps (popup row and edit row).
+struct AlertSoundsTile: View {
+    /// App icons keep Apple's icon-grid margin (the visible tile is 824/1024 of the canvas), so a
+    /// full-bleed 28 pt tile looked bigger than the apps next to it. Same tile size and corner here.
+    private static let side = DesignTokens.Dimensions.rowIconSlot * 824 / 1024
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Self.side * 0.225, style: .continuous)
+            .fill(LinearGradient(colors: [Color(white: 0.62), Color(white: 0.42)], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white)
+            }
+            .frame(width: Self.side, height: Self.side)
+            .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
     }
 }

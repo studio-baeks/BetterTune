@@ -4,6 +4,7 @@ import KeyboardShortcuts
 
 @MainActor
 struct ShortcutsTab: View {
+    @Environment(\.locale) private var locale
     @Bindable var settings: SettingsManager
     @Bindable var accessibility: AccessibilityPermissionService
     @Bindable var mediaKeyStatus: MediaKeyStatus
@@ -37,7 +38,7 @@ struct ShortcutsTab: View {
             ) {
                 Picker("", selection: $settings.appSettings.volumeHotkeyStep) {
                     ForEach(VolumeHotkeyStep.allCases) { step in
-                        Text(step.description).tag(step)
+                        Text(step.title(locale)).tag(step)
                     }
                 }
                 .pickerStyle(.menu)
@@ -95,7 +96,7 @@ struct ShortcutsTab: View {
             ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element) { index, action in
                 if index > 0 { SettingsRowDivider() }
                 SettingsRow(
-                    titleText: action.displayName,
+                    titleText: action.displayName(locale),
                     descriptionText: description(for: action)
                 ) {
                     KeyboardShortcuts.Recorder(
@@ -118,14 +119,14 @@ struct ShortcutsTab: View {
 
     private func description(for action: ShortcutAction) -> String {
         switch action {
-        case .togglePopup: String(localized: "Show or hide the menu bar popup")
-        case .targetAppVolumeUp: String(localized: "Raise volume for the app playing audio")
-        case .targetAppVolumeDown: String(localized: "Lower volume for the app playing audio")
-        case .targetAppMuteToggle: String(localized: "Mute or unmute the app playing audio")
-        case .toggleOutputGroup: String(localized: "Turn the last used output group on or off")
-        case .nextOutputGroup: String(localized: "Cycle through output groups, then a single device")
-        case .togglePerformanceMode: String(localized: "Stop or resume all processing for instruments and DAWs")
-        case .toggleMetronome: String(localized: "Start or stop the metronome")
+        case .togglePopup: l10n("Show or hide the menu bar popup", locale)
+        case .targetAppVolumeUp: l10n("Raise volume for the app playing audio", locale)
+        case .targetAppVolumeDown: l10n("Lower volume for the app playing audio", locale)
+        case .targetAppMuteToggle: l10n("Mute or unmute the app playing audio", locale)
+        case .toggleOutputGroup: l10n("Turn the last used output group on or off", locale)
+        case .nextOutputGroup: l10n("Cycle through output groups, then a single device", locale)
+        case .togglePerformanceMode: l10n("Stop or resume all processing for instruments and DAWs", locale)
+        case .toggleMetronome: l10n("Start or stop the metronome", locale)
         }
     }
 }

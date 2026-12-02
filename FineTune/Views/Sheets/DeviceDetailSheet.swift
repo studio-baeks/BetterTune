@@ -4,6 +4,7 @@ import os
 
 @MainActor
 struct DeviceDetailSheet: View {
+    @Environment(\.locale) private var locale
     let device: AudioDevice
     let transportType: TransportType
     /// Input devices show the inspector grid only; the software-volume override is output-only.
@@ -72,7 +73,8 @@ struct DeviceDetailSheet: View {
 
             if let hogLine = DeviceInspectorInfo.formatHogModeOwner(
                 viewModel.info.hogModeOwner,
-                processName: viewModel.hogModeOwnerName
+                processName: viewModel.hogModeOwnerName,
+                locale: locale
             ) {
                 separator
                 hogModeRow(hogLine)
@@ -105,7 +107,7 @@ struct DeviceDetailSheet: View {
     // MARK: - Auto badge
 
     private var autoBadge: some View {
-        Text("Auto: \(Self.tierDisplayName(autoDetectedTier))")
+        Text("Auto: \(Self.tierDisplayName(autoDetectedTier, locale))")
             .font(.system(size: 9, weight: .semibold))
             .foregroundStyle(DesignTokens.Colors.textSecondary)
             .padding(.horizontal, 6)
@@ -114,7 +116,7 @@ struct DeviceDetailSheet: View {
                 Capsule()
                     .fill(DesignTokens.Colors.glassFillStrong)
             )
-            .accessibilityLabel("Auto-detected volume control: \(Self.tierDisplayName(autoDetectedTier))")
+            .accessibilityLabel("Auto-detected volume control: \(Self.tierDisplayName(autoDetectedTier, locale))")
     }
 
     // MARK: - Separator
@@ -198,11 +200,11 @@ struct DeviceDetailSheet: View {
 
     // MARK: - Helpers
 
-    static func tierDisplayName(_ tier: VolumeControlTier) -> String {
+    static func tierDisplayName(_ tier: VolumeControlTier, _ locale: Locale) -> String {
         switch tier {
-        case .hardware: return String(localized: "Hardware")
+        case .hardware: return l10n("Hardware", locale)
         case .ddc: return "DDC"
-        case .software: return String(localized: "Software")
+        case .software: return l10n("Software", locale)
         }
     }
 

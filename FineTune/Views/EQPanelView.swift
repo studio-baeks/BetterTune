@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct EQPanelView: View {
+    @Environment(\.locale) private var locale
     @Binding var settings: EQSettings
     let userPresets: [UserEQPreset]
     let onPresetSelected: (EQPreset) -> Void
@@ -51,7 +52,7 @@ struct EQPanelView: View {
     /// The currently selected picker item (built-in, user, or nil for "Custom").
     private var selectedPickerItem: EQPickerItem? {
         if let builtIn = currentBuiltInPreset {
-            return EQPickerItem(builtIn: builtIn)
+            return EQPickerItem(builtIn: builtIn, locale: locale)
         } else if let user = currentUserPreset {
             return EQPickerItem(user: user)
         }
@@ -68,9 +69,10 @@ struct EQPanelView: View {
     /// Inside a host's recessed card (app, device, group member): the same header and bands as
     /// FineTune's own EQ panel, without a surface of its own.
     private var gridBody: some View {
-        // Order: EQ + switch, the bands, then the preset row under them.
+        // Order: EQ + switch, the bands, then the preset row under them. A host with its own
+        // switch (the popup's EQ tab) leaves the title row out.
         VStack(spacing: DesignTokens.Dimensions.panelRowGap) {
-            gridTitleRow.panelRow()
+            if showsToggle { gridTitleRow.panelRow() }
             bands
             gridPresetRow.panelRow()
         }

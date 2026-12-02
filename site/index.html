@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BetterTune">
+<meta property="og:locale" content="en_US">
 <meta property="og:title" content="BetterTune: per-app volume and synced multi-device audio for Mac">
 <meta property="og:description" content="Free, open-source menu-bar app. Per-app volume, output groups with sample-accurate delay, EQ and AutoEQ per device. A fork of FineTune.">
 <meta property="og:url" content="https://bettertune.studiobaeks.com/">
@@ -57,8 +58,8 @@
       <p class="meta">Free and open source (GPL-3.0). macOS 26 or later.</p>
       <figure class="shot">
         <picture>
-          <source srcset="/assets/popup-dark-0.1.2.png" media="(prefers-color-scheme: dark)">
-          <img src="/assets/popup-light-0.1.2.png" width="1020" height="510" alt="The BetterTune popup: two output devices, an output group named Desk, and the Music and Alert Volume rows under Sounds, each with a volume slider and level meter.">
+          <source srcset="/assets/popup-dark-0.1.2-r2.png" media="(prefers-color-scheme: dark)">
+          <img src="/assets/popup-light-0.1.3.png" width="1020" height="510" alt="The BetterTune popup: two output devices, an output group named Desk, and the Music and Alert Volume rows under Sounds, each with a volume slider and level meter.">
         </picture>
       </figure>
     </div>
@@ -72,7 +73,7 @@
         <p>Thanks to <a href="https://github.com/ronitsingh10">Ronit Singh</a>, <a href="https://github.com/ronitsingh10/FineTune">FineTune</a> let everyone control the volume of each Mac app, route apps to different outputs and tune the sound, all for free. BetterTune would not exist without it.</p>
         <p>If you use more than a single pair of headphones, you eventually hit its limits:</p>
         <ul class="problems">
-          <li>No system-wide multi-device output. Apps can be sent to several devices one by one, not everything at once.</li>
+          <li>Multi-device output is per app. You cannot send all system audio, alerts included, to several devices at once.</li>
           <li>No per-device delay, so speakers and headphones never line up.</li>
           <li>By default it taps every app that plays sound, which adds latency when you play an instrument through a DAW or amp simulator.</li>
           <li>Its input lock can fight an audio interface and flip your default input back.</li>
@@ -95,20 +96,20 @@
           </div>
           <figure class="shot">
             <picture>
-              <source srcset="/assets/app-dark-0.1.2.png" media="(prefers-color-scheme: dark)">
-              <img src="/assets/app-light-0.1.2.png" width="956" height="760" loading="lazy" alt="The expanded panel of the Music row: an Output menu, Boost buttons from 1x to 4x, a 10-band EQ with a Preset menu, and a Balance slider.">
+              <source srcset="/assets/app-dark-0.1.2-r2.png" media="(prefers-color-scheme: dark)">
+              <img src="/assets/app-light-0.1.3.png" width="956" height="760" loading="lazy" alt="The expanded panel of the Music row: an Output menu, Boost buttons from 1x to 4x, a 10-band EQ with a Preset menu, and a Balance slider.">
             </picture>
           </figure>
         </div>
         <div class="row flip">
           <div class="text">
             <h3>Output groups are devices</h3>
-            <p>A group sits in the device list like any other output. Expand it to give each member its own delay, trim, mute, solo and EQ. Auto align sets the delays from each device's reported latency, and the group settings hold the alignment test.</p>
+            <p>A group sits in the device list like any other output. Expand it to give each member its own delay, trim, mute, solo and EQ. Auto align sets the delays from each device's reported latency, and the group settings hold the alignment test. Reported latency is often off, especially over Bluetooth, so treat Auto align as a starting point and finish by ear.</p>
           </div>
           <figure class="shot">
             <picture>
-              <source srcset="/assets/group-dark-0.1.2.png" media="(prefers-color-scheme: dark)">
-              <img src="/assets/group-light-0.1.2.png" width="956" height="1166" loading="lazy" alt="An expanded output group named Desk with two members. Each member has Delay and Trim sliders, mute and solo buttons, and an EQ panel. Group settings and Auto align sit at the bottom.">
+              <source srcset="/assets/group-dark-0.1.2-r2.png" media="(prefers-color-scheme: dark)">
+              <img src="/assets/group-light-0.1.3.png" width="956" height="1166" loading="lazy" alt="An expanded output group named Desk with two members. Each member has Delay and Trim sliders, mute and solo buttons, and an EQ panel. Group settings and Auto align sit at the bottom.">
             </picture>
           </figure>
         </div>
@@ -119,8 +120,8 @@
           </div>
           <figure class="shot">
             <picture>
-              <source srcset="/assets/autoeq-dark-0.1.2.png" media="(prefers-color-scheme: dark)">
-              <img src="/assets/autoeq-light-0.1.2.png" width="956" height="685" loading="lazy" alt="The panel of an output device: a Correction menu for AutoEQ, an EQ switch with ten bands, a Preset menu, and a Balance slider.">
+              <source srcset="/assets/autoeq-dark-0.1.2-r2.png" media="(prefers-color-scheme: dark)">
+              <img src="/assets/autoeq-light-0.1.3.png" width="956" height="685" loading="lazy" alt="The panel of an output device: a Correction menu for AutoEQ, an EQ switch with ten bands, a Preset menu, and a Balance slider.">
             </picture>
           </figure>
         </div>
@@ -131,8 +132,8 @@
           </div>
           <figure class="shot wide">
             <picture>
-              <source srcset="/assets/metronome-dark-0.1.2.png" media="(prefers-color-scheme: dark)">
-              <img src="/assets/metronome-light-0.1.2.png" width="1020" height="470" loading="lazy" alt="The metronome tab: an output menu with volume, a tempo of 100 BPM with minus and plus buttons, and beat, note, play, accent and tap controls.">
+              <source srcset="/assets/metronome-dark-0.1.2-r2.png" media="(prefers-color-scheme: dark)">
+              <img src="/assets/metronome-light-0.1.3.png" width="1020" height="470" loading="lazy" alt="The metronome tab: an output menu with volume, a tempo of 100 BPM with minus and plus buttons, and beat, note, play, accent and tap controls.">
             </picture>
           </figure>
         </div>
@@ -147,15 +148,15 @@
       <div class="grid three">
         <article class="card">
           <h3>Output groups</h3>
-          <p>Combine two or more outputs, such as the built-in speakers and a headphone jack, into one group. Turn it on and all system audio, alerts included, plays on every member. Media keys control the group volume.</p>
+          <p>Combine two or more outputs, such as the built-in speakers and a headphone jack, into one group. Turn it on and all system audio, alerts included, plays on every member. Media keys control the group volume. Members other than the clock device run with macOS drift compensation.</p>
         </article>
         <article class="card">
           <h3>Sample-accurate delay</h3>
-          <p>Delay each device in steps of one sample so sound arrives together. Changes crossfade, so dragging the slider never clicks. Test tones (clicks, alternating, pink noise) help you align by ear.</p>
+          <p>Delay each device in steps of one sample so sound arrives together. Changes crossfade, so dragging the slider never clicks. Auto align starts from each device's reported latency, and test tones (clicks, alternating, pink noise) help you finish by ear.</p>
         </article>
         <article class="card">
           <h3>Safe for guitar and DAWs</h3>
-          <p>Apps on a pass-through list, and apps that are recording input, are left alone. Input lock is off by default, sample rate and buffer size are never changed for you, and Performance mode steps out of the way entirely.</p>
+          <p>Apps on a pass-through list are left alone, and in Performance mode so are apps that are recording input. What else steps aside there (EQ and effects, loudness, the leveler) is yours to choose. Input lock is off by default, sample rate and buffer size are never changed for you, and Performance mode steps out of the way as far as you choose.</p>
         </article>
         <article class="card">
           <h3>Master EQ and device EQ</h3>
@@ -190,7 +191,7 @@
         <div><dt>Output groups as devices</dt><dd>Groups appear in the device list. Each member has its own delay, trim and EQ, and Auto align sets the delays for you.</dd></div>
         <div><dt>Metronome</dt><dd>A metronome tab that plays through BetterTune's own output.</dd></div>
         <div><dt>Alert sounds</dt><dd>A row for macOS alert sounds, with boost, EQ and its own output.</dd></div>
-        <div><dt>Mix bus engine <span class="tag">Beta</span></dt><dd>Opt-in. Pauses its audio I/O when nothing plays, and adds a master Audio Unit effects chain.</dd></div>
+        <div><dt>Mix bus engine <span class="tag">Beta</span></dt><dd>Opt-in. Pauses its audio I/O when nothing plays, and adds Audio Unit effects chains for the master (Settings, Audio) and for each device (device inspector).</dd></div>
         <div><dt>Korean</dt><dd>The interface is available in English and Korean and follows the system language.</dd></div>
       </dl>
     </div>
@@ -208,7 +209,7 @@
             <tr><th scope="row">Per-app volume, mute, EQ</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><th scope="row">Per-app output routing</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
             <tr><th scope="row">AutoEQ headphone correction</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-            <tr><th scope="row">System-wide multi-device output</th><td class="no">No</td><td class="yes">Output groups</td></tr>
+            <tr><th scope="row">All system audio (every app and alerts) to several devices</th><td class="no">Per app only</td><td class="yes">Output groups</td></tr>
             <tr><th scope="row">Per-device delay</th><td class="no">No</td><td class="yes">1-sample steps, test tones</td></tr>
             <tr><th scope="row">AutoEQ with several outputs</th><td class="no">First device only</td><td class="yes">Every device</td></tr>
             <tr><th scope="row">Master EQ for all audio</th><td class="no">No</td><td class="yes">10 bands</td></tr>
@@ -240,7 +241,7 @@
         <div class="card">
           <h3>Homebrew</h3>
           <p>Install and update from the terminal.</p>
-          <div class="code"><code id="brew">brew install --cask studio-baeks/tap/bettertune</code><button class="copy" type="button" data-copy="#brew" hidden>Copy</button></div>
+          <div class="code"><code id="brew">brew install --cask <span class="nb">studio-baeks/tap/bettertune</span></code><button class="copy" type="button" data-copy="#brew" hidden>Copy</button></div>
         </div>
       </div>
 

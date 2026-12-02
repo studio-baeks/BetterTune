@@ -201,7 +201,7 @@ struct MetronomeURLTests {
     func shortcut() {
         #expect(ShortcutAction.allCases.contains(.toggleMetronome))
         #expect(ShortcutAction.toggleMetronome.supportsRepeat == false)
-        #expect(ShortcutAction.toggleMetronome.displayName == "Toggle Metronome")
+        #expect(ShortcutAction.toggleMetronome.displayName(enLocale) == "Toggle Metronome")
     }
 }
 

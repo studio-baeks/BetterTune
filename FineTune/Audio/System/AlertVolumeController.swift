@@ -12,6 +12,10 @@ final class AlertVolumeController {
     private(set) var level: Double = 1
     /// Level to restore when un-muting.
     private var levelBeforeMute: Double = 1
+    /// True once the system value was read. Until then `level` is only the placeholder 1, and a
+    /// row that never appeared (it is hidden) must not act on it: unmuting or restoring would
+    /// write 100% over the real alert volume.
+    private(set) var isLoaded = false
 
     @ObservationIgnored private let read: () -> Int?
     @ObservationIgnored private let write: (Int) -> Void
@@ -36,11 +40,13 @@ final class AlertVolumeController {
     /// Picks up changes made elsewhere (System Settings).
     func refresh() {
         guard let percent = read() else { return }
+        isLoaded = true
         level = Double(min(max(percent, 0), 100)) / 100
         if level > 0 { levelBeforeMute = level }
     }
 
     func setLevel(_ newLevel: Double) {
+        if !isLoaded { refresh() }
         let clamped = min(max(newLevel, 0), 1)
         let percent = Int((clamped * 100).rounded())
         guard percent != Int((level * 100).rounded()) else { return }
@@ -50,6 +56,7 @@ final class AlertVolumeController {
     }
 
     func setMuted(_ muted: Bool) {
+        if !isLoaded { refresh() }
         if muted {
             guard !isMuted else { return }
             levelBeforeMute = level

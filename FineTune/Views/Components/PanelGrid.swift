@@ -139,13 +139,14 @@ struct PanelNote: View {
 
 /// The panel's Balance line: label at the left, slider, then the value ("Center", "L 20").
 struct PanelBalanceRow: View {
+    @Environment(\.locale) private var locale
     @Binding var value: Float
     var isEnabled = true
 
-    private static func valueText(_ value: Float) -> String {
+    private static func valueText(_ value: Float, _ locale: Locale) -> String {
         let percent = BalanceMapping.percent(for: value)
-        if percent == 0 { return String(localized: "Center") }
-        return percent < 0 ? String(localized: "L \(-percent)") : String(localized: "R \(percent)")
+        if percent == 0 { return l10n("Center", locale) }
+        return percent < 0 ? l10n("L \(-percent)", locale) : l10n("R \(percent)", locale)
     }
 
     var body: some View {
@@ -160,8 +161,8 @@ struct PanelBalanceRow: View {
                 .disabled(!isEnabled)
                 .opacity(isEnabled ? 1 : 0.4)
                 .accessibilityLabel("Balance")
-                .accessibilityValue(BalanceMapping.label(for: value))
-            Text(Self.valueText(value))
+                .accessibilityValue(BalanceMapping.label(for: value, locale))
+            Text(Self.valueText(value, locale))
                 .font(DesignTokens.Typography.percentage)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .frame(width: 48, alignment: .trailing)

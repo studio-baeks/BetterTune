@@ -18,6 +18,7 @@ import SwiftUI
 ///
 /// See: IOAudioLevelControl.h, MCCS VCP 0x62, empirical ScalarToDecibels measurement.
 struct DeviceRow: View {
+    @Environment(\.locale) private var locale
     let device: AudioDevice
     let isDefault: Bool
     let volume: Float
@@ -186,7 +187,7 @@ struct DeviceRow: View {
                     .lineLimit(1)
                     .help(device.name)
 
-                if let subtitle = Self.autoEQSubtitle(profileName: autoEQProfileName, isEnabled: autoEQEnabled) {
+                if let subtitle = Self.autoEQSubtitle(profileName: autoEQProfileName, isEnabled: autoEQEnabled, locale: locale) {
                     Text(subtitle)
                         .font(DesignTokens.Typography.rowSubtitle)
                         .foregroundStyle(DesignTokens.Colors.textTertiary)
@@ -286,9 +287,9 @@ extension DeviceRow {
 
     // MARK: - Subtitle
 
-    static func autoEQSubtitle(profileName: String?, isEnabled: Bool) -> String? {
+    static func autoEQSubtitle(profileName: String?, isEnabled: Bool, locale: Locale) -> String? {
         guard let profileName else { return nil }
-        return isEnabled ? profileName : String(localized: "\(profileName) (off)")
+        return isEnabled ? profileName : l10n("\(profileName) (off)", locale)
     }
 }
 

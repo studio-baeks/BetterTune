@@ -37,7 +37,7 @@ struct DeviceInspectorFormatterTests {
         var asbd = AudioStreamBasicDescription()
         asbd.mFormatID = kAudioFormatLinearPCM
         asbd.mBitsPerChannel = 24
-        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd) == "24-bit PCM")
+        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd, locale: enLocale) == "24-bit PCM")
     }
 
     @Test("formatPhysicalFormat returns nil for non-LPCM streams")
@@ -45,7 +45,7 @@ struct DeviceInspectorFormatterTests {
         var asbd = AudioStreamBasicDescription()
         asbd.mFormatID = kAudioFormatAC3
         asbd.mBitsPerChannel = 0
-        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd) == nil)
+        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd, locale: enLocale) == nil)
     }
 
     @Test("formatPhysicalFormat returns nil when bit depth is zero (Bluetooth case)")
@@ -53,39 +53,39 @@ struct DeviceInspectorFormatterTests {
         var asbd = AudioStreamBasicDescription()
         asbd.mFormatID = kAudioFormatLinearPCM
         asbd.mBitsPerChannel = 0
-        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd) == nil)
+        #expect(DeviceInspectorInfo.formatPhysicalFormat(asbd, locale: enLocale) == nil)
     }
 
     @Test("formatPhysicalFormat returns nil for nil input")
     func nilAsbd() {
-        #expect(DeviceInspectorInfo.formatPhysicalFormat(nil) == nil)
+        #expect(DeviceInspectorInfo.formatPhysicalFormat(nil, locale: enLocale) == nil)
     }
 
     @Test("formatHogModeOwner returns nil when owner is -1")
     func hogUnowned() {
-        #expect(DeviceInspectorInfo.formatHogModeOwner(-1, processName: nil) == nil)
+        #expect(DeviceInspectorInfo.formatHogModeOwner(-1, processName: nil, locale: enLocale) == nil)
     }
 
     @Test("formatHogModeOwner returns nil when self-owned")
     func hogSelfOwned() {
-        #expect(DeviceInspectorInfo.formatHogModeOwner(getpid(), processName: "FineTune") == nil)
+        #expect(DeviceInspectorInfo.formatHogModeOwner(getpid(), processName: "FineTune", locale: enLocale) == nil)
     }
 
     @Test("formatHogModeOwner returns resolved name when provided")
     func hogWithName() {
-        let result = DeviceInspectorInfo.formatHogModeOwner(1234, processName: "Audirvana")
+        let result = DeviceInspectorInfo.formatHogModeOwner(1234, processName: "Audirvana", locale: enLocale)
         #expect(result == "In exclusive use by Audirvana (PID 1234)")
     }
 
     @Test("formatHogModeOwner falls back to PID-only when name is nil")
     func hogWithoutName() {
-        let result = DeviceInspectorInfo.formatHogModeOwner(5678, processName: nil)
+        let result = DeviceInspectorInfo.formatHogModeOwner(5678, processName: nil, locale: enLocale)
         #expect(result == "In exclusive use by PID 5678")
     }
 
     @Test("formatHogModeOwner falls back to PID-only when name is empty")
     func hogWithEmptyName() {
-        let result = DeviceInspectorInfo.formatHogModeOwner(5678, processName: "")
+        let result = DeviceInspectorInfo.formatHogModeOwner(5678, processName: "", locale: enLocale)
         #expect(result == "In exclusive use by PID 5678")
     }
 }

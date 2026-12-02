@@ -60,10 +60,10 @@ struct TahoeStyleHUD: View {
     #endif
 
     private var accessibilityDescription: String {
-        let device = deviceName.isEmpty ? String(localized: "Unknown device") : deviceName
+        let device = deviceName.isEmpty ? l10n("Unknown device", L10n.popup) : deviceName
         let percent = Int((displayFloat * 100).rounded())
-        if displayMute { return String(localized: "\(device), muted, volume at \(percent) percent") }
-        return String(localized: "\(device), volume \(percent) percent")
+        if displayMute { return l10n("\(device), muted, volume at \(percent) percent", L10n.popup) }
+        return l10n("\(device), volume \(percent) percent", L10n.popup)
     }
 
     private var sliderBinding: Binding<Double> {
@@ -188,7 +188,6 @@ struct TahoeStyleHUD: View {
                     .mask(alignment: .leading) {
                         Rectangle()
                             .frame(width: displayMute ? 0 : Self.barLength * CGFloat(displayFloat))
-                            .animation(.easeOut(duration: 0.13), value: displayFloat)
                     }
             }
             .frame(height: 4)
