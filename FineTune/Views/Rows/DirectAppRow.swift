@@ -11,11 +11,15 @@ struct DirectAppRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
+            // Same columns as the Sounds rows: the level-meter column stays empty (a direct app
+            // is not tapped, so there is no level), then the 28 pt icon.
+            VUMeter(level: 0, isMuted: false)
+                .padding(.trailing, 6)
+                .hidden()
             Image(nsImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: DesignTokens.Dimensions.iconSize, height: DesignTokens.Dimensions.iconSize)
-                .frame(width: DesignTokens.Dimensions.rowContentHeight)
+                .rowIconSlot()
 
             Text(name)
                 .font(DesignTokens.Typography.rowName)
@@ -29,7 +33,7 @@ struct DirectAppRow: View {
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .padding(.horizontal, DesignTokens.Spacing.sm)
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
         .help("Not processed by BetterTune — plays exactly as macOS sends it")
         .accessibilityElement(children: .combine)
     }

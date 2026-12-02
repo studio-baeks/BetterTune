@@ -26,7 +26,7 @@ private struct HideEyeButton: View {
     }
 }
 
-/// The drag handle of a Sounds edit row.
+/// The drag handle of an edit row.
 private struct EditHandle: View {
     let isDragging: Bool
 
@@ -42,19 +42,20 @@ private struct EditHandle: View {
 }
 
 private extension View {
-    /// Live reorder: pointer travel of a drag on the row (same gesture as the device rows).
-    func reorderGesture(isDragging: Binding<Bool>, onDrag: ((ReorderDragEvent) -> Void)?) -> some View {
+    /// Live reorder: pointer travel of a drag on the row (same gesture as the device rows). The
+    /// pointer position (global) goes along so the popup can tell when it has left the section.
+    func reorderGesture(isDragging: Binding<Bool>, onDrag: ((ReorderDragEvent, CGPoint) -> Void)?) -> some View {
         simultaneousGesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                .onChanged { isDragging.wrappedValue = true; onDrag?(.changed($0.translation.height)) }
-                .onEnded { isDragging.wrappedValue = false; onDrag?(.ended($0.translation.height)) }
+                .onChanged { isDragging.wrappedValue = true; onDrag?(.changed($0.translation.height), $0.location) }
+                .onEnded { isDragging.wrappedValue = false; onDrag?(.ended($0.translation.height), $0.location) }
         )
     }
 }
 
-/// App row of the Sounds list in edit mode: [handle][icon][name][pin][eye][to Direct].
-/// Dragging it reorders the list and pins the app. Hide only takes it out of the normal popup;
-/// "Move to Direct" stops BetterTune from tapping it.
+/// App row of the Sounds list in edit mode: [handle][icon][name][pin][eye].
+/// Dragging it reorders the list and pins the app; dragging it into Direct stops BetterTune
+/// from tapping it. Hide only takes it out of the normal popup.
 struct AppEditRow: View {
     let icon: NSImage
     let name: String
@@ -63,11 +64,9 @@ struct AppEditRow: View {
     var isHidden: Bool = false
     let onTogglePin: () -> Void
     let onToggleHidden: () -> Void
-    let onMoveToDirect: () -> Void
-    var onDrag: ((ReorderDragEvent) -> Void)? = nil
+    var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
 
     @State private var isPinHovered = false
-    @State private var isDirectHovered = false
     @State private var isDragging = false
 
     var body: some View {
@@ -102,18 +101,6 @@ struct AppEditRow: View {
             .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
 
             HideEyeButton(isHidden: isHidden, action: onToggleHidden)
-
-            Button(action: onMoveToDirect) {
-                Image(systemName: "arrow.right.square")
-                    .font(.system(size: 12))
-                    .foregroundStyle(isDirectHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isDirectHovered = $0 }
-            .help("Move to Direct")
-            .accessibilityLabel("Move to Direct")
-            .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()
@@ -131,17 +118,20 @@ struct AppEditRow: View {
     }
 }
 
-/// Direct app in edit mode: [empty lead][icon][name][x]. The x returns it to Sounds.
+/// Direct app in edit mode: [handle][icon][name]. Dragging it into Sounds returns it; the row
+/// follows the pointer while dragged (it never reorders, Direct is alphabetical).
 struct DirectEditRow: View {
     let icon: NSImage
     let name: String
-    let onRemove: () -> Void
+    /// Vertical pointer travel of the drag in progress (nil when idle).
+    var dragOffset: CGFloat? = nil
+    var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
 
-    @State private var isHovered = false
+    @State private var isDragging = false
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            EditRowLeadSpacer()
+            EditHandle(isDragging: isDragging)
 
             Image(nsImage: icon)
                 .resizable()
@@ -154,31 +144,22 @@ struct DirectEditRow: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(DesignTokens.Colors.textPrimary)
-
-            Button(action: onRemove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.interactiveDefault)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { isHovered = $0 }
-            .help("Remove from Direct")
-            .accessibilityLabel("Remove from Direct")
-            .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()
         .contentShape(Rectangle())
+        .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+        .offset(y: dragOffset ?? 0)
+        .zIndex(dragOffset == nil ? 0 : 1)
     }
 }
 
-/// The alert-volume row of the Sounds list in edit mode: [handle][bell][name][ ][eye][ ]. It is
-/// not an app, so it has no pin and no Direct; it can be dragged within Sounds.
+/// The alert-volume row of the Sounds list in edit mode: [handle][bell][name][ ][eye]. It is
+/// not an app, so it has no pin and cannot go to Direct; it can be dragged within Sounds.
 struct AlertEditRow: View {
     let isVisible: Bool
     let onToggleVisible: () -> Void
-    var onDrag: ((ReorderDragEvent) -> Void)? = nil
+    var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
 
     @State private var isDragging = false
 
@@ -196,7 +177,6 @@ struct AlertEditRow: View {
 
             EditRowSlot { EmptyView() }
             HideEyeButton(isHidden: !isVisible, action: onToggleVisible)
-            EditRowSlot { EmptyView() }
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()

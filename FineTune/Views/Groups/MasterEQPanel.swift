@@ -11,8 +11,12 @@ struct MasterEQPanel: View {
     private var settings: SettingsManager { audioEngine.settingsManager }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
+        PopupSection(title: "Master EQ", trailing: {
+            Toggle("", isOn: $masterEQ.isEnabled)
+                .toggleStyle(.paperSwitch)
+                .labelsHidden()
+                .onChange(of: masterEQ.isEnabled) { _, _ in audioEngine.setMasterEQ(masterEQ) }
+        }) {
             EQPanelView(
                 settings: $masterEQ,
                 userPresets: settings.getUserPresets(),
@@ -35,26 +39,14 @@ struct MasterEQPanel: View {
             )
             // Inset like the rows below, so "Preset" and the menu sit inside the popup edge.
             .padding(.horizontal, DesignTokens.Spacing.sm)
+            // The panel has no row padding of its own; this lines its first line up with the rows'.
+            .padding(.top, 5.5)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { masterEQ = audioEngine.masterEQ }
         // Settings → Audio or a settings reset can change the master EQ while this panel is up;
         // mirror it so the next band move does not write the stale copy back over it.
         .onChange(of: audioEngine.masterEQ) { _, new in
             if new != masterEQ { masterEQ = new }
         }
-    }
-
-    /// A section title like Devices and Sounds, with the on/off switch at its right end.
-    private var header: some View {
-        HStack {
-            SectionHeader(title: "Master EQ")
-            Spacer()
-            Toggle("", isOn: $masterEQ.isEnabled)
-                .toggleStyle(.paperSwitch)
-                .labelsHidden()
-                .onChange(of: masterEQ.isEnabled) { _, _ in audioEngine.setMasterEQ(masterEQ) }
-        }
-        .padding(.bottom, DesignTokens.Spacing.xs)
     }
 }

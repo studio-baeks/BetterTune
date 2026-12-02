@@ -12,6 +12,14 @@ import SwiftUI
 @MainActor
 final class SnapshotBox { var taps: [pid_t: RecordingProcessTapController] = [:] }
 
+/// Stand-in for the popup footer, so the divider above it is measured too.
+struct PopupFooterSample: View {
+    var body: some View {
+        Text("Footer").font(DesignTokens.Typography.caption)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+    }
+}
+
 @MainActor
 struct SnapshotScene: View {
     /// SNAPSHOT_LIGHT_BACKDROP=fafafa paints light renders with that colour instead of the window
@@ -34,6 +42,7 @@ struct SnapshotScene: View {
     var devPanel = false
     var groupInfo = false
     var newGroup = false
+    var emptyDirect = false
     @Environment(\.colorScheme) private var scheme
     @State private var editorTarget: GroupEditorTarget?
     @State private var newDraft: GroupDraft?
@@ -63,7 +72,8 @@ struct SnapshotScene: View {
                 OutputGroupRows(audioEngine: engine, onlyGroupID: group.id,
                                 initiallyExpandedGroupID: devPanel ? group.id : nil,
                                 onOpenSettings: { _ in }, initiallyEQMemberUID: devPanel ? "hp" : nil)
-                SectionHeader(title: "Sounds").padding(.vertical, DesignTokens.Spacing.xs)
+                PopupSectionGap()
+                PopupSection(title: "Sounds") {
                 AppRow(
                     app: app, volume: 0.8, audioLevel: 0.6, devices: devices,
                     selectedDeviceUID: devices[0].uid, boost: panel ? .x2 : .x3, onVolumeChange: { _ in },
@@ -80,6 +90,7 @@ struct SnapshotScene: View {
                     isEQExpanded: panel, onEQToggle: {}
                 )
                 .environment(\.effectsUI, EffectsUIModel(settings: engine.settingsManager, busRunning: true))
+                }
             } else if let tab {
                 HStack(alignment: .center) {
                     PopupTabBar(selection: $selection, namespace: ns, eqEnabled: true, metronomeRunning: true, metronomeBeat: 1)
@@ -103,21 +114,25 @@ struct SnapshotScene: View {
             if grid {
                 EmptyView()
             } else if tab?.isDeviceTab == false {
-                Divider().padding(.vertical, DesignTokens.Spacing.xs)
-                SectionHeader(title: "Apps").padding(.bottom, DesignTokens.Spacing.xs)
-                AppRow(
-                    app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
-                    selectedDeviceUID: devices[0].uid, onVolumeChange: { _ in },
-                    onMuteChange: { _ in }, onDeviceSelected: { _ in }
-                )
+                PopupSectionGap()
+                PopupSection(title: "Sounds") {
+                    AppRow(
+                        app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
+                        selectedDeviceUID: devices[0].uid, onVolumeChange: { _ in },
+                        onMuteChange: { _ in }, onDeviceSelected: { _ in }
+                    )
+                }
+                PopupSectionGap()
+                PopupSection(title: "Direct") {
+                    DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing")
+                }
+                PopupDivider()
+                PopupFooterSample()
             } else if isEditing {
                 let entries = [AudioDevice.groupPlaceholder(group)] + devices
-                HStack {
-                    SectionHeader(title: "Devices")
-                    Spacer()
+                PopupSection(title: "Devices", trailing: {
                     GroupAddButton(audioEngine: engine, editorTarget: $editorTarget, draft: $newDraft)
-                }
-                .padding(.bottom, DesignTokens.Spacing.xs)
+                }) {
                 NewGroupEditor(audioEngine: engine, editorTarget: $editorTarget, draft: newDraft)
                 ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
                     if OutputGroup.id(fromPriorityEntry: entry.uid) != nil {
@@ -132,19 +147,35 @@ struct SnapshotScene: View {
                     }
                 }
                 GroupsEditSection(audioEngine: engine, editorTarget: $editorTarget)
-                Divider().padding(.vertical, DesignTokens.Spacing.xs)
-                SectionHeader(title: "Sounds").padding(.bottom, DesignTokens.Spacing.xs)
+                }
+                PopupSectionGap()
+                PopupSection(title: "Sounds", trailing: {
+                    SectionVisibilityButton(isVisible: true, sectionName: "Sounds") {}
+                        .padding(.trailing, DesignTokens.Spacing.sm)
+                }) {
                 AppEditRow(icon: app.icon, name: app.name, isPinned: true, boost: .x2,
-                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                           onTogglePin: {}, onToggleHidden: {})
                 AppEditRow(icon: app.icon, name: app.name + " (2)", isPinned: true,
-                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                           onTogglePin: {}, onToggleHidden: {})
                 AppEditRow(icon: app.icon, name: app.name + " (hidden)", isPinned: false, isHidden: true,
-                           onTogglePin: {}, onToggleHidden: {}, onMoveToDirect: {})
+                           onTogglePin: {}, onToggleHidden: {})
                 AlertEditRow(isVisible: true, onToggleVisible: {})
-                Divider().padding(.vertical, DesignTokens.Spacing.xs)
-                SectionHeader(title: "Direct").padding(.bottom, DesignTokens.Spacing.xs)
-                DirectEditRow(icon: app.icon, name: "AmpliTube 5", onRemove: {})
+                }
+                PopupSectionGap()
+                PopupSection(title: "Direct", trailing: {
+                    SectionVisibilityButton(isVisible: true, sectionName: "Direct") {}
+                        .padding(.trailing, DesignTokens.Spacing.sm)
+                }) {
+                if emptyDirect {
+                    DirectEmptyState()
+                } else {
+                    DirectEditRow(icon: app.icon, name: "AmpliTube 5")
+                }
+                }
+                PopupDivider()
+                PopupFooterSample()
             } else {
+                PopupSection(title: "Devices") {
                 ForEach(Array(devices.enumerated()), id: \.element.uid) { index, device in
                     DeviceRow(
                         device: device, isDefault: index == 0, volume: 0.62, isMuted: false,
@@ -155,8 +186,9 @@ struct SnapshotScene: View {
                     audioEngine: engine, initiallyExpandedGroupID: group.id,
                     onOpenSettings: { _ in }
                 )
-                Divider().padding(.vertical, DesignTokens.Spacing.xs)
-                SectionHeader(title: "Sounds").padding(.bottom, DesignTokens.Spacing.xs)
+                }
+                PopupSectionGap()
+                PopupSection(title: "Sounds") {
                 AppRow(
                     app: app, volume: 0.8, audioLevel: 0.4, devices: devices,
                     selectedDeviceUID: devices[0].uid, boost: .x2, onVolumeChange: { _ in },
@@ -169,9 +201,13 @@ struct SnapshotScene: View {
                     onMuteChange: { _ in }, onDeviceSelected: { _ in }
                 )
                 .environment(\.appIsPinned, true)
-                Divider().padding(.vertical, DesignTokens.Spacing.xs)
-                SectionHeader(title: "Direct").padding(.bottom, DesignTokens.Spacing.xs)
+                }
+                PopupSectionGap()
+                PopupSection(title: "Direct") {
                 DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing")
+                }
+                PopupDivider()
+                PopupFooterSample()
             }
         }
         .padding(DesignTokens.Dimensions.contentPadding)
@@ -256,11 +292,11 @@ struct PopupSnapshotTests {
 
         settings.appSettings.engineMode = .bus  // lets the Alert panel show its effects enabled
         let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
-        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (true, false, "edit-group-info"), (true, false, "edit-new-group"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
+        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (true, false, "edit-group-info"), (true, false, "edit-new-group"), (true, false, "edit-empty-direct"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
             for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
                 for dark in [false, true] {
                     let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
-                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel", groupInfo: label == "edit-group-info", newGroup: label == "edit-new-group")
+                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel", groupInfo: label == "edit-group-info", newGroup: label == "edit-new-group", emptyDirect: label == "edit-empty-direct")
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
                         .environment(\.locale, Self.locale)

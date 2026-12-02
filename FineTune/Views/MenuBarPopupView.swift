@@ -72,6 +72,11 @@ struct MenuBarPopupView: View {
     /// Whether edit mode is active (affects both device priority and app visibility)
     @State private var isEditingDevicePriority = false
     /// Section currently highlighted as an app drop target (edit mode drag between Apps and Direct).
+    @State private var appDropTarget: AppSection?
+    /// Global frames of the Sounds and Direct sections, to tell where an app drag is let go.
+    @State private var appSectionFrames: [AppSection: CGRect] = [:]
+    /// Pointer travel of the Direct row being dragged (it follows the pointer, nothing reorders).
+    @State private var directDrag: (id: String, translation: CGFloat)?
     @State private var groupEditorTarget: GroupEditorTarget?
 
     /// Tracks which tab was active when edit mode started (for correct save on exit)
@@ -378,7 +383,7 @@ struct MenuBarPopupView: View {
 
     @ViewBuilder
     private func mainContent(scrollProxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 0) {
             // Top section swaps per tab; Apps and Direct below stay on every tab.
             switch selectedTab {
             case .eq: MasterEQPanel(audioEngine: audioEngine)
@@ -389,24 +394,21 @@ struct MenuBarPopupView: View {
             // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
             if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
                 // The same line as above the footer, between the tab's own section and Sounds.
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
+                PopupSectionGap()
                 appsSection(scrollProxy: scrollProxy)
-                    .padding(.top, DesignTokens.Spacing.xs)
+                    .appDropZone(.apps, target: appDropTarget, enabled: isEditingDevicePriority, frames: $appSectionFrames)
                     .opacity(isEditingDevicePriority && !audioEngine.settingsManager.isAppsSectionVisible ? 0.5 : 1)
             }
 
             // Direct apps (never tapped)
             if isEditingDevicePriority
                 || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
-                Divider()
-                    .padding(.vertical, DesignTokens.Spacing.xs)
+                PopupSectionGap()
                 directSection
-                    .padding(.top, DesignTokens.Spacing.xs)
+                    .appDropZone(.direct, target: appDropTarget, enabled: isEditingDevicePriority, frames: $appSectionFrames)
             }
 
-            Divider()
-                .padding(.vertical, DesignTokens.Spacing.xs)
+            PopupDivider()
 
             // Footer: quick loudness switches (left), quit (right)
             HStack {
@@ -509,15 +511,11 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private var devicesSection: some View {
         // Same header as Sounds and Direct, so every list in the popup is labelled.
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionHeader(title: "Devices")
-                Spacer()
-                if isEditingDevicePriority && !showingInputDevices {
-                    GroupAddButton(audioEngine: audioEngine, editorTarget: $groupEditorTarget, draft: $newGroupDraft)
-                }
+        PopupSection(title: "Devices", trailing: {
+            if isEditingDevicePriority && !showingInputDevices {
+                GroupAddButton(audioEngine: audioEngine, editorTarget: $groupEditorTarget, draft: $newGroupDraft)
             }
-            .padding(.bottom, DesignTokens.Spacing.xs)
+        }) {
             if isEditingDevicePriority && !showingInputDevices {
                 NewGroupEditor(audioEngine: audioEngine, editorTarget: $groupEditorTarget, draft: newGroupDraft)
             }
@@ -555,24 +553,21 @@ struct MenuBarPopupView: View {
                         let connectedNames = Set(editableDeviceOrder.map(\.name))
                         let filteredPaired = pairedDevices.filter { !connectedNames.contains($0.name) }
                         if !filteredPaired.isEmpty {
-                            Divider()
-                                .padding(.vertical, DesignTokens.Spacing.xs)
-                            SectionHeader(title: "Paired")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.top, DesignTokens.Spacing.xs)
-
-                            let duplicateNames = Set(Dictionary(grouping: filteredPaired, by: \.name).filter { $0.value.count > 1 }.keys)
-                            ForEach(Array(filteredPaired.enumerated()), id: \.element.id) { index, device in
-                                PairedDeviceRow(
-                                    device: device,
-                                    isConnecting: audioEngine.bluetoothDeviceMonitor.connectingIDs.contains(device.id),
-                                    errorMessage: audioEngine.bluetoothDeviceMonitor.connectionErrors[device.id],
-                                    subtitle: duplicateNames.contains(device.name) ? "\u{2026}" + device.id.suffix(5) : nil,
-                                    number: index + 1,
-                                    onConnect: {
-                                        audioEngine.bluetoothDeviceMonitor.connect(device: device)
-                                    }
-                                )
+                            PopupSectionGap()
+                            PopupSection(title: "Paired") {
+                                let duplicateNames = Set(Dictionary(grouping: filteredPaired, by: \.name).filter { $0.value.count > 1 }.keys)
+                                ForEach(Array(filteredPaired.enumerated()), id: \.element.id) { index, device in
+                                    PairedDeviceRow(
+                                        device: device,
+                                        isConnecting: audioEngine.bluetoothDeviceMonitor.connectingIDs.contains(device.id),
+                                        errorMessage: audioEngine.bluetoothDeviceMonitor.connectionErrors[device.id],
+                                        subtitle: duplicateNames.contains(device.name) ? "\u{2026}" + device.id.suffix(5) : nil,
+                                        number: index + 1,
+                                        onConnect: {
+                                            audioEngine.bluetoothDeviceMonitor.connect(device: device)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -765,6 +760,8 @@ struct MenuBarPopupView: View {
             device: device,
             iconOverrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
             isDefault: device.id == defaultDeviceID && (showingInputDevices || !audioEngine.isOutputGroupEngaged),
+            isGroupMember: !showingInputDevices && audioEngine.isOutputGroupEngaged
+                && (audioEngine.activeOutputGroup?.memberUIDs.contains(device.uid) ?? false),
             isInputDevice: showingInputDevices,
             isExpanded: expandedDeviceUID == device.uid,
             isHidden: isDeviceHidden,
@@ -811,24 +808,21 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private func appsSection(scrollProxy: ScrollViewProxy) -> some View {
         let isShown = audioEngine.settingsManager.isAppsSectionVisible
-        HStack {
-            SectionHeader(title: "Sounds")
-            Spacer()
+        PopupSection(title: "Sounds", trailing: {
             if isEditingDevicePriority {
                 SectionVisibilityButton(isVisible: isShown, sectionName: l10n("Sounds", locale)) {
                     audioEngine.settingsManager.setAppsSectionVisible(!isShown)
                 }
                 .padding(.trailing, DesignTokens.Spacing.sm)
             }
-        }
-        .padding(.bottom, DesignTokens.Spacing.xs)
-
-        if permission.status != .authorized {
-            PermissionBannerView(permission: permission)
-        } else if isEditingDevicePriority {
-            appEditModeContent
-        } else {
-            appsContent(scrollProxy: scrollProxy)
+        }) {
+            if permission.status != .authorized {
+                PermissionBannerView(permission: permission)
+            } else if isEditingDevicePriority {
+                appEditModeContent
+            } else {
+                appsContent(scrollProxy: scrollProxy)
+            }
         }
     }
 
@@ -853,7 +847,7 @@ struct MenuBarPopupView: View {
             AlertEditRow(
                 isVisible: audioEngine.settingsManager.isAlertRowVisible,
                 onToggleVisible: { audioEngine.settingsManager.setAlertRowVisible(!audioEngine.settingsManager.isAlertRowVisible) },
-                onDrag: { handleSoundsDrag(id: row.id, $0) }
+                onDrag: { handleSoundsDrag(id: row.id, $0, at: $1) }
             )
         case .app(let displayable):
             let id = displayable.id
@@ -872,20 +866,30 @@ struct MenuBarPopupView: View {
                     }
                 },
                 onToggleHidden: { toggleAppHidden(id) },
-                onMoveToDirect: { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { audioEngine.moveAppToDirect(id: id) } },
-                onDrag: { handleSoundsDrag(id: id, $0) }
+                onDrag: { handleSoundsDrag(id: id, $0, at: $1) }
             )
         }
     }
 
     /// Live reorder of the Sounds list; dropping commits the order and pins the dragged app.
-    private func handleSoundsDrag(id: String, _ event: ReorderDragEvent) {
+    /// One gesture drives both drags: while the pointer is inside Direct the row just follows it
+    /// (the section lights up) and letting go there moves the app to Direct instead of reordering.
+    /// The alert row is not an app, so it never counts as over Direct.
+    private func handleSoundsDrag(id: String, _ event: ReorderDragEvent, at point: CGPoint) {
         let order = audioEngine.soundsRows.map(\.id)
         guard let from = order.firstIndex(of: id) else { return }
+        let payload = audioEngine.soundsRows.first { $0.id == id }.flatMap(AppSectionDrop.payload(for:))
+        let overDirect = payload != nil && AppSectionDrop.section(at: point, frames: appSectionFrames) == .direct
         switch event {
         case .changed(let translation):
+            appDropTarget = overDirect ? .direct : nil
             reorderDrag = ReorderDragState(uid: id, translation: translation)
         case .ended(let translation):
+            appDropTarget = nil
+            if overDirect, let payload, handleAppDrop([payload], target: .direct) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { reorderDrag = nil }
+                return
+            }
             let layout = ReorderLayout(heights: order.map { reorderRowHeights[$0] ?? 0 }, draggedIndex: from)
             let target = layout.targetIndex(translation: translation)
             let shift = layout.settleShift(target: target)
@@ -899,39 +903,31 @@ struct MenuBarPopupView: View {
         }
     }
 
-    /// Direct apps: never tapped by BetterTune. Compact rows in the normal popup, rows with an
-    /// x (back to Sounds) in edit mode.
+    /// Direct apps: never tapped by BetterTune. Compact rows in the normal popup, rows with a
+    /// drag handle (drag back into Sounds) in edit mode.
     @ViewBuilder
     private var directSection: some View {
         let ignoredApps = audioEngine.settingsManager.getIgnoredAppInfo()
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         let isShown = audioEngine.settingsManager.isDirectSectionVisible
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionHeader(title: "Direct")
-                    .help("Not processed by BetterTune — plays exactly as macOS sends it")
-                Spacer()
-                if isEditingDevicePriority {
-                    SectionVisibilityButton(isVisible: isShown, sectionName: l10n("Direct", locale)) {
-                        audioEngine.settingsManager.setDirectSectionVisible(!isShown)
-                    }
-                    .padding(.trailing, DesignTokens.Spacing.sm)
+        PopupSection(title: "Direct", help: "Not processed by BetterTune — plays exactly as macOS sends it", trailing: {
+            if isEditingDevicePriority {
+                SectionVisibilityButton(isVisible: isShown, sectionName: l10n("Direct", locale)) {
+                    audioEngine.settingsManager.setDirectSectionVisible(!isShown)
                 }
+                .padding(.trailing, DesignTokens.Spacing.sm)
             }
-            .padding(.bottom, DesignTokens.Spacing.xs)
-
+        }) {
             if ignoredApps.isEmpty {
-                Text("No direct apps")
-                    .font(DesignTokens.Typography.caption)
-                    .foregroundStyle(DesignTokens.Colors.textTertiary)
-                    .padding(.horizontal, DesignTokens.Spacing.sm)
+                DirectEmptyState()
             }
             ForEach(ignoredApps, id: \.persistenceIdentifier) { info in
                 if isEditingDevicePriority {
                     DirectEditRow(
                         icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
                         name: info.displayName,
-                        onRemove: { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { audioEngine.unignoreApp(info.persistenceIdentifier) } }
+                        dragOffset: directDrag?.id == info.persistenceIdentifier ? directDrag?.translation : nil,
+                        onDrag: { handleDirectDrag(id: info.persistenceIdentifier, $0, at: $1) }
                     )
                 } else {
                     DirectAppRow(
@@ -942,8 +938,36 @@ struct MenuBarPopupView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(isEditingDevicePriority && !isShown ? 0.5 : 1)
+    }
+
+    /// A Direct row dragged by its handle: it follows the pointer, Sounds lights up while the
+    /// pointer is inside it, and letting go there returns the app to Sounds.
+    private func handleDirectDrag(id: String, _ event: ReorderDragEvent, at point: CGPoint) {
+        let overApps = AppSectionDrop.section(at: point, frames: appSectionFrames) == .apps
+        switch event {
+        case .changed(let translation):
+            appDropTarget = overApps ? .apps : nil
+            directDrag = (id, translation)
+        case .ended:
+            appDropTarget = nil
+            if overApps { _ = handleAppDrop([AppSectionDrop.payload(for: id)], target: .apps) }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { directDrag = nil }
+        }
+    }
+
+    /// Moves a dragged app between Sounds and Direct (returns false when it is already there).
+    private func handleAppDrop(_ payloads: [String], target: AppSection) -> Bool {
+        let directIDs = Set(audioEngine.settingsManager.getIgnoredAppInfo().map(\.persistenceIdentifier))
+        guard let payload = payloads.first,
+              let action = AppSectionDrop.resolve(payload: payload, target: target, directIDs: directIDs) else { return false }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            switch action {
+            case .moveToDirect(let id): audioEngine.moveAppToDirect(id: id)
+            case .moveToApps(let id): audioEngine.unignoreApp(id)
+            }
+        }
+        return true
     }
 
     private func toggleAppHidden(_ id: String) {
@@ -1731,5 +1755,31 @@ struct MenuBarPopupView: View {
             .foregroundStyle(DesignTokens.Colors.textTertiary)
             .font(DesignTokens.Typography.caption)
         }
+    }
+}
+
+// MARK: - App drop zone
+
+private extension View {
+    /// Edit-mode zone an app can be dragged into: reports its global frame and, while an app
+    /// hovers it, shows a soft accent fill. The fill sits behind the content (outset by a few
+    /// points) so the rows keep the popup's column grid.
+    func appDropZone(_ section: AppSection, target: AppSection?, enabled: Bool,
+                     frames: Binding<[AppSection: CGRect]>) -> some View {
+        let lit = enabled && target == section
+        return self
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
+                    .fill(DesignTokens.Colors.accentPrimary.opacity(lit ? 0.10 : 0))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Dimensions.rowRadius)
+                            .strokeBorder(DesignTokens.Colors.accentPrimary.opacity(lit ? 0.7 : 0), lineWidth: 1.5)
+                    )
+                    .padding(-DesignTokens.Spacing.xs)
+            )
+            .animation(DesignTokens.Animation.quick, value: lit)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                frames.wrappedValue[section] = frame
+            }
     }
 }

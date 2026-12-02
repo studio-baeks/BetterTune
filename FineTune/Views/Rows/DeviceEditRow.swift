@@ -10,6 +10,8 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     let device: AudioDevice
     var iconOverrideSymbol: String? = nil
     let isDefault: Bool
+    /// The device plays as a member of the active output group (light accent badge, as in the popup).
+    var isGroupMember: Bool = false
     let isInputDevice: Bool
     let isExpanded: Bool
     let isHidden: Bool
@@ -130,7 +132,8 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             showingIconPicker = true
         } label: {
             DeviceBadge(icon: displayIcon, isSelected: isDefault,
-                        fallbackSymbol: isInputDevice ? "mic" : "speaker.wave.2.fill")
+                        fallbackSymbol: isInputDevice ? "mic" : "speaker.wave.2.fill",
+                        isGroupMember: isGroupMember)
             .rowIconSlot()
             .overlay(alignment: .bottomTrailing) {
                 if isIconHovered {

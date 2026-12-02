@@ -1368,16 +1368,6 @@
     "BetterTune" : {
       "shouldTranslate" : false
     },
-    "BetterTune Output" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BetterTune 출력"
-          }
-        }
-      }
-    },
     "BetterTune Settings" : {
       "localizations" : {
         "ko" : {
@@ -2407,6 +2397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "슬라이더를 더블 클릭하면 가운데로 돌아갑니다"
+          }
+        }
+      }
+    },
+    "Drag an app here from Sounds to play it without BetterTune" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사운드에서 앱을 끌어 놓으면 BetterTune을 거치지 않고 재생됩니다"
           }
         }
       }
@@ -3678,16 +3678,6 @@
         }
       }
     },
-    "Metronome output: BetterTune Output follows the macOS output, including an active group" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "메트로놈 출력: BetterTune 출력은 켜져 있는 그룹을 포함해 macOS 출력을 따릅니다"
-          }
-        }
-      }
-    },
     "Metronome volume" : {
       "localizations" : {
         "ko" : {
@@ -3744,16 +3734,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "모든 기기에서 모노 노이즈가 나옵니다. 어긋나 있으면 쉿 소리가 나고, 맞으면 한 점에 모여 들립니다."
-          }
-        }
-      }
-    },
-    "Move to Direct" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다이렉트로 옮기기"
           }
         }
       }
@@ -4883,16 +4863,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "보정 프로파일 제거"
-          }
-        }
-      }
-    },
-    "Remove from Direct" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다이렉트에서 빼기"
           }
         }
       }
@@ -7159,6 +7129,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "사용하지 않을 때 기본 보기에서 숨기기"
+          }
+        }
+      }
+    },
+    "Metronome output: Default follows the macOS output, including an active group" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메트로놈 출력: 기본 출력은 켜진 그룹을 포함해 macOS 출력을 따릅니다"
           }
         }
       }

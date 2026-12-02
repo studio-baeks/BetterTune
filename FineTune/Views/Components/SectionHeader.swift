@@ -6,6 +6,7 @@ import SwiftUI
 struct SectionHeader: View {
     let title: Text
 
+    init(text: Text) { self.title = text }
     init(title: LocalizedStringKey) { self.title = Text(title) }
     init(verbatim: String) { self.title = Text(verbatim: verbatim) }
 

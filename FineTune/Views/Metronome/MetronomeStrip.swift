@@ -21,24 +21,23 @@ struct MetronomeTabView: View {
         (readoutWidth / 2 + DesignTokens.Spacing.lg + sideButton / 2 - playButtonSize / 2 - sideButton - sideButton / 2) / 2
 
     var body: some View {
-        VStack(spacing: DesignTokens.Spacing.sm) {
-            // A section title like Devices, Master EQ and Sounds.
-            SectionHeader(title: "Metronome")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, DesignTokens.Spacing.xs)
-            outputAndVolume
-            tempoReadout
-            beatDots
-            HStack(spacing: Self.controlSpacing) {
-                beatsButton
-                subdivisionButton
-                playButton
-                accentButton
-                soundButton
+        // Volume sits at the right of the title like Master EQ's switch; the middle only picks the output.
+        PopupSection(title: "Metronome", trailing: { volumeControl }) {
+            VStack(spacing: DesignTokens.Spacing.sm) {
+                outputPicker
+                tempoReadout
+                beatDots
+                HStack(spacing: Self.controlSpacing) {
+                    beatsButton
+                    subdivisionButton
+                    playButton
+                    accentButton
+                    soundButton
+                }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 1.5)  // first line level with the device rows' first line
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, DesignTokens.Spacing.sm)
     }
 
     // MARK: - Tempo
@@ -199,64 +198,46 @@ struct MetronomeTabView: View {
 
     // MARK: - Output and volume
 
-    /// "BetterTune Output ▾ · 🔈 ━━○ 100%": where the clicks go and how loud, on one line.
-    private var outputAndVolume: some View {
+    /// The metronome volume, at the right end of the section title.
+    private var volumeControl: some View {
         @Bindable var controller = audioEngine.metronome
         let volume = controller.settings.volume
         return HStack(spacing: DesignTokens.Spacing.sm) {
-            outputMenu.hoverableControl()
-            Text("·")
-                .foregroundStyle(DesignTokens.Colors.textTertiary)
             Image(systemName: volume <= 0 ? "speaker.slash.fill" : volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .frame(width: 16)
             LiquidGlassSlider(value: $controller.settings.volume, in: 0...1)
-                .frame(width: 72)
+                .frame(width: 96)
                 .help("Metronome volume")
             Text("\(Int((volume * 100).rounded()))%")
                 .font(DesignTokens.Typography.percentage)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
-                .frame(width: 38, alignment: .leading)
+                .frame(width: 38, alignment: .trailing)
         }
     }
 
-    private var outputMenu: some View {
+    /// The same device menu as the other outputs: "Default" (the macOS output, including an
+    /// active group, which is how BetterTune plays) or one device.
+    private var outputPicker: some View {
         @Bindable var controller = audioEngine.metronome
-        let devices = audioEngine.outputDevices
         let current = controller.settings.outputDeviceUID
-        let label = current.flatMap { uid in devices.first { $0.uid == uid }?.name } ?? l10n("BetterTune Output", locale)
-        return Menu {
-            Button {
-                controller.settings.outputDeviceUID = nil
-            } label: {
-                Text("BetterTune Output")
-                if current == nil { Image(systemName: "checkmark") }
-            }
-            Divider()
-            ForEach(devices) { device in
-                Button {
-                    controller.settings.outputDeviceUID = device.uid
-                } label: {
-                    Text(device.name)
-                    if current == device.uid { Image(systemName: "checkmark") }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(label).lineLimit(1).frame(maxWidth: 220)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-            }
-            .font(DesignTokens.Typography.pickerText)
-        }
-        // `.borderlessButton` turns the label into a popup button title and moves the chevron
-        // image in front of the text; `.button` + `.plain` draws the label as laid out.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .font(DesignTokens.Typography.pickerText)
-        .fixedSize()
-        .help("Metronome output: BetterTune Output follows the macOS output, including an active group")
+        return DevicePicker(
+            devices: audioEngine.outputDevices,
+            deviceIconOverrides: audioEngine.settingsManager.deviceIconOverrides,
+            selectedDeviceUID: current ?? "",
+            selectedDeviceUIDs: [],
+            isFollowingDefault: current == nil,
+            defaultDeviceUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
+            mode: .single,
+            onModeChange: { _ in },
+            onDeviceSelected: { uid in controller.settings.outputDeviceUID = uid },
+            onDevicesSelected: { _ in },
+            onSelectFollowDefault: { controller.settings.outputDeviceUID = nil },
+            showModeToggle: false,
+            triggerWidth: DesignTokens.Dimensions.panelControlWidth
+        )
+        .help("Metronome output: Default follows the macOS output, including an active group")
     }
 }
 
