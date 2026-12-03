@@ -7,6 +7,15 @@
         <language>en</language>
         <!-- BETTERTUNE-APPCAST-ITEMS -->
         <item>
+            <title>0.1.3</title>
+            <pubDate>Thu, 03 Dec 2026 11:35:25 +0000</pubDate>
+            <sparkle:version>4</sparkle:version>
+            <sparkle:shortVersionString>0.1.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink>https://github.com/studio-baeks/BetterTune/releases/tag/v0.1.3</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/studio-baeks/BetterTune/releases/download/v0.1.3/BetterTune.dmg" length="7959885" type="application/octet-stream" sparkle:edSignature="oWaxX86gCeblx1fzQYrQlE6IiPhIjZQHb+t0ydervmqgjbLqLEOUZmALZgkbHyAp0Pkb3ZtuCp5LQB/hIBDUAg=="/>
+        </item>
+        <item>
             <title>0.1.2</title>
             <pubDate>Wed, 02 Dec 2026 01:06:17 +0000</pubDate>
             <sparkle:version>3</sparkle:version>
