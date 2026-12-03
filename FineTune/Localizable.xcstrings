@@ -2949,26 +2949,6 @@
         }
       }
     },
-    "Hide %@ outside edit mode" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "편집 모드가 아닐 때 %@ 숨기기"
-          }
-        }
-      }
-    },
-    "Hide %@ section" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 섹션 숨기기"
-          }
-        }
-      }
-    },
     "Hide devices" : {
       "localizations" : {
         "ko" : {
@@ -5282,26 +5262,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "단축키"
-          }
-        }
-      }
-    },
-    "Show %@ in the popup" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "팝업에 %@ 표시"
-          }
-        }
-      }
-    },
-    "Show %@ section" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 섹션 보기"
           }
         }
       }

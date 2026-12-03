@@ -6,11 +6,15 @@ import Foundation
 nonisolated enum BusAggregateName {
     static let legacyPrefix = "BetterTune-"
     static let busPrefix = "BetterTune-bus-"
+    /// Direct-app meter aggregates: `BetterTune-meter-<owner pid>-<metered pid>`.
+    static let meterPrefix = "BetterTune-meter-"
 
     /// What an aggregate's name says about who owns it.
     enum Kind: Equatable, Sendable {
         /// Created by the bus engine of process `pid`.
         case bus(pid: Int32, bus: String, generation: Int)
+        /// Created by the Direct meter of process `ownerPID` (listen-only, unmuted).
+        case meter(ownerPID: Int32, target: Int32)
         /// `BetterTune-` prefixed but not a well-formed bus name: legacy per-app aggregates
         /// (`BetterTune-<appid>`, `...-secondary`), test-signal aggregates, or a malformed
         /// bus name. Carries no owner information.
@@ -26,6 +30,10 @@ nonisolated enum BusAggregateName {
         "\(busPrefix)\(pid)-\(sanitize(bus.rawValue))-g\(max(0, generation))"
     }
 
+    static func makeMeter(ownerPID: Int32, target: Int32) -> String {
+        "\(meterPrefix)\(ownerPID)-\(target)"
+    }
+
     static func sanitize(_ id: String) -> String {
         let cleaned = String(id.unicodeScalars.map { s -> Character in
             let isAlnum = (s.value >= 48 && s.value <= 57) || (s.value >= 65 && s.value <= 90) || (s.value >= 97 && s.value <= 122)
@@ -39,6 +47,12 @@ nonisolated enum BusAggregateName {
     /// `.legacy`, never a bus name with a guessed owner.
     static func classify(_ name: String) -> Kind {
         guard name.hasPrefix(legacyPrefix) else { return .foreign }
+        if name.hasPrefix(meterPrefix) {
+            let parts = name.dropFirst(meterPrefix.count).split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  let owner = Int32(parts[0]), owner > 0, let target = Int32(parts[1]) else { return .legacy }
+            return .meter(ownerPID: owner, target: target)
+        }
         guard name.hasPrefix(busPrefix) else { return .legacy }
 
         let rest = name.dropFirst(busPrefix.count)
@@ -82,6 +96,10 @@ nonisolated enum OrphanSweepPolicy {
         case .bus(let pid, _, _):
             if pid == ownPID { return false }
             return !isPIDAlive(pid)
+        case .meter(let owner, _):
+            // An unmuted orphan is harmless, but it must not leak: same owner rule as a bus.
+            if owner == ownPID { return false }
+            return !isPIDAlive(owner)
         }
     }
 }

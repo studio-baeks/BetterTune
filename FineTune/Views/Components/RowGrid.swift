@@ -202,6 +202,8 @@ struct EditRowSlot<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        content.frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
+        // The clear base keeps an empty slot (EmptyView) as wide as a full one.
+        ZStack { Color.clear; content }
+            .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
     }
 }

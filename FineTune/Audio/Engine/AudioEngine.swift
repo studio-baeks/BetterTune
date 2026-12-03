@@ -102,6 +102,17 @@ final class AudioEngine {
     /// Whether a `.bus` setting may take effect (tests override it; the flag stays false).
     @ObservationIgnored var busAvailability: () -> Bool = { BusEngineAvailability.allowsBusEngine }
 
+    /// Level meters of playing Direct apps (listen-only taps). Nil until the app enables them, so
+    /// tests never create taps.
+    @ObservationIgnored var directMeters: DirectMeterManager?
+    @ObservationIgnored var directMeterTask: Task<Void, Never>?
+    /// Whether a process plays output now (tests override).
+    @ObservationIgnored var meterProcessRunning: (AudioObjectID) -> Bool = { $0.readProcessIsRunningOutput() }
+    /// The output devices of a process (tests override).
+    @ObservationIgnored var meterProcessDevices: (AudioObjectID) -> [AudioDeviceID] = {
+        (try? $0.readArray(kAudioProcessPropertyDevices, scope: .output, defaultValue: AudioDeviceID.unknown)) ?? []
+    }
+
     // MARK: - Priority State Machine
 
     /// Tracks whether we're waiting for macOS to potentially auto-switch after a device connect.
@@ -900,6 +911,7 @@ final class AudioEngine {
     func stop(blocking: Bool = false) {
         stopPerformanceSafety()
         stopHealthMonitor()
+        stopDirectMeters()
         processMonitor.stop()
         deviceMonitor.stop()
         for tap in taps.values {
@@ -3767,6 +3779,7 @@ extension AudioEngine {
         let previous = performanceState
         guard next != previous else { return }
         performanceState = next
+        directMeterSweep()  // performance mode promises untouched apps: meters go away at once
         switch PerformanceModeState.transition(from: previous, to: next) {
         case .entered: enterPerformanceMode()
         case .exited: exitPerformanceMode()

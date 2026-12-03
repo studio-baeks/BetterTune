@@ -294,15 +294,14 @@ final class SettingsManager {
         var deviceEQSettings: [String: EQSettings] = [:]  // device UID → device EQ
         // Apps the user took off the direct (untapped) list; default rules never re-add them.
         var directAppOptOuts: Set<String> = []
-        // Popup sections the user chose to show outside edit mode (both visible by default).
-        var showAppsSection: Bool = true
-        var showDirectSection: Bool = true
         // The alert-volume row of the Sounds list, hidden from edit mode.
         var showAlertRow: Bool = true
         // Apps hidden from the normal popup list. Audio is untouched: still tapped, settings kept.
         var hiddenApps: Set<String> = []
         // The user's order of pinned Sounds rows (app persistence ids, and the alert row once placed).
         var soundsOrder: [String] = []
+        // The user's order of pinned Direct rows (app persistence ids).
+        var directOrder: [String] = []
         var fineTuneImportCompleted: Bool = false
         // BetterTune: balance (-1 left … +1 right), per-app leveler, Audio Unit chains
         var appBalance: [String: Float] = [:]          // app persistence id → balance
@@ -380,11 +379,10 @@ final class SettingsManager {
             masterEQ = c.lenient(EQSettings.self, forKey: .masterEQ) ?? EQSettings(isEnabled: false)
             deviceEQSettings = c.lenientDict(EQSettings.self, forKey: .deviceEQSettings) ?? [:]
             directAppOptOuts = c.lenient(Set<String>.self, forKey: .directAppOptOuts) ?? []
-            showAppsSection = c.lenient(Bool.self, forKey: .showAppsSection) ?? true
-            showDirectSection = c.lenient(Bool.self, forKey: .showDirectSection) ?? true
             showAlertRow = c.lenient(Bool.self, forKey: .showAlertRow) ?? true
             hiddenApps = c.lenient(Set<String>.self, forKey: .hiddenApps) ?? []
             soundsOrder = c.lenient([String].self, forKey: .soundsOrder) ?? []
+            directOrder = c.lenient([String].self, forKey: .directOrder) ?? []
             fineTuneImportCompleted = c.lenient(Bool.self, forKey: .fineTuneImportCompleted) ?? false
             func clampedBalances(_ raw: [String: Float]?) -> [String: Float] {
                 (raw ?? [:]).filter { $0.value.isFinite }.mapValues { min(max($0, -1), 1) }
@@ -566,6 +564,16 @@ final class SettingsManager {
         scheduleSave()
     }
 
+    // MARK: - Direct order
+
+    var directOrder: [String] { settings.directOrder }
+
+    func setDirectOrder(_ order: [String]) {
+        guard settings.directOrder != order else { return }
+        settings.directOrder = order
+        scheduleSave()
+    }
+
     // MARK: - Hidden Apps
 
     /// Hide only changes what the popup lists; volume, EQ, boost and the tap are not touched.
@@ -612,25 +620,11 @@ final class SettingsManager {
 
     // MARK: - Popup section visibility
 
-    var isAppsSectionVisible: Bool { settings.showAppsSection }
-    var isDirectSectionVisible: Bool { settings.showDirectSection }
     var isAlertRowVisible: Bool { settings.showAlertRow }
-
-    func setAppsSectionVisible(_ visible: Bool) {
-        guard settings.showAppsSection != visible else { return }
-        settings.showAppsSection = visible
-        scheduleSave()
-    }
 
     func setAlertRowVisible(_ visible: Bool) {
         guard settings.showAlertRow != visible else { return }
         settings.showAlertRow = visible
-        scheduleSave()
-    }
-
-    func setDirectSectionVisible(_ visible: Bool) {
-        guard settings.showDirectSection != visible else { return }
-        settings.showDirectSection = visible
         scheduleSave()
     }
 
@@ -1435,6 +1429,7 @@ final class SettingsManager {
         settings.pinnedAppInfo.removeAll()
         settings.hiddenApps.removeAll()
         settings.soundsOrder.removeAll()
+        settings.directOrder.removeAll()
         settings.ignoredApps.removeAll()
         settings.ignoredAppInfo.removeAll()
         settings.appSettings = AppSettings()

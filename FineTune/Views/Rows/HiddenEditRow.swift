@@ -7,6 +7,11 @@ import SwiftUI
 struct HiddenEditRow<Icon: View>: View {
     let name: String
     var subtitle: String? = nil
+    /// [speaker][slider][%] of the item, dimmed with the row.
+    var volume: AnyView? = nil
+    /// Devices and groups keep the eye in the first slot (their second slot is the info button),
+    /// apps in the second (their first slot is the pin), so the eye stays in its column.
+    var eyeInFirstSlot = false
     let onUnhide: () -> Void
     @ViewBuilder let icon: Icon
 
@@ -30,8 +35,15 @@ struct HiddenEditRow<Icon: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            EditRowSlot { EmptyView() }
-            HideEyeButton(isHidden: true, action: onUnhide)
+            volume
+
+            if eyeInFirstSlot {
+                HideEyeButton(isHidden: true, action: onUnhide)
+                EditRowSlot { EmptyView() }
+            } else {
+                EditRowSlot { EmptyView() }
+                HideEyeButton(isHidden: true, action: onUnhide)
+            }
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()

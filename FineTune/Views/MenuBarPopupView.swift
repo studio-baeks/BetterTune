@@ -75,8 +75,6 @@ struct MenuBarPopupView: View {
     @State private var appDropTarget: AppSection?
     /// Global frames of the Sounds and Direct sections, to tell where an app drag is let go.
     @State private var appSectionFrames: [AppSection: CGRect] = [:]
-    /// Pointer travel of the Direct row being dragged (it follows the pointer, nothing reorders).
-    @State private var directDrag: (id: String, translation: CGFloat)?
 
     /// Tracks which tab was active when edit mode started (for correct save on exit)
     @State private var wasEditingInputDevices = false
@@ -394,18 +392,13 @@ struct MenuBarPopupView: View {
             case .output, .input: devicesSection
             }
 
-            // Apps section (active + pinned inactive in edit mode too); hideable outside edit mode
-            if isEditingDevicePriority || audioEngine.settingsManager.isAppsSectionVisible {
-                // The same line as above the footer, between the tab's own section and Sounds.
-                PopupSectionGap()
-                appsSection(scrollProxy: scrollProxy)
-                    .appDropZone(.apps, target: appDropTarget, enabled: isEditingDevicePriority, frames: $appSectionFrames)
-                    .opacity(isEditingDevicePriority && !audioEngine.settingsManager.isAppsSectionVisible ? 0.5 : 1)
-            }
+            // Sounds (active + pinned inactive apps) on every tab.
+            PopupSectionGap()
+            appsSection(scrollProxy: scrollProxy)
+                .appDropZone(.apps, target: appDropTarget, enabled: isEditingDevicePriority, frames: $appSectionFrames)
 
-            // Direct apps (never tapped)
-            if isEditingDevicePriority
-                || (audioEngine.settingsManager.isDirectSectionVisible && !audioEngine.settingsManager.getIgnoredAppInfo().isEmpty) {
+            // Direct apps (never tapped): while one is playing or pinned, and always in edit mode as the drop target.
+            if isEditingDevicePriority || !audioEngine.normalDirectRows.isEmpty {
                 PopupSectionGap()
                 directSection
                     .appDropZone(.direct, target: appDropTarget, enabled: isEditingDevicePriority, frames: $appSectionFrames)
@@ -807,6 +800,7 @@ struct MenuBarPopupView: View {
             onIconSelect: { symbol in
                 audioEngine.settingsManager.setDeviceIconOverride(for: device.uid, to: symbol)
             },
+            volume: editDeviceVolume(device),
             onDrag: { handleReorderDrag(uid: device.uid, $0) },
             expandedContent: {
                 if expandedDeviceUID == device.uid {
@@ -830,6 +824,48 @@ struct MenuBarPopupView: View {
             }
         )
         .reorderRow(uid: device.uid, order: visibleEditableOrder.map(\.uid), drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(device.uid, $0) }
+    }
+
+    /// Volume of a device row in edit mode, with the same bindings as its normal row.
+    private func editDeviceVolume(_ device: AudioDevice) -> AnyView {
+        let id = device.id
+        if showingInputDevices {
+            return AnyView(EditVolumeControls(
+                fraction: Double(deviceVolumeMonitor.inputVolumes[id] ?? 1.0),
+                isMuted: deviceVolumeMonitor.inputMuteStates[id] ?? false,
+                unmuteFraction: 0.5,
+                isInput: true,
+                onFraction: { deviceVolumeMonitor.setInputVolume(for: id, to: Float($0)) },
+                setMuted: { deviceVolumeMonitor.setInputMute(for: id, to: $0) }
+            ))
+        }
+        let backend = audioEngine.outputVolumeBackend(for: id)
+        return AnyView(EditVolumeControls(
+            fraction: DeviceRow.volumeToSlider(deviceVolumeMonitor.volumes[id] ?? 1.0, backend: backend),
+            isMuted: deviceVolumeMonitor.muteStates[id] ?? false,
+            unmuteFraction: 0.5,
+            onFraction: { deviceVolumeMonitor.setVolume(for: id, to: DeviceRow.sliderToVolume($0, backend: backend)) },
+            setMuted: { deviceVolumeMonitor.setMute(for: id, to: $0) }
+        ))
+    }
+
+    /// Volume of an app row in edit mode: the running app's, or the pinned app's stored one.
+    private func editAppVolume(_ displayable: DisplayableApp) -> AnyView {
+        let id = displayable.id
+        if let app = displayable.activeApp {
+            return AnyView(EditVolumeControls(
+                fraction: VolumeMapping.gainToSlider(audioEngine.getVolume(for: app)),
+                isMuted: audioEngine.getMute(for: app),
+                onFraction: { audioEngine.setVolume(for: app, to: VolumeMapping.sliderToGain($0)) },
+                setMuted: { audioEngine.setMute(for: app, to: $0) }
+            ))
+        }
+        return AnyView(EditVolumeControls(
+            fraction: VolumeMapping.gainToSlider(audioEngine.getVolumeForInactive(identifier: id)),
+            isMuted: audioEngine.getMuteForInactive(identifier: id),
+            onFraction: { audioEngine.setVolumeForInactive(identifier: id, to: VolumeMapping.sliderToGain($0)) },
+            setMuted: { audioEngine.setMuteForInactive(identifier: id, to: $0) }
+        ))
     }
 
     /// Hidden devices (or inputs) and groups of the edit list, by name. They stay in the Devices
@@ -856,7 +892,7 @@ struct MenuBarPopupView: View {
         case .device:
             if let device = editableDeviceOrder.first(where: { $0.uid == item.key }) {
                 let defaultID = showingInputDevices ? deviceVolumeMonitor.defaultInputDeviceID : deviceVolumeMonitor.defaultDeviceID
-                HiddenEditRow(name: item.name, onUnhide: { toggleEditDeviceHidden(device.uid) }) {
+                HiddenEditRow(name: item.name, volume: editDeviceVolume(device), eyeInFirstSlot: true, onUnhide: { toggleEditDeviceHidden(device.uid) }) {
                     DeviceBadge(
                         icon: DeviceIconResolver.displayIcon(
                             overrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
@@ -873,6 +909,8 @@ struct MenuBarPopupView: View {
                 HiddenEditRow(
                     name: group.name,
                     subtitle: audioEngine.groupMemberSummary(group, locale: locale),
+                    volume: AnyView(GroupEditVolume(audioEngine: audioEngine, group: group)),
+                    eyeInFirstSlot: true,
                     onUnhide: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.toggleOutputGroupHidden(group.id) } }
                 ) {
                     DeviceBadge(icon: nil,
@@ -886,7 +924,7 @@ struct MenuBarPopupView: View {
                 return nil
             }).first {
                 let id = displayable.id
-                HiddenEditRow(name: item.name, onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } }) {
+                HiddenEditRow(name: item.name, volume: editAppVolume(displayable), onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } }) {
                     Image(nsImage: displayable.icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -898,6 +936,7 @@ struct MenuBarPopupView: View {
         case .alert:
             HiddenEditRow(
                 name: item.name,
+                volume: AnyView(AlertEditVolume(controller: alertVolume)),
                 onUnhide: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.setAlertRowVisible(true) } }
             ) {
                 AlertSoundsTile()
@@ -907,15 +946,7 @@ struct MenuBarPopupView: View {
 
     @ViewBuilder
     private func appsSection(scrollProxy: ScrollViewProxy) -> some View {
-        let isShown = audioEngine.settingsManager.isAppsSectionVisible
-        PopupSection(title: "Sounds", trailing: {
-            if isEditingDevicePriority {
-                SectionVisibilityButton(isVisible: isShown, sectionName: l10n("Sounds", locale)) {
-                    audioEngine.settingsManager.setAppsSectionVisible(!isShown)
-                }
-                .padding(.trailing, DesignTokens.Spacing.sm)
-            }
-        }) {
+        PopupSection(title: "Sounds") {
             if permission.status != .authorized {
                 PermissionBannerView(permission: permission)
             } else if isEditingDevicePriority {
@@ -947,6 +978,7 @@ struct MenuBarPopupView: View {
         switch row {
         case .alert:
             AlertEditRow(
+                controller: alertVolume,
                 isVisible: audioEngine.settingsManager.isAlertRowVisible,
                 onToggleVisible: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.setAlertRowVisible(!audioEngine.settingsManager.isAlertRowVisible) } },
                 onDrag: { handleSoundsDrag(id: row.id, $0, at: $1) }
@@ -960,6 +992,7 @@ struct MenuBarPopupView: View {
                 isPinned: pinned,
                 boost: displayable.activeApp.map { audioEngine.getBoost(for: $0) } ?? audioEngine.getBoostForInactive(identifier: id),
                 isHidden: audioEngine.isAppHidden(identifier: id),
+                volume: editAppVolume(displayable),
                 onTogglePin: {
                     if pinned {
                         audioEngine.unpinApp(id)
@@ -1006,56 +1039,90 @@ struct MenuBarPopupView: View {
         }
     }
 
-    /// Direct apps: never tapped by BetterTune. Compact rows in the normal popup, rows with a
-    /// drag handle (drag back into Sounds) in edit mode.
+    /// Direct apps: never tapped by BetterTune. The normal popup lists the ones that play plus the
+    /// pinned ones (hidden apps left out), like Sounds; edit mode lists every app with pin and
+    /// eye, hidden ones dimmed at the bottom.
     @ViewBuilder
     private var directSection: some View {
-        let ignoredApps = audioEngine.settingsManager.getIgnoredAppInfo()
-            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-        let isShown = audioEngine.settingsManager.isDirectSectionVisible
-        PopupSection(title: "Direct", help: "Not processed by BetterTune — plays exactly as macOS sends it", trailing: {
+        PopupSection(title: "Direct", help: "Not processed by BetterTune — plays exactly as macOS sends it") {
             if isEditingDevicePriority {
-                SectionVisibilityButton(isVisible: isShown, sectionName: l10n("Direct", locale)) {
-                    audioEngine.settingsManager.setDirectSectionVisible(!isShown)
-                }
-                .padding(.trailing, DesignTokens.Spacing.sm)
-            }
-        }) {
-            if ignoredApps.isEmpty {
-                DirectEmptyState()
-            }
-            ForEach(ignoredApps, id: \.persistenceIdentifier) { info in
-                if isEditingDevicePriority {
-                    DirectEditRow(
-                        icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
-                        name: info.displayName,
-                        dragOffset: directDrag?.id == info.persistenceIdentifier ? directDrag?.translation : nil,
-                        onDrag: { handleDirectDrag(id: info.persistenceIdentifier, $0, at: $1) }
-                    )
-                } else {
+                directEditContent
+            } else {
+                ForEach(audioEngine.normalDirectRows) { row in
                     DirectAppRow(
-                        icon: DisplayableApp.loadIcon(bundleID: info.bundleID),
-                        name: info.displayName,
-                        activity: directActivity(for: info)
+                        icon: DisplayableApp.loadIcon(bundleID: row.info.bundleID),
+                        name: row.info.displayName,
+                        activity: directActivity(for: row.info),
+                        isPinned: row.isPinned,
+                        isPopupVisible: isPopupVisible,
+                        getLevel: { audioEngine.directMeterLevel(forIdentifier: row.id) ?? 0 }
                     )
                 }
             }
         }
-        .opacity(isEditingDevicePriority && !isShown ? 0.5 : 1)
     }
 
-    /// A Direct row dragged by its handle: it follows the pointer, Sounds lights up while the
-    /// pointer is inside it, and letting go there returns the app to Sounds.
+    @ViewBuilder
+    private var directEditContent: some View {
+        let rows = audioEngine.editDirectRows
+        let hidden = audioEngine.hiddenDirectRows
+        let order = rows.map(\.id)
+        if rows.isEmpty && hidden.isEmpty {
+            DirectEmptyState()
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                DirectEditRow(
+                    icon: DisplayableApp.loadIcon(bundleID: row.info.bundleID),
+                    name: row.info.displayName,
+                    isPinned: row.isPinned,
+                    onTogglePin: { audioEngine.setDirectPinned(id: row.id, pinned: !row.isPinned) },
+                    onToggleHidden: { withAnimation(Self.hideAnimation) { toggleAppHidden(row.id) } },
+                    onDrag: { handleDirectDrag(id: row.id, $0, at: $1) }
+                )
+                .reorderRow(uid: row.id, order: order, drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(row.id, $0) }
+            }
+            // Hidden Direct apps: still in Direct, at the bottom, by name, not draggable.
+            ForEach(hidden) { row in
+                HiddenEditRow(name: row.info.displayName, onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(row.id) } }) {
+                    Image(nsImage: DisplayableApp.loadIcon(bundleID: row.info.bundleID))
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                        .boostBadge(.x1, pinned: row.isPinned)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A Direct row dragged by its handle. Inside Direct it reorders live and, on drop, pins the
+    /// app and stores the order; while the pointer is inside Sounds that section lights up and
+    /// letting go there returns the app to Sounds instead.
     private func handleDirectDrag(id: String, _ event: ReorderDragEvent, at point: CGPoint) {
+        let order = audioEngine.editDirectRows.map(\.id)
+        guard let from = order.firstIndex(of: id) else { return }
         let overApps = AppSectionDrop.section(at: point, frames: appSectionFrames) == .apps
         switch event {
         case .changed(let translation):
             appDropTarget = overApps ? .apps : nil
-            directDrag = (id, translation)
-        case .ended:
+            reorderDrag = ReorderDragState(uid: id, translation: translation)
+        case .ended(let translation):
             appDropTarget = nil
-            if overApps { _ = handleAppDrop([AppSectionDrop.payload(for: id)], target: .apps) }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { directDrag = nil }
+            if overApps, handleAppDrop([AppSectionDrop.payload(for: id)], target: .apps) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { reorderDrag = nil }
+                return
+            }
+            let layout = ReorderLayout(heights: order.map { reorderRowHeights[$0] ?? 0 }, draggedIndex: from)
+            let target = layout.targetIndex(translation: translation)
+            let shift = layout.settleShift(target: target)
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                if target != from { audioEngine.moveVisibleDirectRow(id: id, visibleTarget: target) }
+                reorderDrag = ReorderDragState(uid: id, translation: translation - shift)
+            }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { reorderDrag = nil }
         }
     }
 

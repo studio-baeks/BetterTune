@@ -442,47 +442,6 @@ struct MenuBarIconStyleTests {
     }
 }
 
-// MARK: - Popup section visibility
-
-@Suite("SettingsManager — popup section visibility")
-@MainActor
-struct PopupSectionVisibilityTests {
-
-    @Test("missing keys default to visible")
-    func defaultsVisible() throws {
-        let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: Data("{\"version\": 13}".utf8))
-        #expect(decoded.showAppsSection)
-        #expect(decoded.showDirectSection)
-        #expect(SettingsManager.Settings().version >= 15)
-    }
-
-    @Test("both keys round-trip through JSON")
-    func roundTrip() throws {
-        var original = SettingsManager.Settings()
-        original.showAppsSection = false
-        original.showDirectSection = false
-        let decoded = try JSONDecoder().decode(SettingsManager.Settings.self, from: JSONEncoder().encode(original))
-        #expect(decoded.showAppsSection == false)
-        #expect(decoded.showDirectSection == false)
-    }
-
-    @Test("setters persist across a reload")
-    func persists() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BTSections-\(UUID().uuidString)")
-        let first = SettingsManager(directory: dir)
-        #expect(first.isAppsSectionVisible && first.isDirectSectionVisible)
-        first.setDirectSectionVisible(false)
-        first.flushSync()
-        let second = SettingsManager(directory: dir)
-        #expect(second.isAppsSectionVisible)
-        #expect(!second.isDirectSectionVisible)
-        second.setAppsSectionVisible(false)
-        second.flushSync()
-        #expect(!SettingsManager(directory: dir).isAppsSectionVisible)
-    }
-}
-
-
 @Suite("SettingsManager — lenient dictionary decoding")
 @MainActor
 struct LenientDictionaryDecodingTests {

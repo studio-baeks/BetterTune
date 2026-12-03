@@ -62,43 +62,39 @@ struct AppEditRow: View {
     let isPinned: Bool
     var boost: BoostLevel = .x1
     var isHidden: Bool = false
+    /// The app's volume: [speaker][slider][%] before the slots.
+    var volume: AnyView? = nil
     let onTogglePin: () -> Void
     let onToggleHidden: () -> Void
     var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
 
-    @State private var isPinHovered = false
     @State private var isDragging = false
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            EditHandle(isDragging: isDragging)
+            // Only this part starts a reorder; the volume controls keep their own drags.
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                EditHandle(isDragging: isDragging)
 
-            Image(nsImage: icon)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                .boostBadge(boost, pinned: isPinned)
-                .rowIconSlot()
+                Image(nsImage: icon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    .boostBadge(boost, pinned: isPinned)
+                    .rowIconSlot()
 
-            Text(name)
-                .font(DesignTokens.Typography.rowName)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(DesignTokens.Colors.textPrimary)
-
-            Button(action: onTogglePin) {
-                Image(systemName: isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 12))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(pinColor)
-                    .contentShape(Rectangle())
-                    .scaleEffect(isPinHovered ? 1.1 : 1.0)
+                Text(name)
+                    .font(DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(DesignTokens.Colors.textPrimary)
             }
-            .buttonStyle(.plain)
-            .onHover { isPinHovered = $0 }
-            .help(isPinned ? "Unpin app" : "Pin app")
-            .animation(DesignTokens.Animation.quick, value: isPinHovered)
-            .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
+            .contentShape(Rectangle())
+            .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+
+            volume
+
+            EditPinButton(isPinned: isPinned, action: onTogglePin)
 
             HideEyeButton(isHidden: isHidden, action: onToggleHidden)
         }
@@ -106,7 +102,29 @@ struct AppEditRow: View {
         .hoverableRow()
         .opacity(isHidden ? 0.5 : 1)
         .contentShape(Rectangle())
-        .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+    }
+}
+
+/// The pin toggle of an edit row (Sounds and Direct), one slot wide.
+struct EditPinButton: View {
+    let isPinned: Bool
+    let action: () -> Void
+    @State private var isPinHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isPinned ? "pin.fill" : "pin")
+                .font(.system(size: 12))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(pinColor)
+                .contentShape(Rectangle())
+                .scaleEffect(isPinHovered ? 1.1 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .onHover { isPinHovered = $0 }
+        .help(isPinned ? "Unpin app" : "Pin app")
+        .animation(DesignTokens.Animation.quick, value: isPinHovered)
+        .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
     }
 
     private var pinColor: Color {
@@ -118,45 +136,53 @@ struct AppEditRow: View {
     }
 }
 
-/// Direct app in edit mode: [handle][icon][name]. Dragging it into Sounds returns it; the row
-/// follows the pointer while dragged (it never reorders, Direct is alphabetical).
+/// Direct app in edit mode: [handle][icon][name][pin][eye], the same columns as the Sounds
+/// edit rows (no meter in edit mode, as there). No volume: a direct app is untouched. Dragging the handle part reorders Direct and pins the app; dragging it into Sounds
+/// returns it. The row follows the pointer while dragged.
 struct DirectEditRow: View {
     let icon: NSImage
     let name: String
-    /// Vertical pointer travel of the drag in progress (nil when idle).
-    var dragOffset: CGFloat? = nil
+    var isPinned: Bool = false
+    var onTogglePin: () -> Void = {}
+    var onToggleHidden: () -> Void = {}
     var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
 
     @State private var isDragging = false
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            EditHandle(isDragging: isDragging)
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                EditHandle(isDragging: isDragging)
 
-            Image(nsImage: icon)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
-                .rowIconSlot()
+                Image(nsImage: icon)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    .boostBadge(.x1, pinned: isPinned)
+                    .rowIconSlot()
 
-            Text(name)
-                .font(DesignTokens.Typography.rowName)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(DesignTokens.Colors.textPrimary)
+                Text(name)
+                    .font(DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(DesignTokens.Colors.textPrimary)
+            }
+            .contentShape(Rectangle())
+            .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+
+            EditPinButton(isPinned: isPinned, action: onTogglePin)
+            HideEyeButton(isHidden: false, action: onToggleHidden)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()
         .contentShape(Rectangle())
-        .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
-        .offset(y: dragOffset ?? 0)
-        .zIndex(dragOffset == nil ? 0 : 1)
     }
 }
 
-/// The alert-volume row of the Sounds list in edit mode: [handle][bell][name][ ][eye]. It is
+/// The alert-volume row of the Sounds list in edit mode: [handle][bell][name][volume][ ][eye]. It is
 /// not an app, so it has no pin and cannot go to Direct; it can be dragged within Sounds.
 struct AlertEditRow: View {
+    let controller: AlertVolumeController
     let isVisible: Bool
     let onToggleVisible: () -> Void
     var onDrag: ((ReorderDragEvent, CGPoint) -> Void)? = nil
@@ -165,15 +191,21 @@ struct AlertEditRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            EditHandle(isDragging: isDragging)
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                EditHandle(isDragging: isDragging)
 
-            AlertSoundsTile()
-                .rowIconSlot()
+                AlertSoundsTile()
+                    .rowIconSlot()
 
-            Text("Alert Volume")
-                .font(DesignTokens.Typography.rowName)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Alert Volume")
+                    .font(DesignTokens.Typography.rowName)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+            .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+
+            AlertEditVolume(controller: controller)
 
             EditRowSlot { EmptyView() }
             HideEyeButton(isHidden: !isVisible, action: onToggleVisible)
@@ -182,6 +214,21 @@ struct AlertEditRow: View {
         .hoverableRow()
         .opacity(isVisible ? 1 : 0.5)
         .contentShape(Rectangle())
-        .reorderGesture(isDragging: $isDragging, onDrag: onDrag)
+    }
+}
+
+/// The alert volume of an edit row (the visible row and the hidden one), through its controller.
+struct AlertEditVolume: View {
+    let controller: AlertVolumeController
+
+    var body: some View {
+        EditVolumeControls(
+            fraction: controller.level,
+            isMuted: controller.isMuted,
+            onFraction: { controller.setLevel($0) },
+            setMuted: { controller.setMuted($0) }
+        )
+        // A hidden row never appeared in the normal list, so nothing has read the system value yet.
+        .task { controller.refresh() }
     }
 }

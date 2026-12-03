@@ -22,6 +22,8 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     /// picker), `caption` lists the members, and the info slot opens the group's info sheet.
     var groupSymbol: String? = nil
     var caption: String? = nil
+    /// [speaker][slider][%] of the device or group, before the two slots.
+    var volume: AnyView? = nil
     /// Live reorder: pointer travel of a drag that starts on the row header.
     var onDrag: ((ReorderDragEvent) -> Void)? = nil
     @ViewBuilder let expandedContent: () -> ExpandedContent
@@ -42,12 +44,6 @@ struct DeviceEditRow<ExpandedContent: View>: View {
     var body: some View {
         ExpandableGlassRow(isExpanded: isExpanded) {
             headerRow
-                // Global space, so the reading does not shift while the row itself moves.
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                        .onChanged { isDragging = true; onDrag?(.changed($0.translation.height)) }
-                        .onEnded { isDragging = false; onDrag?(.ended($0.translation.height)) }
-                )
                 .opacity(isHidden ? 0.5 : 1.0)
                 .animation(.easeOut(duration: 0.2), value: isHidden)
         } expandedContent: {
@@ -67,6 +63,8 @@ struct DeviceEditRow<ExpandedContent: View>: View {
 
     private var headerRow: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
+            // Only handle, icon and name start a reorder; the volume controls keep their own drags.
+            HStack(spacing: DesignTokens.Spacing.sm) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(DesignTokens.Colors.textTertiary)
@@ -86,6 +84,16 @@ struct DeviceEditRow<ExpandedContent: View>: View {
             .onTapGesture { onToggleExpand() }
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(isExpanded ? "Collapse device details" : "Expand device details")
+            }
+            .contentShape(Rectangle())
+            // Global space, so the reading does not shift while the row itself moves.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .onChanged { isDragging = true; onDrag?(.changed($0.translation.height)) }
+                    .onEnded { isDragging = false; onDrag?(.ended($0.translation.height)) }
+            )
+
+            volume
 
             hideToggleButton
                 .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)

@@ -46,6 +46,10 @@ struct SnapshotScene: View {
     @Namespace private var ns
     @State private var selection: PopupTab = .output
 
+    private func vol(_ fraction: Double, muted: Bool = false) -> AnyView {
+        AnyView(EditVolumeControls(fraction: fraction, isMuted: muted, onFraction: { _ in }, setMuted: { _ in }))
+    }
+
     private func headerIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.system(size: 12))
@@ -121,7 +125,8 @@ struct SnapshotScene: View {
                 }
                 PopupSectionGap()
                 PopupSection(title: "Direct") {
-                    DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing")
+                    DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing", isPinned: true, getLevel: { 0.55 })
+                    DirectAppRow(icon: app.icon, name: "Zoom", activity: "Playing")
                 }
                 PopupDivider()
                 PopupFooterSample()
@@ -138,7 +143,8 @@ struct SnapshotScene: View {
                         DeviceEditRow(
                             device: entry, isDefault: false,
                             isInputDevice: false, isExpanded: false,
-                            isHidden: false, onToggleExpand: {}, onToggleHidden: {}
+                            isHidden: false, onToggleExpand: {}, onToggleHidden: {},
+                            volume: vol(0.62)
                         ) { EmptyView() }
                     }
                 }
@@ -147,34 +153,33 @@ struct SnapshotScene: View {
                     HiddenItem(kind: .group, key: "group:studio", name: "Studio"),
                 ])) { item in
                     if item.kind == .group {
-                        HiddenEditRow(name: item.name, subtitle: "MacBook Air Speakers, USB DAC", onUnhide: {}) {
+                        HiddenEditRow(name: item.name, subtitle: "MacBook Air Speakers, USB DAC", volume: vol(0.4), onUnhide: {}) {
                             DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: OutputGroup.defaultIconSymbol)
                         }
                     } else {
-                        HiddenEditRow(name: item.name, onUnhide: {}) {
+                        HiddenEditRow(name: item.name, volume: vol(0.25), onUnhide: {}) {
                             DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: "airpodspro")
                         }
                     }
                 }
                 }
                 PopupSectionGap()
-                PopupSection(title: "Sounds", trailing: {
-                    SectionVisibilityButton(isVisible: true, sectionName: "Sounds") {}
-                        .padding(.trailing, DesignTokens.Spacing.sm)
-                }) {
+                PopupSection(title: "Sounds") {
+                AlertEditRow(controller: AlertVolumeController(read: { 70 }, write: { _ in }),
+                             isVisible: true, onToggleVisible: {})
                 AppEditRow(icon: app.icon, name: app.name, isPinned: true, boost: .x2,
-                           onTogglePin: {}, onToggleHidden: {})
+                           volume: vol(0.8), onTogglePin: {}, onToggleHidden: {})
                 AppEditRow(icon: app.icon, name: app.name + " (2)", isPinned: true,
-                           onTogglePin: {}, onToggleHidden: {})
+                           volume: vol(0, muted: true), onTogglePin: {}, onToggleHidden: {})
                 ForEach(HiddenList.sorted([
                     HiddenItem(kind: .app, key: "safari", name: "Safari"),
                     HiddenItem(kind: .app, key: "memo", name: "메모"),
                     HiddenItem(kind: .alert, key: SoundsOrdering.alertID, name: l10n("Alert Volume", Self.snapshotLocale)),
                 ])) { item in
                     if item.kind == .alert {
-                        HiddenEditRow(name: item.name, onUnhide: {}) { AlertSoundsTile() }
+                        HiddenEditRow(name: item.name, volume: AnyView(AlertEditVolume(controller: AlertVolumeController(read: { 70 }, write: { _ in }))), onUnhide: {}) { AlertSoundsTile() }
                     } else {
-                        HiddenEditRow(name: item.name, onUnhide: {}) {
+                        HiddenEditRow(name: item.name, volume: vol(0.5), onUnhide: {}) {
                             Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
                         }
@@ -182,14 +187,16 @@ struct SnapshotScene: View {
                 }
                 }
                 PopupSectionGap()
-                PopupSection(title: "Direct", trailing: {
-                    SectionVisibilityButton(isVisible: true, sectionName: "Direct") {}
-                        .padding(.trailing, DesignTokens.Spacing.sm)
-                }) {
+                PopupSection(title: "Direct") {
                 if emptyDirect {
                     DirectEmptyState()
                 } else {
-                    DirectEditRow(icon: app.icon, name: "AmpliTube 5")
+                    DirectEditRow(icon: app.icon, name: "AmpliTube 5", isPinned: true)
+                    DirectEditRow(icon: app.icon, name: "Zoom")
+                    HiddenEditRow(name: "Discord", onUnhide: {}) {
+                        Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
+                            .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                    }
                 }
                 }
                 PopupDivider()

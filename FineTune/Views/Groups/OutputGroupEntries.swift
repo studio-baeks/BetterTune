@@ -81,6 +81,7 @@ struct OutputGroupEditEntry: View {
             },
             groupSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol,
             caption: audioEngine.groupMemberSummary(group, locale: locale),
+            volume: AnyView(GroupEditVolume(audioEngine: audioEngine, group: group)),
             onDrag: onDrag,
             expandedContent: {
                 if showsInfo {
@@ -128,7 +129,7 @@ struct GroupSettingsButton: View {
             Image(systemName: "gearshape")
                 .font(.system(size: 11))
                 .foregroundStyle(isHovered ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textSecondary)
-                .frame(width: 20, height: 20)
+                .frame(width: DesignTokens.Dimensions.editSlot, height: DesignTokens.Dimensions.editSlot)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -144,10 +145,31 @@ struct GroupHeaderControls: View {
     let onOpenSettings: () -> Void
 
     var body: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
+        // Ends at the right edge of the rows' last slot (row inset, gear centred in a slot).
+        HStack(spacing: DesignTokens.Spacing.xs) {
             GroupAddButton(onAdd: onAdd)
             GroupSettingsButton(onOpen: onOpenSettings)
         }
         .padding(.trailing, DesignTokens.Spacing.sm)
+    }
+}
+
+/// The volume of a group in edit mode: the active group's shared volume, like its normal row. A
+/// group that is not on is inert there (dimmed) and stays so here.
+struct GroupEditVolume: View {
+    let audioEngine: AudioEngine
+    let group: OutputGroup
+
+    private var isOn: Bool { audioEngine.isOutputGroupEngaged && audioEngine.activeOutputGroup?.id == group.id }
+
+    var body: some View {
+        EditVolumeControls(
+            fraction: VolumeMapping.sliderFraction(forSystemGain: audioEngine.groupVolume(for: group), tier: audioEngine.groupVolumeBackend(for: group)),
+            isMuted: audioEngine.isGroupMuted(for: group),
+            onFraction: { audioEngine.setGroupVolume(VolumeMapping.systemGain(forSliderFraction: $0, tier: audioEngine.groupVolumeBackend)) },
+            setMuted: { audioEngine.setGroupMuted($0) }
+        )
+        .opacity(isOn ? 1 : 0.4)
+        .allowsHitTesting(isOn)
     }
 }

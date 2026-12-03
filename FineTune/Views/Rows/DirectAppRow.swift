@@ -1,6 +1,5 @@
 // FineTune/Views/Rows/DirectAppRow.swift
-// BetterTune: compact row for an app BetterTune never taps (a "direct" app), and the eye toggle
-// on the section title bars in edit mode.
+// BetterTune: compact row for an app BetterTune never taps (a "direct" app).
 import SwiftUI
 
 struct DirectAppRow: View {
@@ -8,17 +7,21 @@ struct DirectAppRow: View {
     let name: String
     /// Short live state when known: "Playing", "Using input", or nil.
     let activity: String?
+    var isPinned = false
+    var isPopupVisible = true
+    /// Live level of the app's listen-only meter; nil leaves the meter column idle (all bars off).
+    var getLevel: (() -> Float)? = nil
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            // Same columns as the Sounds rows: the level-meter column stays empty (a direct app
-            // is not tapped, so there is no level), then the 28 pt icon.
-            VUMeter(level: 0, isMuted: false)
-                .padding(.trailing, 6)
-                .hidden()
+            // Same columns as the Sounds rows: the level meter (read through a listen-only tap, the
+            // app's audio is untouched; idle when there is none), then the 28 pt icon.
+            RowLevelMeter(isPopupVisible: isPopupVisible, getLevel: getLevel)
             Image(nsImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
+                .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                .boostBadge(.x1, pinned: isPinned)
                 .rowIconSlot()
 
             Text(name)
@@ -36,33 +39,5 @@ struct DirectAppRow: View {
         .padding(.vertical, 6)
         .help("Not processed by BetterTune — plays exactly as macOS sends it")
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Eye / eye-slash on a section title bar: whether the section shows in the normal popup.
-struct SectionVisibilityButton: View {
-    let isVisible: Bool
-    let sectionName: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: isVisible ? "eye" : "eye.slash")
-                .font(.system(size: 11))
-                .foregroundStyle(
-                    isVisible
-                        ? (isHovered ? DesignTokens.Colors.interactiveHover : DesignTokens.Colors.textTertiary)
-                        : DesignTokens.Colors.mutedIndicator
-                )
-                .contentTransition(.symbolEffect(.replace))
-                .frame(minWidth: DesignTokens.Dimensions.minTouchTarget, minHeight: DesignTokens.Dimensions.minTouchTarget)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(isVisible ? "Hide \(sectionName) outside edit mode" : "Show \(sectionName) in the popup")
-        .accessibilityLabel(isVisible ? "Hide \(sectionName) section" : "Show \(sectionName) section")
     }
 }
