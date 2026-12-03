@@ -50,6 +50,8 @@ final class BusEngineHost {
     let store = BusParamStore()
     let controller: BusController
     let sentinel: BusSentinel
+    /// VU levels of the strips and buses for the UI (the one reader of the resetting peaks).
+    let meters: BusMeterSampler
     /// Render instances of the Audio Unit chains of every core (design 9.7).
     let effects: BusEffectsRuntime
     private var sentinelThread: BusSentinelThread?
@@ -90,6 +92,7 @@ final class BusEngineHost {
         effects = BusEffectsRuntime(store: store, scheduler: deps.scheduler,
                                     builder: deps.slotBuilder ?? AUHostSlotBuilder(quarantine: nil), now: deps.now)
         controller.chains = effects
+        meters = BusMeterSampler(controller: controller, scheduler: deps.scheduler, now: deps.now)
         feeder = controller.internalSource.map { BusInternalFeeder(source: $0) }
         feederRunsOnTimer = deps.feederRunsOnTimer
         if deps.runSentinelThread {
@@ -132,6 +135,7 @@ final class BusEngineHost {
     func shutdown(blocking: Bool = false) {
         guard !isShutDown else { return }
         isShutDown = true
+        meters.stop()
         stopInternal()
         stopFeeding()
         routeWork?.cancel(); routeWork = nil

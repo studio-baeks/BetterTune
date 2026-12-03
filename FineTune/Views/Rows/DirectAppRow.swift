@@ -8,15 +8,12 @@ struct DirectAppRow: View {
     /// Short live state when known: "Playing", "Using input", or nil.
     let activity: String?
     var isPinned = false
-    var isPopupVisible = true
-    /// Live level of the app's listen-only meter; nil leaves the meter column idle (all bars off).
-    var getLevel: (() -> Float)? = nil
 
     var body: some View {
         HStack(spacing: DesignTokens.Spacing.sm) {
-            // Same columns as the Sounds rows: the level meter (read through a listen-only tap, the
-            // app's audio is untouched; idle when there is none), then the 28 pt icon.
-            RowLevelMeter(isPopupVisible: isPopupVisible, getLevel: getLevel)
+            // Same columns as the Sounds rows: a dash where their level meter is (a Direct app is
+            // never tapped, so it has no level), then the 28 pt icon.
+            DirectMeterDash()
             Image(nsImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
@@ -39,5 +36,20 @@ struct DirectAppRow: View {
         .padding(.vertical, 6)
         .help("Not processed by BetterTune — plays exactly as macOS sends it")
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The meter column of a Direct row: as wide as a row's level meter, with a dash.
+private struct DirectMeterDash: View {
+    var body: some View {
+        VUMeter(level: 0, isMuted: false)
+            .hidden()
+            .overlay {
+                Text(verbatim: "–")
+                    .font(DesignTokens.Typography.rowSubtitle)
+                    .foregroundStyle(DesignTokens.Colors.textTertiary)
+            }
+            .padding(.trailing, 6)
+            .accessibilityHidden(true)
     }
 }

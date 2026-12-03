@@ -13,7 +13,8 @@ nonisolated enum BusAggregateName {
     enum Kind: Equatable, Sendable {
         /// Created by the bus engine of process `pid`.
         case bus(pid: Int32, bus: String, generation: Int)
-        /// Created by the Direct meter of process `ownerPID` (listen-only, unmuted).
+        /// `BetterTune-meter-<owner>-<app>`: a Direct-app meter aggregate of 0.1.3 (the meter was
+        /// removed in 0.1.4). Still recognised so a leftover is cleaned up by its owner rule.
         case meter(ownerPID: Int32, target: Int32)
         /// `BetterTune-` prefixed but not a well-formed bus name: legacy per-app aggregates
         /// (`BetterTune-<appid>`, `...-secondary`), test-signal aggregates, or a malformed
@@ -28,10 +29,6 @@ nonisolated enum BusAggregateName {
     /// clamp to 0.
     static func make(pid: Int32, bus: BusID, generation: Int) -> String {
         "\(busPrefix)\(pid)-\(sanitize(bus.rawValue))-g\(max(0, generation))"
-    }
-
-    static func makeMeter(ownerPID: Int32, target: Int32) -> String {
-        "\(meterPrefix)\(ownerPID)-\(target)"
     }
 
     static func sanitize(_ id: String) -> String {

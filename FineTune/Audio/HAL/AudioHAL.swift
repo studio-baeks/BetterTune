@@ -73,11 +73,6 @@ nonisolated protocol AudioHAL: Sendable {
     func createTap(_ spec: TapSpec) throws -> TapHandle
     func destroyTap(_ tap: TapHandle) throws
 
-    /// A listen-only (unmuted, private, stereo mixdown) tap for a Direct app's level meter.
-    func createMeterTap(_ spec: MeterTapSpec) throws -> TapHandle
-    /// A private tap-only aggregate (no sub-devices) that carries a meter tap.
-    func createMeterAggregate(_ spec: MeterAggregateSpec) throws -> AggregateHandle
-
     func createAggregate(_ spec: AggregateSpec) throws -> AggregateHandle
     func destroyAggregate(_ aggregate: AggregateHandle) throws
 
@@ -125,16 +120,5 @@ nonisolated struct BusGenerationResources: Sendable {
         for tap in taps { attempt { try hal.destroyTap(tap) } }
         self = BusGenerationResources()
         return errors
-    }
-}
-
-extension AudioHAL {
-    /// Test HALs that do not model meters refuse them.
-    func createMeterTap(_ spec: MeterTapSpec) throws -> TapHandle {
-        throw HALError(operation: "create meter tap", status: kAudioHardwareUnsupportedOperationError)
-    }
-
-    func createMeterAggregate(_ spec: MeterAggregateSpec) throws -> AggregateHandle {
-        throw HALError(operation: "create meter aggregate", status: kAudioHardwareUnsupportedOperationError)
     }
 }

@@ -207,13 +207,34 @@ struct AlertEditRow: View {
 
             AlertEditVolume(controller: controller)
 
-            EditRowSlot { EmptyView() }
+            DisabledPinMark(isPinned: true, help: "Alert sounds are always listed")
             HideEyeButton(isHidden: !isVisible, action: onToggleVisible)
         }
         .frame(height: DesignTokens.Dimensions.rowContentHeight)
         .hoverableRow()
         .opacity(isVisible ? 1 : 0.5)
         .contentShape(Rectangle())
+    }
+}
+
+/// A pin column that shows the pin state but is not a button: the alert row (listed whether or
+/// not an alert plays, so pinned by nature) and hidden rows. Looks like EditPinButton, dimmed
+/// like a disabled control unless its row is dimmed already.
+struct DisabledPinMark: View {
+    let isPinned: Bool
+    let help: LocalizedStringKey
+    var dimmed = true
+
+    var body: some View {
+        EditRowSlot {
+            Image(systemName: isPinned ? "pin.fill" : "pin")
+                .font(.system(size: 12))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(isPinned ? DesignTokens.Colors.accentPrimary : DesignTokens.Colors.interactiveDefault)
+                .opacity(dimmed ? 0.5 : 1)
+        }
+        .help(help)
+        .accessibilityLabel(isPinned ? "Pinned" : "Not pinned")
     }
 }
 

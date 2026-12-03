@@ -217,20 +217,6 @@ nonisolated final class CoreAudioHAL: AudioHAL, @unchecked Sendable {
         try check(AudioHardwareDestroyProcessTap(tap.id), "destroy process tap")
     }
 
-    func createMeterTap(_ spec: MeterTapSpec) throws -> TapHandle {
-        var tapID = AudioObjectID.unknown
-        try check(AudioHardwareCreateProcessTap(spec.makeDescription(), &tapID), "create meter tap")
-        CrashGuard.trackTap(tapID)
-        return TapHandle(id: tapID, uuid: spec.uuid)
-    }
-
-    func createMeterAggregate(_ spec: MeterAggregateSpec) throws -> AggregateHandle {
-        var aggregateID = AudioObjectID.unknown
-        try check(AudioHardwareCreateAggregateDevice(spec.makeDescription() as CFDictionary, &aggregateID), "create meter aggregate")
-        CrashGuard.trackDevice(aggregateID)
-        return AggregateHandle(id: aggregateID)
-    }
-
     func createAggregate(_ spec: AggregateSpec) throws -> AggregateHandle {
         guard let description = spec.makeDescription() else {
             throw HALError(operation: "create aggregate without sub-devices", status: kAudioHardwareIllegalOperationError)

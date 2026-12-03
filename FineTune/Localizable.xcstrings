@@ -7122,6 +7122,46 @@
           }
         }
       }
+    },
+    "Alert sounds are always listed" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 소리는 항상 목록에 표시됩니다"
+          }
+        }
+      }
+    },
+    "Show the app to change its pin" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨김을 풀면 고정을 바꿀 수 있습니다"
+          }
+        }
+      }
+    },
+    "Pinned" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고정됨"
+          }
+        }
+      }
+    },
+    "Not pinned" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고정 안 됨"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

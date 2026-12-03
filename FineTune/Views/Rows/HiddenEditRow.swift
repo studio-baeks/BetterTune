@@ -12,6 +12,9 @@ struct HiddenEditRow<Icon: View>: View {
     /// Devices and groups keep the eye in the first slot (their second slot is the info button),
     /// apps in the second (their first slot is the pin), so the eye stays in its column.
     var eyeInFirstSlot = false
+    /// Apps and the alert row: their pin state, shown but not a button while hidden. nil: no pin.
+    var pinned: Bool? = nil
+    var pinHelp: LocalizedStringKey = "Show the app to change its pin"
     let onUnhide: () -> Void
     @ViewBuilder let icon: Icon
 
@@ -41,7 +44,11 @@ struct HiddenEditRow<Icon: View>: View {
                 HideEyeButton(isHidden: true, action: onUnhide)
                 EditRowSlot { EmptyView() }
             } else {
-                EditRowSlot { EmptyView() }
+                if let pinned {
+                    DisabledPinMark(isPinned: pinned, help: pinHelp, dimmed: false)  // the row is dimmed already
+                } else {
+                    EditRowSlot { EmptyView() }
+                }
                 HideEyeButton(isHidden: true, action: onUnhide)
             }
         }

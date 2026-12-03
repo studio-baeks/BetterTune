@@ -140,7 +140,6 @@ struct FineTuneApp: App {
             autoEQProfileManager: profileManager,
             startMonitorsAutomatically: !hostingTests
         )
-        if !hostingTests { engine.enableDirectMeters(hal: CoreAudioHAL()) }
         _audioEngine = State(initialValue: engine)
         _showMenuBarExtra = State(initialValue: !hostingTests)
 

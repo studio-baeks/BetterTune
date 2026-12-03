@@ -125,7 +125,7 @@ final class ProcessTapController: ProcessTapControlling {
 
     /// VU meter smoothing factor. 0.3 gives ~30ms attack/decay at typical 30fps UI refresh.
     /// Lower = smoother but slower response; higher = jittery but more responsive.
-    private let levelSmoothingFactor: Float = 0.3
+    private let levelSmoothingFactor: Float = VULevel.smoothing
     /// Volume ramp coefficient computed as: 1 - exp(-1 / (sampleRate * rampTime))
     /// Default 0.0007 corresponds to ~30ms ramp at 48kHz. Prevents clicks on volume changes.
     private nonisolated(unsafe) var rampCoefficient: Float = 0.0007

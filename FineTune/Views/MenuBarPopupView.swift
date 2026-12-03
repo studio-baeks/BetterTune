@@ -924,7 +924,7 @@ struct MenuBarPopupView: View {
                 return nil
             }).first {
                 let id = displayable.id
-                HiddenEditRow(name: item.name, volume: editAppVolume(displayable), onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } }) {
+                HiddenEditRow(name: item.name, volume: editAppVolume(displayable), pinned: audioEngine.isPinned(identifier: id), onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } }) {
                     Image(nsImage: displayable.icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -937,6 +937,8 @@ struct MenuBarPopupView: View {
             HiddenEditRow(
                 name: item.name,
                 volume: AnyView(AlertEditVolume(controller: alertVolume)),
+                pinned: true,
+                pinHelp: "Alert sounds are always listed",
                 onUnhide: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.setAlertRowVisible(true) } }
             ) {
                 AlertSoundsTile()
@@ -1053,9 +1055,7 @@ struct MenuBarPopupView: View {
                         icon: DisplayableApp.loadIcon(bundleID: row.info.bundleID),
                         name: row.info.displayName,
                         activity: directActivity(for: row.info),
-                        isPinned: row.isPinned,
-                        isPopupVisible: isPopupVisible,
-                        getLevel: { audioEngine.directMeterLevel(forIdentifier: row.id) ?? 0 }
+                        isPinned: row.isPinned
                     )
                 }
             }
@@ -1084,7 +1084,7 @@ struct MenuBarPopupView: View {
             }
             // Hidden Direct apps: still in Direct, at the bottom, by name, not draggable.
             ForEach(hidden) { row in
-                HiddenEditRow(name: row.info.displayName, onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(row.id) } }) {
+                HiddenEditRow(name: row.info.displayName, pinned: row.isPinned, onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(row.id) } }) {
                     Image(nsImage: DisplayableApp.loadIcon(bundleID: row.info.bundleID))
                         .resizable()
                         .aspectRatio(contentMode: .fit)

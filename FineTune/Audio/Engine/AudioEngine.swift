@@ -102,16 +102,6 @@ final class AudioEngine {
     /// Whether a `.bus` setting may take effect (tests override it; the flag stays false).
     @ObservationIgnored var busAvailability: () -> Bool = { BusEngineAvailability.allowsBusEngine }
 
-    /// Level meters of playing Direct apps (listen-only taps). Nil until the app enables them, so
-    /// tests never create taps.
-    @ObservationIgnored var directMeters: DirectMeterManager?
-    @ObservationIgnored var directMeterTask: Task<Void, Never>?
-    /// Whether a process plays output now (tests override).
-    @ObservationIgnored var meterProcessRunning: (AudioObjectID) -> Bool = { $0.readProcessIsRunningOutput() }
-    /// The output devices of a process (tests override).
-    @ObservationIgnored var meterProcessDevices: (AudioObjectID) -> [AudioDeviceID] = {
-        (try? $0.readArray(kAudioProcessPropertyDevices, scope: .output, defaultValue: AudioDeviceID.unknown)) ?? []
-    }
 
     // MARK: - Priority State Machine
 
@@ -856,11 +846,13 @@ final class AudioEngine {
 
     /// Get audio level for a specific app
     func getAudioLevel(for app: AudioApp) -> Float {
-        taps[app.id]?.audioLevel ?? 0.0
+        if isBusMode, let host = busHost { return busAppLevel(for: app, host: host) }
+        return taps[app.id]?.audioLevel ?? 0.0
     }
 
     /// Level of the audio going to an output device: the loudest tap that plays on it.
     func outputLevel(forDeviceUID uid: String) -> Float {
+        if isBusMode, let host = busHost { return host.meters.deviceLevel(uid) }
         var level: Float = 0
         for tap in taps.values where tap.currentDeviceUIDs.contains(uid) {
             level = max(level, tap.audioLevel)
@@ -911,7 +903,6 @@ final class AudioEngine {
     func stop(blocking: Bool = false) {
         stopPerformanceSafety()
         stopHealthMonitor()
-        stopDirectMeters()
         processMonitor.stop()
         deviceMonitor.stop()
         for tap in taps.values {
@@ -3779,7 +3770,6 @@ extension AudioEngine {
         let previous = performanceState
         guard next != previous else { return }
         performanceState = next
-        directMeterSweep()  // performance mode promises untouched apps: meters go away at once
         switch PerformanceModeState.transition(from: previous, to: next) {
         case .entered: enterPerformanceMode()
         case .exited: exitPerformanceMode()

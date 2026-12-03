@@ -51,8 +51,6 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
         var liveIOProcs: Set<UInt64> = []
         var failures: Set<String> = []                // call names that throw
         var createdTapSpecs: [TapSpec] = []
-        var createdMeterTapSpecs: [MeterTapSpec] = []
-        var createdMeterAggregateSpecs: [MeterAggregateSpec] = []
         var createdAggregateSpecs: [AggregateSpec] = []
     }
 
@@ -70,8 +68,6 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     var liveAggregates: Set<AudioObjectID> { state.withLock { $0.liveAggregates } }
     var liveIOProcs: Set<UInt64> { state.withLock { $0.liveIOProcs } }
     var createdTapSpecs: [TapSpec] { state.withLock { $0.createdTapSpecs } }
-    var createdMeterTapSpecs: [MeterTapSpec] { state.withLock { $0.createdMeterTapSpecs } }
-    var createdMeterAggregateSpecs: [MeterAggregateSpec] { state.withLock { $0.createdMeterAggregateSpecs } }
     var createdAggregateSpecs: [AggregateSpec] { state.withLock { $0.createdAggregateSpecs } }
     func failNext(_ call: String) { state.withLock { _ = $0.failures.insert(call) } }
 
@@ -157,18 +153,6 @@ nonisolated final class FakeAudioHAL: AudioHAL, @unchecked Sendable {
     func destroyTap(_ tap: TapHandle) throws {
         try note("destroyTap")
         _ = state.withLock { $0.liveTaps.remove(tap.id) }
-    }
-    func createMeterTap(_ spec: MeterTapSpec) throws -> TapHandle {
-        try note("createMeterTap")
-        let id = fresh()
-        state.withLock { $0.liveTaps.insert(id); $0.createdMeterTapSpecs.append(spec) }
-        return TapHandle(id: id, uuid: spec.uuid)
-    }
-    func createMeterAggregate(_ spec: MeterAggregateSpec) throws -> AggregateHandle {
-        try note("createMeterAggregate")
-        let id = fresh()
-        state.withLock { $0.liveAggregates.insert(id); $0.createdMeterAggregateSpecs.append(spec) }
-        return AggregateHandle(id: id)
     }
     func createAggregate(_ spec: AggregateSpec) throws -> AggregateHandle {
         try note("createAggregate")

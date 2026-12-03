@@ -266,6 +266,16 @@ extension AudioEngine {
             || settingsManager.appGroupRoute(for: id) != nil
     }
 
+    /// Meter level of an app in bus mode: its own strip, or the rest strip of the bus that captures it.
+    func busAppLevel(for app: AudioApp, host: BusEngineHost) -> Float {
+        let identity = BusAppIdentity(app.persistenceIdentifier)
+        switch host.controller.lastResult.dispositions[identity] {
+        case .slot?: return host.meters.appLevel(identity)
+        case .rest(let key)?: return host.meters.restLevel(of: key)
+        default: return 0
+        }
+    }
+
     static let busSelfIdentity = BusAppIdentity("__self__")
 
     func makeBusState() -> BusEngineState {

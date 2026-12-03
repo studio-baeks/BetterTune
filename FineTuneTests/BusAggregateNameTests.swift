@@ -137,3 +137,26 @@ struct BusAggregateNameTests {
         #expect(!ProcessLiveness.isAlive(p.processIdentifier))
     }
 }
+
+@Suite("BusAggregateName: 0.1.3 meter aggregates")
+struct MeterAggregateNameTests {
+    @Test("a 0.1.3 meter aggregate name names its owner")
+    func classify() {
+        #expect(BusAggregateName.classify("BetterTune-meter-4242-77") == .meter(ownerPID: 4242, target: 77))
+    }
+
+    @Test("malformed meter names are legacy leftovers, never a guessed owner")
+    func malformed() {
+        for name in ["BetterTune-meter-", "BetterTune-meter-x-1", "BetterTune-meter-5", "BetterTune-meter-0-1", "BetterTune-meter-5-1-2"] {
+            #expect(BusAggregateName.classify(name) == .legacy)
+        }
+    }
+
+    @Test("the sweep destroys a dead owner's meter aggregate, keeps a live or own one")
+    func sweep() {
+        let name = "BetterTune-meter-900-5"
+        #expect(OrphanSweepPolicy.shouldDestroy(name: name, ownPID: 1, otherInstanceRunning: false, isPIDAlive: { _ in false }))
+        #expect(!OrphanSweepPolicy.shouldDestroy(name: name, ownPID: 1, otherInstanceRunning: false, isPIDAlive: { _ in true }))
+        #expect(!OrphanSweepPolicy.shouldDestroy(name: name, ownPID: 900, otherInstanceRunning: false, isPIDAlive: { _ in false }))
+    }
+}

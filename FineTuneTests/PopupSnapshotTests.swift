@@ -125,7 +125,7 @@ struct SnapshotScene: View {
                 }
                 PopupSectionGap()
                 PopupSection(title: "Direct") {
-                    DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing", isPinned: true, getLevel: { 0.55 })
+                    DirectAppRow(icon: app.icon, name: "AmpliTube 5", activity: "Playing", isPinned: true)
                     DirectAppRow(icon: app.icon, name: "Zoom", activity: "Playing")
                 }
                 PopupDivider()
@@ -177,9 +177,9 @@ struct SnapshotScene: View {
                     HiddenItem(kind: .alert, key: SoundsOrdering.alertID, name: l10n("Alert Volume", Self.snapshotLocale)),
                 ])) { item in
                     if item.kind == .alert {
-                        HiddenEditRow(name: item.name, volume: AnyView(AlertEditVolume(controller: AlertVolumeController(read: { 70 }, write: { _ in }))), onUnhide: {}) { AlertSoundsTile() }
+                        HiddenEditRow(name: item.name, volume: AnyView(AlertEditVolume(controller: AlertVolumeController(read: { 70 }, write: { _ in }))), pinned: true, pinHelp: "Alert sounds are always listed", onUnhide: {}) { AlertSoundsTile() }
                     } else {
-                        HiddenEditRow(name: item.name, volume: vol(0.5), onUnhide: {}) {
+                        HiddenEditRow(name: item.name, volume: vol(0.5), pinned: false, onUnhide: {}) {
                             Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
                                 .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
                         }
@@ -193,7 +193,7 @@ struct SnapshotScene: View {
                 } else {
                     DirectEditRow(icon: app.icon, name: "AmpliTube 5", isPinned: true)
                     DirectEditRow(icon: app.icon, name: "Zoom")
-                    HiddenEditRow(name: "Discord", onUnhide: {}) {
+                    HiddenEditRow(name: "Discord", pinned: false, onUnhide: {}) {
                         Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
                             .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
                     }
