@@ -36,7 +36,7 @@ struct LanguageSurfaceTests {
 
     private func scene(_ rig: PopupSnapshotTests.Rig) -> SnapshotScene {
         SnapshotScene(engine: rig.engine, group: rig.group, app: rig.app, devices: [rig.spk, rig.hp],
-                      isEditing: false, editGroup: false, tab: .output)
+                      isEditing: false, tab: .output)
     }
 
     private func renders(popup: AppLanguage, settings language: AppLanguage, label: String?) async throws -> (popup: Data, settings: Data) {

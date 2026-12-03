@@ -87,12 +87,21 @@ final class SettingsNavigator {
 
     var requestedSection: SettingsRootView.Section?
     var requestedGroupID: UUID?
+    /// The popup's "+ Add Group": Settings opens on Output Groups with the New Group sheet.
+    var requestedNewGroup = false
 
-    private init() {}
+    init() {}
 
-    func showOutputGroups(groupID: UUID?) {
+    func showOutputGroups(groupID: UUID? = nil, newGroup: Bool = false) {
         requestedGroupID = groupID
+        requestedNewGroup = newGroup
         requestedSection = .outputGroups
+    }
+
+    /// Returns and clears the request to present the New Group sheet.
+    func takeRequestedNewGroup() -> Bool {
+        defer { requestedNewGroup = false }
+        return requestedNewGroup
     }
 
     func clearSectionRequest() {

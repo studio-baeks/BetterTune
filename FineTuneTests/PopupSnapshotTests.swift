@@ -35,17 +35,14 @@ struct SnapshotScene: View {
     let app: AudioApp
     let devices: [AudioDevice]
     let isEditing: Bool
-    let editGroup: Bool
     var tab: PopupTab?
     var grid = false
     var panel = false
     var devPanel = false
     var groupInfo = false
-    var newGroup = false
     var emptyDirect = false
     @Environment(\.colorScheme) private var scheme
-    @State private var editorTarget: GroupEditorTarget?
-    @State private var newDraft: GroupDraft?
+    private static var snapshotLocale: Locale { PopupSnapshotTests.locale }
     @Namespace private var ns
     @State private var selection: PopupTab = .output
 
@@ -129,24 +126,36 @@ struct SnapshotScene: View {
                 PopupDivider()
                 PopupFooterSample()
             } else if isEditing {
-                let entries = [AudioDevice.groupPlaceholder(group)] + devices
-                PopupSection(title: "Devices", trailing: {
-                    GroupAddButton(audioEngine: engine, editorTarget: $editorTarget, draft: $newDraft)
+                let entries = [AudioDevice.groupPlaceholder(group), devices[0]]
+                PopupSection(title: "Devices", help: "Hidden devices and groups are never switched to automatically", trailing: {
+                    GroupHeaderControls(onAdd: {}, onOpenSettings: {})
                 }) {
-                NewGroupEditor(audioEngine: engine, editorTarget: $editorTarget, draft: newDraft)
                 ForEach(Array(entries.enumerated()), id: \.element.uid) { index, entry in
                     if OutputGroup.id(fromPriorityEntry: entry.uid) != nil {
-                        OutputGroupEditEntry(audioEngine: engine, group: group,
-                                             editorTarget: $editorTarget, initiallyShowsInfo: groupInfo)
+                        OutputGroupEditEntry(audioEngine: engine, group: group, onEdit: {},
+                                             initiallyShowsInfo: groupInfo)
                     } else {
                         DeviceEditRow(
                             device: entry, isDefault: false,
                             isInputDevice: false, isExpanded: false,
-                            isHidden: index == 2, onToggleExpand: {}, onToggleHidden: {}
+                            isHidden: false, onToggleExpand: {}, onToggleHidden: {}
                         ) { EmptyView() }
                     }
                 }
-                GroupsEditSection(audioEngine: engine, editorTarget: $editorTarget)
+                ForEach(HiddenList.sorted([
+                    HiddenItem(kind: .device, key: devices[1].uid, name: devices[1].name),
+                    HiddenItem(kind: .group, key: "group:studio", name: "Studio"),
+                ])) { item in
+                    if item.kind == .group {
+                        HiddenEditRow(name: item.name, subtitle: "MacBook Air Speakers, USB DAC", onUnhide: {}) {
+                            DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: OutputGroup.defaultIconSymbol)
+                        }
+                    } else {
+                        HiddenEditRow(name: item.name, onUnhide: {}) {
+                            DeviceBadge(icon: nil, isSelected: false, fallbackSymbol: "airpodspro")
+                        }
+                    }
+                }
                 }
                 PopupSectionGap()
                 PopupSection(title: "Sounds", trailing: {
@@ -157,9 +166,20 @@ struct SnapshotScene: View {
                            onTogglePin: {}, onToggleHidden: {})
                 AppEditRow(icon: app.icon, name: app.name + " (2)", isPinned: true,
                            onTogglePin: {}, onToggleHidden: {})
-                AppEditRow(icon: app.icon, name: app.name + " (hidden)", isPinned: false, isHidden: true,
-                           onTogglePin: {}, onToggleHidden: {})
-                AlertEditRow(isVisible: true, onToggleVisible: {})
+                ForEach(HiddenList.sorted([
+                    HiddenItem(kind: .app, key: "safari", name: "Safari"),
+                    HiddenItem(kind: .app, key: "memo", name: "메모"),
+                    HiddenItem(kind: .alert, key: SoundsOrdering.alertID, name: l10n("Alert Volume", Self.snapshotLocale)),
+                ])) { item in
+                    if item.kind == .alert {
+                        HiddenEditRow(name: item.name, onUnhide: {}) { AlertSoundsTile() }
+                    } else {
+                        HiddenEditRow(name: item.name, onUnhide: {}) {
+                            Image(nsImage: app.icon).resizable().aspectRatio(contentMode: .fit)
+                                .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                        }
+                    }
+                }
                 }
                 PopupSectionGap()
                 PopupSection(title: "Direct", trailing: {
@@ -212,8 +232,6 @@ struct SnapshotScene: View {
         }
         .padding(DesignTokens.Dimensions.contentPadding)
         .background(scheme == .light ? Self.lightBackdrop : Color(nsColor: .windowBackgroundColor))
-        .onAppear { if editGroup { editorTarget = .existing(group.id) }
-            if newGroup { editorTarget = .new } }
     }
 }
 
@@ -292,11 +310,11 @@ struct PopupSnapshotTests {
 
         settings.appSettings.engineMode = .bus  // lets the Alert panel show its effects enabled
         let tabs: [String: PopupTab] = ["tab-output": .output, "tab-input": .input, "tab-eq": .eq, "tab-metronome": .metronome]
-        for (edit, editGroup, label) in [(false, false, "normal"), (true, false, "edit"), (true, true, "edit-group"), (true, false, "edit-group-info"), (true, false, "edit-new-group"), (true, false, "edit-empty-direct"), (false, false, "tab-output"), (false, false, "tab-input"), (false, false, "tab-eq"), (false, false, "tab-metronome"), (false, false, "grid"), (false, false, "panel"), (false, false, "devpanel")] {
+        for (edit, label) in [(false, "normal"), (true, "edit"), (true, "edit-group-info"), (true, "edit-empty-direct"), (false, "tab-output"), (false, "tab-input"), (false, "tab-eq"), (false, "tab-metronome"), (false, "grid"), (false, "panel"), (false, "devpanel")] {
             for (width, wlabel) in [(CGFloat(470), "compact"), (CGFloat(510), "wide")] {
                 for dark in [false, true] {
                     let scene = SnapshotScene(engine: engine, group: group, app: app, devices: [spk, hp],
-                                              isEditing: edit, editGroup: editGroup, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel", groupInfo: label == "edit-group-info", newGroup: label == "edit-new-group", emptyDirect: label == "edit-empty-direct")
+                                              isEditing: edit, tab: tabs[label], grid: ["grid", "panel", "devpanel"].contains(label), panel: label == "panel", devPanel: label == "devpanel", groupInfo: label == "edit-group-info", emptyDirect: label == "edit-empty-direct")
                         .frame(width: width)
                         .environment(\.colorScheme, dark ? .dark : .light)
                         .environment(\.locale, Self.locale)
@@ -327,6 +345,14 @@ struct PopupSnapshotTests {
             ("settings-general", AnyView(GeneralTab(settings: settings, onResetAll: {}))),
             ("settings-audio", AnyView(AudioTab(settings: settings, audioEngine: engine))),
             ("settings-groups", AnyView(OutputGroupsTab(settings: settings, audioEngine: engine))),
+            // The sheet is drawn over the tab by hand: sheets do not render in the offscreen window.
+            ("settings-groups-new", AnyView(ZStack {
+                OutputGroupsTab(settings: settings, audioEngine: engine)
+                Color.black.opacity(0.25)
+                NewGroupSheet(audioEngine: engine, draft: GroupCreation.newDraft(engine, Self.locale), onCreate: { _ in }, onCancel: {})
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
+                    .shadow(radius: 12)
+            })),
             ("settings-about", AnyView(AboutTab())),
         ]
         for (label, tab) in settingsTabs {

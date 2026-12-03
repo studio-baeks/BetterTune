@@ -65,7 +65,8 @@ extension AudioEngine {
     func setSystemOutputToPriorityDefault() -> Bool {
         guard let device = AudioEngine.resolveHighestPriority(
             priorityOrder: settingsManager.devicePriorityOrder,
-            connectedDevices: outputDevices
+            connectedDevices: outputDevices,
+            isEligible: { [settingsManager] in !settingsManager.isOutputDeviceHidden($0.uid) }
         ) else { return false }
         return setDefaultOutputDevice(device.id)
     }

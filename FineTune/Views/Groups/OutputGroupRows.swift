@@ -4,40 +4,6 @@
 import AppKit
 import SwiftUI
 
-enum GroupEditorTarget: Equatable {
-    case new
-    case existing(UUID)
-}
-
-/// Hosts the draft-based inline editor under a group row or the New Group row.
-struct GroupEditorHost: View {
-    let draft: GroupDraft
-    let audioEngine: AudioEngine
-    @Binding var editorTarget: GroupEditorTarget?
-
-    var body: some View {
-        GroupInlineEditor(
-            draft: draft,
-            audioEngine: audioEngine,
-            onSave: { group in
-                audioEngine.saveOutputGroup(group)
-                close()
-            },
-            onCancel: { close() },
-            onDelete: {
-                audioEngine.deleteOutputGroup(draft.id)
-                close()
-            }
-        )
-        .id(draft.id)
-        .transition(.opacity)
-    }
-
-    private func close() {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { editorTarget = nil }
-    }
-}
-
 struct OutputGroupRows: View {
     @Environment(\.locale) private var locale
     let audioEngine: AudioEngine

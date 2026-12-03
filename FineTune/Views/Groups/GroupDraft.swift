@@ -3,7 +3,7 @@
 // (membership, validation, building the group to save) so it can be tested without the UI.
 import Foundation
 
-nonisolated struct GroupDraft: Equatable, Sendable {
+nonisolated struct GroupDraft: Equatable, Sendable, Identifiable {
     /// The group as it was when the editor opened. Fields the inline editor does not show
     /// (icon, per-device delay and trim) are carried over untouched.
     private(set) var base: OutputGroup

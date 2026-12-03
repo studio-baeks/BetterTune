@@ -77,7 +77,6 @@ struct MenuBarPopupView: View {
     @State private var appSectionFrames: [AppSection: CGRect] = [:]
     /// Pointer travel of the Direct row being dragged (it follows the pointer, nothing reorders).
     @State private var directDrag: (id: String, translation: CGFloat)?
-    @State private var groupEditorTarget: GroupEditorTarget?
 
     /// Tracks which tab was active when edit mode started (for correct save on exit)
     @State private var wasEditingInputDevices = false
@@ -85,7 +84,6 @@ struct MenuBarPopupView: View {
     /// Editable copy of device order for drag-and-drop reordering
     @State private var editableDeviceOrder: [AudioDevice] = []
     /// Live drag of one row of that list, and the measured row heights it is laid out with.
-    @State private var newGroupDraft: GroupDraft?
     @State private var reorderDrag: ReorderDragState?
     @State private var reorderRowHeights: [String: CGFloat] = [:]
 
@@ -211,7 +209,6 @@ struct MenuBarPopupView: View {
             syncNavOrder()
         }
         .onChange(of: isEditingDevicePriority) { _, editing in
-            if !editing { groupEditorTarget = nil }
             if editing {
                 selectedRow = nil
                 hasKeyboardEngaged = false
@@ -342,11 +339,7 @@ struct MenuBarPopupView: View {
             textEntry.buffer = nil
             return
         }
-        if groupEditorTarget != nil {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                groupEditorTarget = nil
-            }
-        } else if expandedDeviceUID != nil {
+        if expandedDeviceUID != nil {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                 expandedDeviceUID = nil
             }
@@ -373,6 +366,16 @@ struct MenuBarPopupView: View {
         if groupID != nil {
             SettingsNavigator.shared.showOutputGroups(groupID: groupID)
         }
+        presentSettings()
+    }
+
+    /// Edit mode's "+ Add Group" (new: true) and gear: Settings → Output Groups.
+    private func openOutputGroupSettings(newGroup: Bool) {
+        SettingsNavigator.shared.showOutputGroups(newGroup: newGroup)
+        presentSettings()
+    }
+
+    private func presentSettings() {
         exitEditModeSaving()
         NSApp.keyWindow?.resignKey()
         NSApp.activate(ignoringOtherApps: true)
@@ -511,14 +514,14 @@ struct MenuBarPopupView: View {
     @ViewBuilder
     private var devicesSection: some View {
         // Same header as Sounds and Direct, so every list in the popup is labelled.
-        PopupSection(title: "Devices", trailing: {
+        PopupSection(title: "Devices", help: isEditingDevicePriority ? "Hidden devices and groups are never switched to automatically" : nil, trailing: {
             if isEditingDevicePriority && !showingInputDevices {
-                GroupAddButton(audioEngine: audioEngine, editorTarget: $groupEditorTarget, draft: $newGroupDraft)
+                GroupHeaderControls(
+                    onAdd: { openOutputGroupSettings(newGroup: true) },
+                    onOpenSettings: { openOutputGroupSettings(newGroup: false) }
+                )
             }
         }) {
-            if isEditingDevicePriority && !showingInputDevices {
-                NewGroupEditor(audioEngine: audioEngine, editorTarget: $groupEditorTarget, draft: newGroupDraft)
-            }
             devicesContent
         }
     }
@@ -530,18 +533,18 @@ struct MenuBarPopupView: View {
                 let defaultDeviceID = showingInputDevices
                     ? deviceVolumeMonitor.defaultInputDeviceID
                     : deviceVolumeMonitor.defaultDeviceID
-                ForEach(editableDeviceOrder, id: \.uid) { device in
+                ForEach(visibleEditableOrder, id: \.uid) { device in
                     if let group = editableGroup(for: device) {
                         editableGroupRow(group: group, device: device)
                     } else {
                         editableDeviceRow(device: device, defaultDeviceID: defaultDeviceID)
                     }
                 }
+                // Hidden entries stay in this section, at the bottom, by name: no handle, no drag.
+                ForEach(hiddenDeviceItems) { hiddenRow($0) }
 
                 // Paired Bluetooth devices (output tab only)
                 if !showingInputDevices {
-                    GroupsEditSection(audioEngine: audioEngine, editorTarget: $groupEditorTarget)
-
                     if !isBluetoothOn {
                         Text("Turn on Bluetooth to connect devices")
                             .font(.caption)
@@ -686,8 +689,8 @@ struct MenuBarPopupView: View {
     /// Hidden groups stay out unless one is on; unavailable groups never show here.
     private var outputListRows: [OutputListRow] {
         let settings = audioEngine.settingsManager
-        let groups = audioEngine.listedOutputGroups.filter {
-            !settings.isOutputGroupHidden($0.id) || settings.activeOutputGroupID == $0.id
+        let groups = HiddenList.normalModeGroups(audioEngine.listedOutputGroups, activeID: settings.activeOutputGroupID) {
+            settings.isOutputGroupHidden($0)
         }
         return OutputListRow.merge(devices: sortedDevices, groups: groups, priorityOrder: settings.devicePriorityOrder)
     }
@@ -699,7 +702,9 @@ struct MenuBarPopupView: View {
     /// Live reorder: the dragged row follows the pointer, the rows it passes slide aside; on drop
     /// the order is committed and the dragged row eases from where it was released into its slot.
     private func handleReorderDrag(uid: String, _ event: ReorderDragEvent) {
-        let order = editableDeviceOrder.map(\.uid)
+        // Hidden entries are not rows here: the drag works on the visible list and the move is
+        // mapped back so hidden entries keep their stored places.
+        let order = visibleEditableOrder.map(\.uid)
         guard let from = order.firstIndex(of: uid) else { return }
         switch event {
         case .changed(let translation):
@@ -714,13 +719,41 @@ struct MenuBarPopupView: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 if target != from {
-                    editableDeviceOrder.move(fromOffsets: IndexSet(integer: from), toOffset: target > from ? target + 1 : target)
+                    let full = HiddenList.moved(full: editableDeviceOrder.map(\.uid), visible: order, id: uid, visibleTarget: target)
+                    let byUID = Dictionary(editableDeviceOrder.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+                    editableDeviceOrder = full.compactMap { byUID[$0] }
                 }
                 reorderDrag = ReorderDragState(uid: uid, translation: translation - shift)
             }
             withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { reorderDrag = nil }
         }
     }
+
+    private func isEditEntryHidden(_ device: AudioDevice) -> Bool {
+        let settings = audioEngine.settingsManager
+        if !showingInputDevices, let id = OutputGroup.id(fromPriorityEntry: device.uid) {
+            return settings.isOutputGroupHidden(id)
+        }
+        return showingInputDevices ? settings.isInputDeviceHidden(device.uid) : settings.isOutputDeviceHidden(device.uid)
+    }
+
+    /// The reorderable rows of the edit list: hidden entries live in the Hidden section.
+    private var visibleEditableOrder: [AudioDevice] {
+        editableDeviceOrder.filter { !isEditEntryHidden($0) }
+    }
+
+    private func toggleEditDeviceHidden(_ uid: String) {
+        withAnimation(Self.hideAnimation) {
+            if expandedDeviceUID == uid { expandedDeviceUID = nil }
+            if showingInputDevices {
+                audioEngine.settingsManager.toggleInputDeviceHidden(uid: uid)
+            } else {
+                audioEngine.settingsManager.toggleOutputDeviceHidden(uid: uid)
+            }
+        }
+    }
+
+    private static let hideAnimation = Animation.spring(response: 0.3, dampingFraction: 0.8)
 
     private func editableGroup(for device: AudioDevice) -> OutputGroup? {
         guard !showingInputDevices, let id = OutputGroup.id(fromPriorityEntry: device.uid) else { return nil }
@@ -733,10 +766,10 @@ struct MenuBarPopupView: View {
         OutputGroupEditEntry(
             audioEngine: audioEngine,
             group: group,
-            editorTarget: $groupEditorTarget,
+            onEdit: { openSettingsWindow(groupID: group.id) },
             onDrag: { handleReorderDrag(uid: device.uid, $0) }
         )
-        .reorderRow(uid: device.uid, order: editableDeviceOrder.map(\.uid), drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(device.uid, $0) }
+        .reorderRow(uid: device.uid, order: visibleEditableOrder.map(\.uid), drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(device.uid, $0) }
     }
 
     private var focusedGroupID: UUID? {
@@ -770,13 +803,7 @@ struct MenuBarPopupView: View {
                     expandedDeviceUID = (expandedDeviceUID == device.uid) ? nil : device.uid
                 }
             },
-            onToggleHidden: {
-                if showingInputDevices {
-                    audioEngine.settingsManager.toggleInputDeviceHidden(uid: device.uid)
-                } else {
-                    audioEngine.settingsManager.toggleOutputDeviceHidden(uid: device.uid)
-                }
-            },
+            onToggleHidden: { toggleEditDeviceHidden(device.uid) },
             onIconSelect: { symbol in
                 audioEngine.settingsManager.setDeviceIconOverride(for: device.uid, to: symbol)
             },
@@ -802,7 +829,80 @@ struct MenuBarPopupView: View {
                 }
             }
         )
-        .reorderRow(uid: device.uid, order: editableDeviceOrder.map(\.uid), drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(device.uid, $0) }
+        .reorderRow(uid: device.uid, order: visibleEditableOrder.map(\.uid), drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(device.uid, $0) }
+    }
+
+    /// Hidden devices (or inputs) and groups of the edit list, by name. They stay in the Devices
+    /// section, below the rows that can be dragged.
+    private var hiddenDeviceItems: [HiddenItem] {
+        let items = editableDeviceOrder.filter { isEditEntryHidden($0) }.compactMap { device -> HiddenItem? in
+            if let group = editableGroup(for: device) {
+                return HiddenItem(kind: .group, key: device.uid, name: group.name)
+            }
+            if !showingInputDevices && OutputGroup.id(fromPriorityEntry: device.uid) != nil { return nil }
+            return HiddenItem(kind: .device, key: device.uid, name: device.name)
+        }
+        return HiddenList.sorted(items)
+    }
+
+    /// Hidden apps and the alert row, by name: the bottom of the Sounds section.
+    private var hiddenSoundsItems: [HiddenItem] {
+        HiddenList.sorted(audioEngine.hiddenSoundsItems(alertName: l10n("Alert Volume", locale)))
+    }
+
+    @ViewBuilder
+    private func hiddenRow(_ item: HiddenItem) -> some View {
+        switch item.kind {
+        case .device:
+            if let device = editableDeviceOrder.first(where: { $0.uid == item.key }) {
+                let defaultID = showingInputDevices ? deviceVolumeMonitor.defaultInputDeviceID : deviceVolumeMonitor.defaultDeviceID
+                HiddenEditRow(name: item.name, onUnhide: { toggleEditDeviceHidden(device.uid) }) {
+                    DeviceBadge(
+                        icon: DeviceIconResolver.displayIcon(
+                            overrideSymbol: audioEngine.settingsManager.getDeviceIconOverride(for: device.uid),
+                            automatic: device.icon, deviceName: device.name),
+                        isSelected: device.id == defaultID && (showingInputDevices || !audioEngine.isOutputGroupEngaged),
+                        fallbackSymbol: showingInputDevices ? "mic" : "speaker.wave.2.fill",
+                        isGroupMember: !showingInputDevices && audioEngine.isOutputGroupEngaged
+                            && (audioEngine.activeOutputGroup?.memberUIDs.contains(device.uid) ?? false))
+                }
+            }
+        case .group:
+            if let device = editableDeviceOrder.first(where: { $0.uid == item.key }),
+               let group = editableGroup(for: device) {
+                HiddenEditRow(
+                    name: group.name,
+                    subtitle: audioEngine.groupMemberSummary(group, locale: locale),
+                    onUnhide: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.toggleOutputGroupHidden(group.id) } }
+                ) {
+                    DeviceBadge(icon: nil,
+                                isSelected: audioEngine.isOutputGroupEngaged && audioEngine.activeOutputGroup?.id == group.id,
+                                fallbackSymbol: group.iconSymbol ?? OutputGroup.defaultIconSymbol)
+                }
+            }
+        case .app:
+            if let displayable = audioEngine.soundsRows.compactMap({ row -> DisplayableApp? in
+                if case .app(let app) = row, app.id == item.key { return app }
+                return nil
+            }).first {
+                let id = displayable.id
+                HiddenEditRow(name: item.name, onUnhide: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } }) {
+                    Image(nsImage: displayable.icon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: DesignTokens.Dimensions.rowIconSlot, height: DesignTokens.Dimensions.rowIconSlot)
+                        .boostBadge(displayable.activeApp.map { audioEngine.getBoost(for: $0) } ?? audioEngine.getBoostForInactive(identifier: id),
+                                    pinned: audioEngine.isPinned(identifier: id))
+                }
+            }
+        case .alert:
+            HiddenEditRow(
+                name: item.name,
+                onUnhide: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.setAlertRowVisible(true) } }
+            ) {
+                AlertSoundsTile()
+            }
+        }
     }
 
     @ViewBuilder
@@ -829,13 +929,15 @@ struct MenuBarPopupView: View {
     /// Edit mode content of Sounds: one column, apps and the alert row in one reorderable list.
     @ViewBuilder
     private var appEditModeContent: some View {
-        let rows = audioEngine.soundsRows
+        let rows = audioEngine.visibleSoundsRows
         let order = rows.map(\.id)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 soundsEditRow(row)
                     .reorderRow(uid: row.id, order: order, drag: reorderDrag, heights: reorderRowHeights) { setReorderHeight(row.id, $0) }
             }
+            // Hidden apps and the alert row: still in Sounds, at the bottom, by name, not draggable.
+            ForEach(hiddenSoundsItems) { hiddenRow($0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -846,7 +948,7 @@ struct MenuBarPopupView: View {
         case .alert:
             AlertEditRow(
                 isVisible: audioEngine.settingsManager.isAlertRowVisible,
-                onToggleVisible: { audioEngine.settingsManager.setAlertRowVisible(!audioEngine.settingsManager.isAlertRowVisible) },
+                onToggleVisible: { withAnimation(Self.hideAnimation) { audioEngine.settingsManager.setAlertRowVisible(!audioEngine.settingsManager.isAlertRowVisible) } },
                 onDrag: { handleSoundsDrag(id: row.id, $0, at: $1) }
             )
         case .app(let displayable):
@@ -865,7 +967,7 @@ struct MenuBarPopupView: View {
                         audioEngine.pinApp(app)
                     }
                 },
-                onToggleHidden: { toggleAppHidden(id) },
+                onToggleHidden: { withAnimation(Self.hideAnimation) { toggleAppHidden(id) } },
                 onDrag: { handleSoundsDrag(id: id, $0, at: $1) }
             )
         }
@@ -876,9 +978,10 @@ struct MenuBarPopupView: View {
     /// (the section lights up) and letting go there moves the app to Direct instead of reordering.
     /// The alert row is not an app, so it never counts as over Direct.
     private func handleSoundsDrag(id: String, _ event: ReorderDragEvent, at point: CGPoint) {
-        let order = audioEngine.soundsRows.map(\.id)
+        let visibleRows = audioEngine.visibleSoundsRows
+        let order = visibleRows.map(\.id)
         guard let from = order.firstIndex(of: id) else { return }
-        let payload = audioEngine.soundsRows.first { $0.id == id }.flatMap(AppSectionDrop.payload(for:))
+        let payload = visibleRows.first { $0.id == id }.flatMap(AppSectionDrop.payload(for:))
         let overDirect = payload != nil && AppSectionDrop.section(at: point, frames: appSectionFrames) == .direct
         switch event {
         case .changed(let translation):
@@ -896,7 +999,7 @@ struct MenuBarPopupView: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
-                if target != from { audioEngine.moveSoundsRow(id: id, to: target) }
+                if target != from { audioEngine.moveVisibleSoundsRow(id: id, visibleTarget: target) }
                 reorderDrag = ReorderDragState(uid: id, translation: translation - shift)
             }
             withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { reorderDrag = nil }
@@ -1344,10 +1447,9 @@ struct MenuBarPopupView: View {
     private func updateSortedDevices() {
         let all = audioEngine.prioritySortedOutputDevices
         let defaultUID = deviceVolumeMonitor.defaultDeviceUID
-        let filtered = all.filter { device in
-            device.uid == defaultUID || !audioEngine.settingsManager.isOutputDeviceHidden(device.uid)
+        sortedDevices = HiddenList.normalModeDevices(all: all, defaultUID: defaultUID) {
+            audioEngine.settingsManager.isOutputDeviceHidden($0)
         }
-        sortedDevices = filtered.isEmpty ? all : filtered
     }
 
     /// Recomputes sorted input devices, filtering hidden ones.
@@ -1356,10 +1458,9 @@ struct MenuBarPopupView: View {
     private func updateSortedInputDevices() {
         let all = audioEngine.prioritySortedInputDevices
         let defaultUID = deviceVolumeMonitor.defaultInputDeviceUID
-        let filtered = all.filter { device in
-            device.uid == defaultUID || !audioEngine.settingsManager.isInputDeviceHidden(device.uid)
+        sortedInputDevices = HiddenList.normalModeDevices(all: all, defaultUID: defaultUID) {
+            audioEngine.settingsManager.isInputDeviceHidden($0)
         }
-        sortedInputDevices = filtered.isEmpty ? all : filtered
     }
 
     /// Opens a file panel to import a ParametricEQ.txt for a device

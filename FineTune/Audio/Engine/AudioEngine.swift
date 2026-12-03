@@ -219,17 +219,23 @@ final class AudioEngine {
         let connected = Dictionary(outputDevices.map { ($0.uid, $0) }, uniquingKeysWith: { _, latest in latest })
         for entry in settingsManager.devicePriorityOrder {
             if let groupID = OutputGroup.id(fromPriorityEntry: entry) {
+                // A hidden group is never turned on automatically (only by hand).
                 guard let group = settingsManager.outputGroup(id: groupID), group.autoActivate,
+                      !settingsManager.isOutputGroupHidden(groupID),
                       isOutputGroupAvailable(group),
                       excluding.map({ !group.memberUIDs.contains($0) }) ?? true,
                       let clock = resolvedClockUID(for: group),
                       let clockDevice = connected[clock], isAliveCheck(clockDevice.id) else { continue }
                 return .group(group)
             }
-            guard entry != excluding, let device = connected[entry], isAliveCheck(device.id) else { continue }
+            // Hidden devices keep their stored place but are never chosen automatically.
+            guard entry != excluding, !settingsManager.isOutputDeviceHidden(entry),
+                  let device = connected[entry], isAliveCheck(device.id) else { continue }
             return .device(device)
         }
-        return outputDevices.first { $0.uid != excluding && isAliveCheck($0.id) }.map { .device($0) }
+        return outputDevices.first {
+            $0.uid != excluding && !settingsManager.isOutputDeviceHidden($0.uid) && isAliveCheck($0.id)
+        }.map { .device($0) }
     }
 
     /// Rank for seeding the priority list: lower wins. Virtual and aggregate devices go last.
@@ -292,12 +298,15 @@ final class AudioEngine {
 
     /// Returns the highest-priority device that is both connected and alive.
     /// `isDeviceAlive()` is checked internally — callers never need to check separately.
+    /// `isEligible` lets the caller leave devices out (hidden ones are never chosen automatically).
     static func resolveHighestPriority(
         priorityOrder: [String],
         connectedDevices: [AudioDevice],
         excluding: String? = nil,
-        isAlive: ((AudioDeviceID) -> Bool)? = nil
+        isAlive: ((AudioDeviceID) -> Bool)? = nil,
+        isEligible: ((AudioDevice) -> Bool)? = nil
     ) -> AudioDevice? {
+        let eligible = isEligible ?? { _ in true }
         let aliveCheck = isAlive ?? { $0.isDeviceAlive() }
         let connected = Dictionary(
             connectedDevices.map { ($0.uid, $0) },
@@ -305,13 +314,13 @@ final class AudioEngine {
         )
         for uid in priorityOrder {
             guard uid != excluding,
-                  let device = connected[uid],
+                  let device = connected[uid], eligible(device),
                   aliveCheck(device.id) else { continue }
             return device
         }
         // Fallback: any alive connected device not excluded
         return connectedDevices.first {
-            $0.uid != excluding && aliveCheck($0.id)
+            $0.uid != excluding && eligible($0) && aliveCheck($0.id)
         }
     }
 
@@ -605,6 +614,27 @@ final class AudioEngine {
             case .app(let app): return !settingsManager.isAppHidden(app.id)
             }
         }
+    }
+
+    /// Edit mode's Hidden section: hidden apps and the alert row when it is hidden (unsorted).
+    func hiddenSoundsItems(alertName: String) -> [HiddenItem] {
+        soundsRows.compactMap { row in
+            switch row {
+            case .alert:
+                return settingsManager.isAlertRowVisible ? nil : HiddenItem(kind: .alert, key: SoundsOrdering.alertID, name: alertName)
+            case .app(let app):
+                return settingsManager.isAppHidden(app.id) ? HiddenItem(kind: .app, key: app.id, name: app.displayName) : nil
+            }
+        }
+    }
+
+    /// Drag in edit mode: `visibleTarget` is a slot of the list without the hidden rows; hidden
+    /// pinned apps keep their stored positions.
+    func moveVisibleSoundsRow(id: String, visibleTarget: Int) {
+        let full = soundsRows.map(\.id)
+        let visible = visibleSoundsRows.map(\.id)
+        let target = HiddenList.fullInsertionIndex(full: full, visible: visible, id: id, visibleTarget: visibleTarget)
+        moveSoundsRow(id: id, to: target)
     }
 
     private func arrangedSounds(includeAlert: Bool) -> ([String: DisplayableApp], [String]) {
@@ -1715,7 +1745,8 @@ final class AudioEngine {
             priorityOrder: settingsManager.inputDevicePriorityOrder,
             connectedDevices: inputDevices,
             excluding: excluding,
-            isAlive: isAliveCheck
+            isAlive: isAliveCheck,
+            isEligible: { [settingsManager] in !settingsManager.isInputDeviceHidden($0.uid) }
         ) else { return nil }
 
         if target.uid != deviceVolumeMonitor.defaultInputDeviceUID {
@@ -1795,6 +1826,13 @@ final class AudioEngine {
 
         // Use priority-based fallback (resolve checks isDeviceAlive internally)
         let fallbackDevice = Self.resolveHighestPriority(
+            priorityOrder: settingsManager.devicePriorityOrder,
+            connectedDevices: outputDevices,
+            excluding: deviceUID,
+            isAlive: isAliveCheck,
+            isEligible: { [settingsManager] in !settingsManager.isOutputDeviceHidden($0.uid) }
+        ) ?? Self.resolveHighestPriority(
+            // Only hidden devices are left: the displaced taps still need somewhere to play.
             priorityOrder: settingsManager.devicePriorityOrder,
             connectedDevices: outputDevices,
             excluding: deviceUID,
@@ -3476,7 +3514,8 @@ final class AudioEngine {
             priorityOrder: settingsManager.inputDevicePriorityOrder,
             connectedDevices: inputDevices,
             excluding: deviceUID,
-            isAlive: isAliveCheck
+            isAlive: isAliveCheck,
+            isEligible: { [settingsManager] in !settingsManager.isInputDeviceHidden($0.uid) }
         )
 
         // If the disconnected device was the default input, override to priority fallback

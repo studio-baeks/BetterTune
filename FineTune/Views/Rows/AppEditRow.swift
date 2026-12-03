@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Shared eye button of the Sounds edit rows (apps and the alert row): same look and help texts
 /// as the device rows' eye.
-private struct HideEyeButton: View {
+struct HideEyeButton: View {
     let isHidden: Bool
     let action: () -> Void
     @State private var isHovered = false

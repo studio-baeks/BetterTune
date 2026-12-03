@@ -1728,16 +1728,6 @@
         }
       }
     },
-    "Close editor" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "편집기 닫기"
-          }
-        }
-      }
-    },
     "Close group editor" : {
       "localizations" : {
         "ko" : {
@@ -2447,16 +2437,6 @@
         }
       }
     },
-    "Edit %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 편집"
-          }
-        }
-      }
-    },
     "Edit delay" : {
       "localizations" : {
         "ko" : {
@@ -2925,6 +2905,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "헤드폰 및 이어폰"
+          }
+        }
+      }
+    },
+    "Show in popup" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팝업에 표시"
+          }
+        }
+      }
+    },
+    "Hidden groups are not used automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨긴 그룹은 자동으로 켜지지 않습니다"
+          }
+        }
+      }
+    },
+    "Output group settings" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "출력 그룹 설정"
+          }
+        }
+      }
+    },
+    "Hidden devices and groups are never switched to automatically" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "숨긴 장치와 그룹으로는 자동으로 전환하지 않습니다"
           }
         }
       }

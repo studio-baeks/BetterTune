@@ -10,7 +10,7 @@ import AudioToolbox
 @testable import FineTune
 
 @MainActor
-private final class GroupFixture {
+final class GroupFixture {
     let engine: AudioEngine
     let settings: SettingsManager
     let monitor: MockAudioDeviceMonitor
@@ -619,8 +619,6 @@ struct AudioEngineOutputGroupTests {
         #expect(fix.settings.devicePriorityOrder.contains(group.priorityEntry))
         if case .device(let d)? = fix.engine.resolveOutputTarget() { #expect(d.uid == "spk") } else { Issue.record("expected a device") }
         #expect(fix.engine.listedOutputGroups.isEmpty)
-        #expect(fix.engine.unavailableOutputGroups.map(\.id) == [group.id])
-        #expect(fix.engine.groupUnavailableReason(group, locale: enLocale) == "Headphone Jack not connected")
         #expect(!fix.engine.prioritySortedOutputEntries.contains { $0.uid == group.priorityEntry })
         fix.plug(GroupFixture.headphones)
         #expect(fix.engine.prioritySortedOutputEntries.first?.uid == group.priorityEntry)

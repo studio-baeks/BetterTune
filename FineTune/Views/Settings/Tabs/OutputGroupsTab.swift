@@ -11,6 +11,7 @@ struct OutputGroupsTab: View {
 
     @State private var selectedID: UUID?
     @State private var pendingDeleteID: UUID?
+    @State private var newGroupDraft: GroupDraft?
 
     private let navigator = SettingsNavigator.shared
 
@@ -31,9 +32,21 @@ struct OutputGroupsTab: View {
             consumeRequestedGroup()
             ensureSelection()
             rememberNames()
+            consumeRequestedNewGroup()
         }
         .onChange(of: navigator.requestedGroupID) { _, requested in
             if requested != nil { consumeRequestedGroup() }
+        }
+        .onChange(of: navigator.requestedNewGroup) { _, requested in
+            if requested { consumeRequestedNewGroup() }
+        }
+        .sheet(item: $newGroupDraft) { draft in
+            NewGroupSheet(
+                audioEngine: audioEngine,
+                draft: draft,
+                onCreate: { createGroup($0) },
+                onCancel: { newGroupDraft = nil }
+            )
         }
         .onChange(of: groups.map(\.id)) { _, _ in ensureSelection() }
         .onChange(of: audioEngine.outputDevices) { _, _ in rememberNames() }
@@ -81,7 +94,7 @@ struct OutputGroupsTab: View {
             Divider()
 
             HStack(spacing: 2) {
-                Button(action: addGroup) {
+                Button(action: presentNewGroup) {
                     Image(systemName: "plus")
                         .frame(width: 24, height: 22)
                         .contentShape(Rectangle())
@@ -132,7 +145,7 @@ struct OutputGroupsTab: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 280)
-                Button("New Group", action: addGroup)
+                Button("New Group", action: presentNewGroup)
                     .controlSize(.regular)
             }
         }
@@ -140,18 +153,17 @@ struct OutputGroupsTab: View {
 
     // MARK: - Actions
 
-    private func addGroup() {
-        let devices = audioEngine.prioritySortedOutputDevices
-        let members = GroupSummary.initialMemberUIDs(
-            defaultUID: audioEngine.deviceVolumeMonitor.defaultDeviceUID,
-            orderedUIDs: devices.map(\.uid)
-        )
-        let group = OutputGroup(
-            name: GroupSummary.newGroupName(existing: groups.map(\.name), locale: locale),
-            members: members.map { GroupMember(deviceUID: $0) }
-        )
-        audioEngine.saveOutputGroup(group)
-        selectedID = group.id
+    private func presentNewGroup() {
+        newGroupDraft = GroupCreation.newDraft(audioEngine, locale)
+    }
+
+    private func createGroup(_ draft: GroupDraft) {
+        if let id = GroupCreation.create(draft, in: audioEngine) { selectedID = id }
+        newGroupDraft = nil
+    }
+
+    private func consumeRequestedNewGroup() {
+        if navigator.takeRequestedNewGroup() { presentNewGroup() }
     }
 
     private func delete(_ id: UUID) {

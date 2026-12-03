@@ -127,6 +127,19 @@ struct OutputGroupEditor: View {
                 .pickerStyle(.menu)
                 .frame(width: 160)
             }
+            SettingsRowDivider()
+            SettingsRow("Show in popup", description: "Hidden groups are not used automatically") {
+                Toggle("", isOn: Binding(
+                    get: { !audioEngine.settingsManager.isOutputGroupHidden(group.id) },
+                    set: { show in
+                        if show == audioEngine.settingsManager.isOutputGroupHidden(group.id) {
+                            audioEngine.settingsManager.toggleOutputGroupHidden(group.id)
+                        }
+                    }
+                ))
+                .toggleStyle(.paperSwitch)
+                .labelsHidden()
+            }
         }
     }
 
