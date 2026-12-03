@@ -167,6 +167,19 @@ struct FineTuneApp: App {
         hud.volumeWriter = { [weak monitor] sliderFraction in
             monitor?.applyHUDSlider(sliderFraction)
         }
+        // The HUD wears the icon the popup shows for the output the keys control.
+        hud.deviceIconProvider = { [weak engine, weak settings] in
+            guard let engine, let settings else { return nil }
+            if engine.isOutputGroupEngaged, let group = engine.activeOutputGroup {
+                return NSImage(systemSymbolName: group.iconSymbol ?? OutputGroup.defaultIconSymbol,
+                               accessibilityDescription: group.name)
+            }
+            let id = engine.deviceVolumeMonitor.defaultDeviceID
+            guard let device = engine.deviceMonitor.outputDevices.first(where: { $0.id == id }) else { return nil }
+            return DeviceIconResolver.displayIcon(
+                overrideSymbol: settings.getDeviceIconOverride(for: device.uid),
+                automatic: device.icon, deviceName: device.name)
+        }
         _accessibility = State(initialValue: accessibilityService)
         _mediaKeyStatus = State(initialValue: statusService)
         _popupVisibility = State(initialValue: popupService)

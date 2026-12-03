@@ -19,6 +19,11 @@ final class HUDWindowController: MediaKeyHUDPresenting {
     private var hideTask: Task<Void, Never>?
     private var styleAtLastShow: HUDStyle = .tahoe
     private var fadeState = HUDFadeState()
+    /// The animated level and the output's icon both HUD styles draw from.
+    let levelModel = HUDLevelModel()
+    /// The icon the popup shows for the output the keys control (device image or override
+    /// symbol; the group's symbol while a group is engaged). Wired by the app.
+    var deviceIconProvider: (() -> NSImage?)?
     /// Frame the panel was last sent to by `show`; nil once a fade-out or a per-app
     /// presentation may have changed it.
     private var presentedFrame: NSRect?
@@ -93,7 +98,8 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
     func hideDelay(for style: HUDStyle) -> Duration {
         if let override = hideDelayOverride { return override }
-        return .milliseconds(1100)
+        // BetterDisplay's HUD starts closing 0.67-0.82 s after the last key tick.
+        return .milliseconds(750)
     }
 
     // MARK: - Public API
@@ -161,6 +167,9 @@ final class HUDWindowController: MediaKeyHUDPresenting {
 
         let scheme = appearance.swiftUIColorScheme
         let displayFraction = Float(max(0, min(1, sliderFraction)))
+        // Synchronous and cheap: the bar starts moving in the frame this key lands in.
+        levelModel.icon = deviceIconProvider?()
+        levelModel.setTarget(mute ? 0 : Double(displayFraction))
         let root: AnyView
         let size: NSSize
         switch style {
@@ -175,7 +184,8 @@ final class HUDWindowController: MediaKeyHUDPresenting {
                     },
                     onHoverChange: { [weak self] hovering in
                         self?.handleHoverChange(hovering)
-                    }
+                    },
+                    level: levelModel
                 )
                 .preferredColorScheme(scheme)
                     .environment(\.locale, L10n.popup)
@@ -183,7 +193,7 @@ final class HUDWindowController: MediaKeyHUDPresenting {
             size = NSSize(width: TahoeStyleHUD.frameWidth, height: TahoeStyleHUD.frameHeight)
         case .classic, .off:
             root = AnyView(
-                ClassicStyleHUD(sliderFraction: displayFraction, mute: mute)
+                ClassicStyleHUD(sliderFraction: displayFraction, mute: mute, level: levelModel)
                     .preferredColorScheme(scheme)
                     .environment(\.locale, L10n.popup)
             )
@@ -385,10 +395,11 @@ final class HUDWindowController: MediaKeyHUDPresenting {
         let fadeToken = fadeState.beginHide()
         presentedFrame = nil
         let isGlassCapsule = glassView != nil && panel.contentView === glassView
-        let duration = reduceMotionEnabled() ? 0.08 : (isGlassCapsule ? 0.4 : 0.11)
+        // Measured on BetterDisplay's HUD: opacity .93 → .12 in 5 frames, ~0.25 s, fastest first.
+        let duration = reduceMotionEnabled() ? 0.08 : (isGlassCapsule ? 0.25 : 0.11)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             if isGlassCapsule && !reduceMotionEnabled() {
                 // macOS 27.2 closes in to 277 × 61 as it fades, top edge fixed.
                 let frame = panel.frame

@@ -12,6 +12,9 @@ struct TahoeStyleHUD: View {
     let deviceName: String
     var onSliderChange: ((Float) -> Void)? = nil
     var onHoverChange: ((Bool) -> Void)? = nil
+    /// The animated level and the output's icon, fed by `HUDWindowController`. Without it
+    /// (previews, tests) the bar draws `sliderFraction` as is and the glyph follows the level.
+    var level: HUDLevelModel? = nil
 
     // MARK: - Constants
 
@@ -113,8 +116,7 @@ struct TahoeStyleHUD: View {
 
     private var row: some View {
         HStack(spacing: 0) {
-            Image(systemName: glyphName)
-                .font(.system(size: 25.5, weight: .medium))
+            glyph
                 .foregroundStyle(Color.white)
                 .symbolEffect(.bounce, value: bounce)
                 .padding(.leading, Self.glyphLeading)
@@ -165,6 +167,21 @@ struct TahoeStyleHUD: View {
         .allowsHitTesting(false)
     }
 
+    /// The output's own icon (what the popup shows for it); the speaker-level glyph only
+    /// when the output has none.
+    @ViewBuilder private var glyph: some View {
+        if let icon = level?.icon {
+            Image(nsImage: icon)
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 36, height: 36)
+        } else {
+            Image(systemName: glyphName)
+                .font(.system(size: 25.5, weight: .medium))
+        }
+    }
+
     /// 0 or muted shows the slashed speaker; the waves follow thirds of the range.
     private var glyphName: String {
         displayMute || displayedPercent == 0 ? "speaker.slash.fill" : waveIconName
@@ -183,17 +200,35 @@ struct TahoeStyleHUD: View {
                 HUDSegmentsShape()
                     .fill(Color.white.opacity(28.0 / 255))
                     .blendMode(.plusLighter)
-                HUDSegmentsShape()
-                    .fill(Color.white)
-                    .mask(alignment: .leading) {
-                        Rectangle()
-                            .frame(width: displayMute ? 0 : Self.barLength * CGFloat(displayFloat))
-                    }
+                filledSegments
             }
             .frame(height: 4)
             .contentShape(Rectangle().inset(by: -8))
             .scrollWheelStep(sliderBinding, in: 0.0...1.0)
         }
+    }
+}
+
+extension TahoeStyleHUD {
+    /// A continuous fill under the segment mask: it sweeps from the old to the new value, so
+    /// the segment under its edge is lit part way, as in the system HUD.
+    @ViewBuilder fileprivate var filledSegments: some View {
+        if let level {
+            let _ = level.animation   // a new target re-evaluates the timeline
+            TimelineView(.animation(paused: !level.isAnimating)) { _ in
+                segmentsFill(width: Self.barLength * CGFloat(level.displayValue()))
+            }
+        } else {
+            segmentsFill(width: displayMute ? 0 : Self.barLength * CGFloat(displayFloat))
+        }
+    }
+
+    private func segmentsFill(width: CGFloat) -> some View {
+        HUDSegmentsShape()
+            .fill(Color.white)
+            .mask(alignment: .leading) {
+                Rectangle().frame(width: width)
+            }
     }
 }
 

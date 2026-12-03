@@ -168,11 +168,11 @@ struct HUDWindowControllerTimerTests {
 
     // MARK: - Per-style hide delay (AC #17)
 
-    @Test("hideDelay is 1100 ms for both styles")
-    func hideDelayIs1100msForBothStyles() {
+    @Test("hideDelay is 750 ms for both styles")
+    func hideDelayIs750msForBothStyles() {
         let hud = makeController()
-        #expect(hud.hideDelay(for: .tahoe) == .milliseconds(1100))
-        #expect(hud.hideDelay(for: .classic) == .milliseconds(1100))
+        #expect(hud.hideDelay(for: .tahoe) == .milliseconds(750))
+        #expect(hud.hideDelay(for: .classic) == .milliseconds(750))
     }
 
     @Test("hideDelayOverride applies uniformly to both styles")

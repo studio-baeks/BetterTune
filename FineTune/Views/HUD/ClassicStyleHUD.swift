@@ -5,6 +5,8 @@ import SwiftUI
 struct ClassicStyleHUD: View {
     let sliderFraction: Float
     let mute: Bool
+    /// The animated level and the output's icon, fed by `HUDWindowController` (see `TahoeStyleHUD`).
+    var level: HUDLevelModel? = nil
 
     // MARK: - Constants
 
@@ -78,11 +80,20 @@ struct ClassicStyleHUD: View {
     private var iconSection: some View {
         VStack(spacing: 0) {
             Spacer().frame(height: 56)
-            // Hard-swap — symbolEffect(.replace.*) cross-fades the whole wave glyph on every bin change.
-            Image(systemName: mute ? "speaker.slash.fill" : waveIconName)
-                .font(.system(size: Self.iconSize, weight: .medium))
-                .foregroundStyle(DesignTokens.Colors.hudTileActive)
-                .offset(y: iconYOffset)
+            if let icon = level?.icon {
+                Image(nsImage: icon)
+                    .renderingMode(.template)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: Self.iconSize, height: Self.iconSize)
+                    .foregroundStyle(DesignTokens.Colors.hudTileActive)
+            } else {
+                // Hard-swap — symbolEffect(.replace.*) cross-fades the whole wave glyph on every bin change.
+                Image(systemName: mute ? "speaker.slash.fill" : waveIconName)
+                    .font(.system(size: Self.iconSize, weight: .medium))
+                    .foregroundStyle(DesignTokens.Colors.hudTileActive)
+                    .offset(y: iconYOffset)
+            }
             Spacer()
         }
         .frame(height: 100)
@@ -93,17 +104,43 @@ struct ClassicStyleHUD: View {
             Spacer().frame(height: 40)
             HStack(spacing: Self.tileSpacing) {
                 Spacer().frame(width: Self.tileSideInset)
-                ForEach(0..<Self.tileCount, id: \.self) { index in
-                    Rectangle()
-                        .fill(index < filledTileCount
-                              ? DesignTokens.Colors.hudTileActive
-                              : DesignTokens.Colors.hudTileInactive)
-                        .frame(width: Self.tileSize, height: Self.tileSize)
-                }
+                tiles
                 Spacer().frame(width: Self.tileSideInset)
             }
         }
         .frame(height: 80)
+    }
+}
+
+extension ClassicStyleHUD {
+    /// The tiles as a mask: a continuous fill sweeps under them, so the tile at its edge is
+    /// lit part way while the level moves.
+    @ViewBuilder fileprivate var tiles: some View {
+        if let level {
+            let _ = level.animation
+            TimelineView(.animation(paused: !level.isAnimating)) { _ in
+                tileRow(fillUnits: level.displayValue() * Double(Self.tileCount))
+            }
+        } else {
+            tileRow(fillUnits: Double(filledTileCount))
+        }
+    }
+
+    private func tileRow(fillUnits: Double) -> some View {
+        let pitch = Self.tileSize + Self.tileSpacing
+        let width = Self.tileSize * CGFloat(Self.tileCount) + Self.tileSpacing * CGFloat(Self.tileCount - 1)
+        let tileMask = HStack(spacing: Self.tileSpacing) {
+            ForEach(0..<Self.tileCount, id: \.self) { _ in
+                Rectangle().frame(width: Self.tileSize, height: Self.tileSize)
+            }
+        }
+        return ZStack(alignment: .leading) {
+            DesignTokens.Colors.hudTileInactive
+            DesignTokens.Colors.hudTileActive
+                .frame(width: min(width, CGFloat(fillUnits) * pitch))
+        }
+        .frame(width: width, height: Self.tileSize)
+        .mask(tileMask)
     }
 }
 
