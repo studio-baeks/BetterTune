@@ -21,6 +21,9 @@ extension DesignTokens.Dimensions {
     static let panelRowGap: CGFloat = 8
     /// Gap between two groups of a panel card; the hairline sits in its middle.
     static let panelGroupGap: CGFloat = 18
+    /// Extra left inset of the panel's left-column text (labels and notes) inside the card's
+    /// padding, so the words sit a little off the rounded edge; the controls keep the padding.
+    static let panelLabelInset: CGFloat = 4
 }
 
 /// Every menu inside a panel card (output, correction, preset) draws its trigger to this one
@@ -118,6 +121,7 @@ struct PanelLabel: View {
         Text(text)
             .font(DesignTokens.Typography.pickerText)
             .foregroundStyle(DesignTokens.Colors.textSecondary)
+            .padding(.leading, DesignTokens.Dimensions.panelLabelInset)
     }
 }
 
@@ -133,6 +137,7 @@ struct PanelNote: View {
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Colors.textTertiary)
             .lineLimit(1)
+            .padding(.leading, DesignTokens.Dimensions.panelLabelInset)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
